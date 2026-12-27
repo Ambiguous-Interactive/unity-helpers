@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     using System.Collections.Generic;
     using System.Runtime.InteropServices;
     using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 #if !SINGLE_THREADED
     using System.Threading;
@@ -17,25 +18,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     [NUnit.Framework.Category("Fast")]
     public sealed class PoolSizeAwarePoliciesTests
     {
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
+
+        private static void ClearSizeEstimates()
+        {
+            PoolSizeEstimator.SizeCache.Clear();
+            PoolSizeEstimator.LohCache.Clear();
+        }
 
         [SetUp]
         public void SetUp()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            PoolSizeEstimator.SizeCache.Clear();
-            PoolSizeEstimator.LohCache.Clear();
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings(ClearSizeEstimates);
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            PoolSizeEstimator.SizeCache.Clear();
-            PoolSizeEstimator.LohCache.Clear();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
+            ClearSizeEstimates();
         }
 
         [Test]

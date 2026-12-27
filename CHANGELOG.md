@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add [`PoolOptions<T>.Bounded(4, 60f)`](./docs/features/utilities/pooling-guide.md#bounded-pools) to trim a pool to four returned items and periodically clean up idle items with a 60-second base timeout ([#1787](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1787)).
+- Add [runtime effect definitions and per-application durations](./docs/features/effects/effects-system.md#runtime-effects-and-handles) so targets can share one definition. `TryApplyEffect` distinguishes instant changes from refusals, and `EffectHandle` can query or remove its own application ([#1778](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1778), [#1779](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1779)).
 - Add `LiveComponents<T>.TryGetInHierarchy` and an owner overload of `CopyTo` to [find components under one owner](./docs/features/utilities/helper-utilities.md#find-components-under-one-owner), with options for disabled components and inactive objects ([#1775](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1775)).
 - Add `ReflectionHelpers` methods to find [implemented generic interfaces and their type arguments](./docs/features/utilities/reflection-helpers.md#implemented-generic-interfaces). Repeated lookups reuse the metadata for each runtime type ([#1774](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1774)).
 - Add `Reserve`, `TryReserve` and `AddRange` to [`CyclicBuffer<T>`](./docs/features/utilities/data-structures.md#cyclic-buffer-ring-buffer) so callers can preallocate a sampling window and append arrays or spans while keeping the newest values ([#1770](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1770)).
@@ -43,6 +45,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix Play Mode tests for pool strategies, usage and sizing that could erase existing purge policies or trim unrelated pools ([#1803](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1803)).
+- Fix Edit Mode tests that could erase per-type pool settings and runtime overrides ([#1798](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1798)).
+- Fix pools ignoring [configured size limits and retention floors](./docs/features/utilities/pooling-guide.md#per-pool-overrides). Configured idle timeouts apply with intelligent purging off, size limits respect the global opt-out and warm retention starts with the first rental ([#1785](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1785)).
+- Fix [dropdowns](./docs/features/inspector/inspector-selection-attributes.md#provider-methods) showing removed choices and hiding new ones when a static provider edits the same list or array. `WValueDropDown`, `StringInList` and `IntDropDown` now refresh on the next read ([#1777](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1777)).
+- Fix static invokers keeping unused `DynamicMethod` instances alive in the Unity Editor and Mono players ([guide](./docs/features/utilities/reflection-helpers.md#methods), [#1793](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1793)).
+- Fix removal callbacks leaving active effects or stray tags when they reapply during `EffectHandler` destruction or destroy the handler during replacement ([#1795](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1795)).
+- Discard unfinished effect clones when activation removes their handle. Continue cleanup when a cosmetic component’s `CleansUpSelf` getter throws ([#1797](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1797)).
+- Restore the original stats when an effect ends, even if the definition or target field changed. Removing one component preserves bonuses from other components that share the stat ([#1802](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1802)).
+- Skip effect modifiers with a missing name or a null target stat so later modifiers still apply ([#1804](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1804)).
+- Keep the first stack’s cosmetics active when a later application stops early. Only components that started receive removal callbacks ([#1805](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1805)).
 - Preserve deque capacity in protobuf saves written through `object` or an interface. Null deque and cyclic buffer roots write empty payloads ([#1794](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1794)).
 - Restore released `CyclicBuffer<Vector3>` saves and support `Deque<Vector3>` in protobuf-only builds ([#1792](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1792)).
 - Fix loading and saving [buffers of vectors](./docs/features/serialization/serialization.md#collection-saves-from-before-340) in Unity 2021.3 IL2CPP players, including `CyclicBuffer<Vector3>` saves from before 3.4.0 and `Deque<Vector3>` ([#1733](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1733)).

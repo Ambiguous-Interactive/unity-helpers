@@ -127,7 +127,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <summary>
         /// Gets the GameObject targeted by the effect handler.
         /// </summary>
-        public GameObject Target => handler.gameObject;
+        public GameObject Target => handler.EffectTarget;
 
         /// <summary>
         /// Gets the deltaTime used for the current invocation. For <see cref="EffectBehavior.OnApply"/>,

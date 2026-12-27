@@ -206,7 +206,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             List<EffectHandle> handles = new();
             Assert.AreNotEqual(0, handler.GetHandlesWithTag("Buff", handles).Count);
             Assert.AreEqual(1, handles.Count);
-            Assert.AreEqual(handle, handles[0]);
+            Assert.IsTrue(handle.Equals(handles[0]));
 
             handles.Clear();
             handler.RemoveTag("Buff");
@@ -270,7 +270,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             List<EffectHandle> removed = handler.RemoveTag("Buff");
             Assert.AreEqual(1, removed.Count);
-            Assert.AreEqual(handle, removed[0]);
+            Assert.IsTrue(handle.Equals(removed[0]));
             Assert.IsFalse(handler.HasTag("Buff"));
             Assert.AreEqual(0, handler.GetHandlesWithTag("Buff").Count);
 

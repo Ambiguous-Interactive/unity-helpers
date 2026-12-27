@@ -72,6 +72,26 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </summary>
         public event Action<EffectHandle> OnEffectRemoved;
 
+        // A callback can destroy the handler while its GameObject and tag handler still survive.
+        internal GameObject EffectTarget
+        {
+            get
+            {
+                if (!MissingHandler)
+                {
+                    return gameObject;
+                }
+
+                return _tagHandler == null ? null : _tagHandler.gameObject;
+            }
+        }
+
+        private bool DestroyedBeforeAwake => !_initialized && this == null;
+
+        private bool MissingHandler => (!_initialized || _retired) && this == null;
+
+        private bool MissingTarget => MissingHandler && _tagHandler == null;
+
         /*
             A collection without readonly is null until an effect first needs it. Afterwards it is cleared but
             never replaced or set back to null, because a callback can run while an outer frame reads it.
@@ -81,18 +101,21 @@ namespace WallstopStudios.UnityHelpers.Tags
         internal List<PooledResource<List<EffectBehavior>>> _deferredBehaviorLeases;
         internal List<PooledResource<List<PeriodicEffectRuntimeState>>> _deferredPeriodicLeases;
         internal List<PooledResource<List<EffectHandle>>> _deferredHandleLeases;
-        internal List<PooledResource<List<CosmeticEffectData>>> _deferredCosmeticLeases;
+        internal List<PooledResource<List<CosmeticGrant>>> _deferredCosmeticLeases;
 
         internal Dictionary<
             EffectHandle,
-            PooledResource<List<CosmeticEffectData>>
+            PooledResource<List<CosmeticGrant>>
         > _instancedCosmeticEffects;
 
-        // How many cosmetic entries of an effect were started. Only those get a teardown callback.
-        internal Dictionary<long, int> _handlesWithAppliedCosmetics;
+        // An empty lease marks a started application without any shared templates.
+        internal Dictionary<long, PooledResource<List<CosmeticGrant>>> _handlesWithAppliedCosmetics;
 
         // Iterating effect IDs is cheaper than iterating full handles.
-        internal Dictionary<long, (float startTime, float duration)> _effectExpirations;
+        internal Dictionary<
+            long,
+            (float startTime, float duration, bool hasOverride)
+        > _effectExpirations;
 
         // A script reload in the editor would otherwise carry this list over.
         [NonSerialized]
@@ -126,8 +149,27 @@ namespace WallstopStudios.UnityHelpers.Tags
         private readonly List<EffectHandle> _appliedEffects = new();
 
         private bool _initialized;
+        private bool _retired;
+        private EffectLifetime _lifetime;
 
-        private static bool HasExpired((float startTime, float duration) timing, float currentTime)
+        internal static bool CanApply(AttributeEffect effect, float? durationSeconds)
+        {
+            return effect != null
+                && effect.transientOwner?.IsRetired != true
+                && (
+                    !durationSeconds.HasValue
+                    || (
+                        effect.durationType == ModifierDurationType.Duration
+                        && float.IsFinite(durationSeconds.Value)
+                        && 0f <= durationSeconds.Value
+                    )
+                );
+        }
+
+        private static bool HasExpired(
+            (float startTime, float duration, bool hasOverride) timing,
+            float currentTime
+        )
         {
             return float.IsFinite(timing.startTime) && float.IsFinite(currentTime)
                 ? CompensatedTime.HasElapsed(
@@ -138,37 +180,6 @@ namespace WallstopStudios.UnityHelpers.Tags
                     inclusive: true
                 )
                 : (float)((double)timing.startTime + timing.duration) <= currentTime;
-        }
-
-        private static void DestroyCosmeticInstance(CosmeticEffectData data)
-        {
-            bool shouldDestroyGameObject = true;
-            using PooledResource<List<CosmeticEffectComponent>> cosmeticEffectsResource =
-                Buffers<CosmeticEffectComponent>.List.Get(
-                    out List<CosmeticEffectComponent> cosmeticEffectsBuffer
-                );
-            data.GetComponents(cosmeticEffectsBuffer);
-            foreach (CosmeticEffectComponent cosmeticEffect in cosmeticEffectsBuffer)
-            {
-                // Skip destroyed entries without treating sibling destruction as an opt-out from GameObject cleanup.
-                if (cosmeticEffect == null)
-                {
-                    continue;
-                }
-
-                if (cosmeticEffect.CleansUpSelf)
-                {
-                    shouldDestroyGameObject = false;
-                    continue;
-                }
-
-                cosmeticEffect.Destroy();
-            }
-
-            if (shouldDestroyGameObject && data != null)
-            {
-                data.gameObject.Destroy();
-            }
         }
 
         private static PooledResource<List<EffectHandle>> RentHandleList(
@@ -192,11 +203,11 @@ namespace WallstopStudios.UnityHelpers.Tags
             return Buffers<PeriodicEffectRuntimeState>.List.Get(out states);
         }
 
-        private static PooledResource<List<CosmeticEffectData>> RentCosmeticDataList(
-            out List<CosmeticEffectData> cosmeticData
+        private static PooledResource<List<CosmeticGrant>> RentCosmeticGrantList(
+            out List<CosmeticGrant> grants
         )
         {
-            return Buffers<CosmeticEffectData>.List.Get(out cosmeticData);
+            return Buffers<CosmeticGrant>.List.Get(out grants);
         }
 
         private static void ClearAndDispose<T>(PooledResource<List<T>> lease)
@@ -218,22 +229,86 @@ namespace WallstopStudios.UnityHelpers.Tags
             ClearAndDispose(lease);
         }
 
-        private static void RecycleCosmeticDataList(
-            PooledResource<List<CosmeticEffectData>> cosmeticLease
+        /// <summary>
+        /// Creates a reusable runtime effect that this handler owns until destruction.
+        /// </summary>
+        /// <param name="name">The name of the in-memory definition.</param>
+        /// <param name="durationType">The lifetime policy for applications.</param>
+        /// <param name="tags">Tags to copy, or null for an empty list. Order and duplicates are preserved.</param>
+        /// <param name="stackingMode">Use <see cref="EffectStackingMode.Stack"/> for independent holds.</param>
+        /// <param name="maximumStacks">Stack cap. Zero allows unlimited stacks.</param>
+        /// <param name="duration">Default seconds for a timed effect.</param>
+        /// <param name="resetDurationOnReapplication">Whether a refresh can reset the timer.</param>
+        /// <returns>
+        /// One hidden, unsaved definition, or null for an invalid definition or an unavailable owner.
+        /// The owner must have reached Awake in play mode.
+        /// </returns>
+        /// <remarks>
+        /// Create on the main thread once per definition. Share it across targets and use
+        /// <see cref="ApplyEffect(AttributeEffect,float)"/> for different durations.
+        /// If enumerating the supplied tags throws, the exception propagates before any native
+        /// definition is created.
+        /// Target handlers must also have reached Awake before accepting a transient definition.
+        /// Destroying the owner removes remaining handles on all targets before destroying the
+        /// definition. Instant changes are permanent. Do not destroy the definition yourself.
+        /// </remarks>
+        public AttributeEffect CreateTransientEffect(
+            string name,
+            ModifierDurationType durationType,
+            IEnumerable<string> tags,
+            EffectStackingMode stackingMode = EffectStackingMode.Refresh,
+            int maximumStacks = 0,
+            float duration = 0f,
+            bool resetDurationOnReapplication = false
         )
         {
-            List<CosmeticEffectData> cosmeticData = cosmeticLease.resource;
-            if (cosmeticData != null)
+            if (
+                !_initialized
+                || _retired
+                || this == null
+                || !Application.IsPlaying(this)
+                || string.IsNullOrWhiteSpace(name)
+                || durationType
+                    is not (
+                        ModifierDurationType.Instant
+                        or ModifierDurationType.Duration
+                        or ModifierDurationType.Infinite
+                    )
+                || stackingMode
+                    is not (
+                        EffectStackingMode.Refresh
+                        or EffectStackingMode.Stack
+                        or EffectStackingMode.Ignore
+                        or EffectStackingMode.Replace
+                    )
+                || maximumStacks < 0
+                || !float.IsFinite(duration)
+                || duration < 0f
+            )
             {
-                for (int i = cosmeticData.Count - 1; 0 <= i; --i)
-                {
-                    cosmeticData[i] = null;
-                }
-
-                cosmeticData.Clear();
+                return null;
             }
 
-            cosmeticLease.Dispose();
+            // Enumerating caller data can throw or destroy the owner. Allocate the native object afterwards.
+            List<string> copiedTags = tags == null ? new List<string>() : new List<string>(tags);
+
+            if (_retired || this == null)
+            {
+                return null;
+            }
+
+            _lifetime ??= new EffectLifetime(this);
+            AttributeEffect effect = ScriptableObject.CreateInstance<AttributeEffect>();
+            _lifetime.Own(effect);
+            effect.hideFlags = HideFlags.HideAndDontSave;
+            effect.name = name;
+            effect.durationType = durationType;
+            effect.duration = duration;
+            effect.effectTags = copiedTags;
+            effect.stackingMode = stackingMode;
+            effect.maximumStacks = maximumStacks;
+            effect.resetDurationOnReapplication = resetDurationOnReapplication;
+            return effect;
         }
 
         /// <summary>
@@ -241,22 +316,21 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </summary>
         /// <param name="effect">The effect to apply.</param>
         /// <returns>
-        /// An EffectHandle if the effect is non-instant (Duration or Infinite), allowing later removal.
-        /// Null for instant effects that permanently modify base values, and null when a
-        /// <see cref="EffectStackingMode.Stack"/> application is refused because
-        /// <see cref="AttributeEffect.maximumStacks"/> could not be honoured.
+        /// The new or reused handle for a Duration or Infinite effect. Returns null for a permanent
+        /// instant change or a refusal, including when the handler is being destroyed or a Stack
+        /// application cannot respect <see cref="AttributeEffect.maximumStacks"/>.
         /// </returns>
         /// <remarks>
         /// <para>
-        /// For Duration effects with the same name, reapplying can either reset the timer (if resetDurationOnReapplication is true)
-        /// or be ignored if already active.
+        /// Reapplying to the same stack group respects the stacking mode. With Refresh and
+        /// <see cref="AttributeEffect.resetDurationOnReapplication"/> enabled, this overload
+        /// restarts the timer using the original definition's current duration.
         /// </para>
         /// <para>
         /// A <see cref="EffectStackingMode.Stack"/> application first evicts the oldest handles down
         /// to <see cref="AttributeEffect.maximumStacks"/>. When an <see cref="OnEffectRemoved"/>
         /// subscriber re-applies the same effect, an eviction can leave the stack no smaller than it
-        /// started; the application is then refused with a warning rather than registering a handle
-        /// past the cap.
+        /// started. The application then stops with a warning to keep the stack within its cap.
         /// </para>
         /// <para>
         /// Application invokes user code -- <see cref="EffectBehavior.OnApply"/>,
@@ -270,7 +344,44 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </remarks>
         public EffectHandle? ApplyEffect(AttributeEffect effect)
         {
-            return ApplyEffect(effect, Time.time);
+            return ApplyEffectAtTime(effect, Time.time);
+        }
+
+        /// <summary>Applies a timed effect for the specified seconds without changing the definition.</summary>
+        /// <returns>The new or reused handle, or null for an invalid or refused application.</returns>
+        /// <remarks>
+        /// Requires <see cref="ModifierDurationType.Duration"/> and finite, nonnegative seconds.
+        /// Zero expires on the next expiration pass. Use Stack for independent timers.
+        /// Refresh replaces the timer only when the definition allows a reset.
+        /// <see cref="RefreshEffect(EffectHandle)"/> reuses the last accepted override.
+        /// </remarks>
+        public EffectHandle? ApplyEffect(AttributeEffect effect, float durationSeconds)
+        {
+            return ApplyEffectAtTime(effect, Time.time, durationSeconds);
+        }
+
+        /// <summary>Applies a definition and distinguishes an instant change from a refusal.</summary>
+        /// <param name="effect">The definition to apply.</param>
+        /// <param name="handle">The new or reused handle, or the default value for an instant change or refusal.</param>
+        /// <returns>True for an accepted application, including an instant change. False for a refusal.</returns>
+        /// <remarks>
+        /// Ignore returns the existing handle. A callback may remove a handle before this method
+        /// returns. Check <see cref="EffectHandle.IsActive"/> to test the current state.
+        /// </remarks>
+        public bool TryApplyEffect(AttributeEffect effect, out EffectHandle handle)
+        {
+            return TryApplyEffectAtTime(effect, Time.time, null, out handle);
+        }
+
+        /// <summary>Tries to apply a timed effect using finite, nonnegative seconds for this application.</summary>
+        /// <returns>True with a new or reused handle, or false with a default handle on refusal.</returns>
+        public bool TryApplyEffect(
+            AttributeEffect effect,
+            float durationSeconds,
+            out EffectHandle handle
+        )
+        {
+            return TryApplyEffectAtTime(effect, Time.time, durationSeconds, out handle);
         }
 
         /// <summary>
@@ -315,6 +426,8 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// Each handle goes through the same transition as <see cref="RemoveEffect"/>, over a
         /// snapshot taken before teardown begins. An effect applied by a teardown callback is
         /// therefore left active rather than silently forgotten.
+        /// On a never-active GameObject, call this before destroying the handler or target.
+        /// Unity can skip OnDestroy in that case.
         /// </remarks>
         public void RemoveAllEffects()
         {
@@ -332,7 +445,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <returns><c>true</c> if at least one handle for the effect is active; otherwise, <c>false</c>.</returns>
         public bool IsEffectActive(AttributeEffect effect)
         {
-            if (effect == null)
+            if (effect == null || DestroyedBeforeAwake)
             {
                 return false;
             }
@@ -348,6 +461,12 @@ namespace WallstopStudios.UnityHelpers.Tags
             return false;
         }
 
+        /// <summary>Returns whether this handler still owns the individual application.</summary>
+        public bool IsHandleActive(EffectHandle handle)
+        {
+            return Owns(handle) && _activeEffectsById.ContainsKey(handle.id);
+        }
+
         /// <summary>
         /// Gets the number of active handles for the specified effect.
         /// </summary>
@@ -355,7 +474,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <returns>The number of active handles associated with <paramref name="effect"/>.</returns>
         public int GetEffectStackCount(AttributeEffect effect)
         {
-            if (effect == null)
+            if (effect == null || DestroyedBeforeAwake)
             {
                 return 0;
             }
@@ -383,7 +502,10 @@ namespace WallstopStudios.UnityHelpers.Tags
         {
             buffer ??= new List<EffectHandle>();
             buffer.Clear();
-            buffer.AddRange(_appliedEffects);
+            if (!DestroyedBeforeAwake)
+            {
+                buffer.AddRange(_appliedEffects);
+            }
             return buffer;
         }
 
@@ -472,104 +594,17 @@ namespace WallstopStudios.UnityHelpers.Tags
             _attributes?.Remove(attributesComponent);
         }
 
-        internal EffectHandle? ApplyEffect(AttributeEffect effect, float currentTime)
+        internal EffectHandle? ApplyEffectAtTime(
+            AttributeEffect effect,
+            float currentTime,
+            float? durationSeconds = null
+        )
         {
-            if (effect == null)
-            {
-                return null;
-            }
-
-            if (effect.durationType == ModifierDurationType.Instant)
-            {
-                // Warn once per asset; the Inspector reports the same fixable configuration error.
-                if (effect.ShouldReportInstantWithHandleData())
-                {
-                    this.LogWarn(
-                        $"Effect {effect.name} defines periodic or behaviour data but is Instant. These features require a Duration or Infinite effect.",
-                        stackTrace: false
-                    );
-                }
-
-                InternalApplyEffect(effect);
-                return null;
-            }
-
-            EffectStackKey stackKey = effect.GetStackKey();
-            List<EffectHandle> existingHandles = TryGetStackHandles(stackKey);
-
-            switch (effect.stackingMode)
-            {
-                case EffectStackingMode.Ignore:
-                {
-                    if (existingHandles is { Count: > 0 })
-                    {
-                        return existingHandles[0];
-                    }
-
-                    break;
-                }
-                case EffectStackingMode.Refresh:
-                {
-                    if (existingHandles is { Count: > 0 })
-                    {
-                        EffectHandle handle = existingHandles[0];
-                        InternalApplyEffect(handle, currentTime);
-                        return handle;
-                    }
-
-                    break;
-                }
-                case EffectStackingMode.Replace:
-                {
-                    if (existingHandles is { Count: > 0 })
-                    {
-                        using PooledResource<List<EffectHandle>> handleBufferResource =
-                            Buffers<EffectHandle>.List.Get(out List<EffectHandle> handleBuffer);
-                        handleBuffer.AddRange(existingHandles);
-                        foreach (EffectHandle handle in handleBuffer)
-                        {
-                            RemoveEffect(handle);
-                        }
-                    }
-
-                    break;
-                }
-                case EffectStackingMode.Stack:
-                {
-                    if (
-                        0 < effect.maximumStacks
-                        && !TryEvictToStackCap(effect, stackKey, existingHandles)
-                    )
-                    {
-                        return null;
-                    }
-
-                    break;
-                }
-            }
-
-            EffectHandle newHandle = EffectHandle.CreateInstance(effect);
-            RegisterActiveHandle(stackKey, newHandle);
-            try
-            {
-                InternalApplyEffect(newHandle, currentTime);
-            }
-            catch
-            {
-                // Unwind failed applications because no caller receives the handle; preserve the original exception.
-                Exception rollbackFailure = RemoveEffectCore(newHandle);
-                if (rollbackFailure != null)
-                {
-                    this.LogError(
-                        $"Rolling back a failed application of {effect.name} raised a second exception.",
-                        rollbackFailure
-                    );
-                }
-
-                throw;
-            }
-
-            return newHandle;
+            return
+                TryApplyEffectAtTime(effect, currentTime, durationSeconds, out EffectHandle handle)
+                && handle.Issuer != null
+                ? handle
+                : null;
         }
 
         internal bool TryGetRemainingDuration(
@@ -580,10 +615,11 @@ namespace WallstopStudios.UnityHelpers.Tags
         {
             long handleId = handle.id;
             if (
-                _effectExpirations == null
+                !Owns(handle)
+                || _effectExpirations == null
                 || !_effectExpirations.TryGetValue(
                     handleId,
-                    out (float startTime, float duration) timing
+                    out (float startTime, float duration, bool hasOverride) timing
                 )
             )
             {
@@ -614,7 +650,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             float currentTime
         )
         {
-            if (effect == null)
+            if (_retired || this == null || !CanApply(effect, null))
             {
                 return null;
             }
@@ -636,7 +672,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 }
             }
 
-            return ApplyEffect(effect, currentTime);
+            return ApplyEffectAtTime(effect, currentTime);
         }
 
         internal bool RefreshEffect(
@@ -662,18 +698,26 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
 
             long handleId = handle.id;
-            if (_effectExpirations == null || !_effectExpirations.ContainsKey(handleId))
+            if (
+                !Owns(handle)
+                || _retired
+                || effect.transientOwner?.IsRetired == true
+                || _effectExpirations == null
+                || !_effectExpirations.TryGetValue(
+                    handleId,
+                    out (float startTime, float duration, bool hasOverride) timing
+                )
+            )
             {
                 return false;
             }
 
-            _effectExpirations[handleId] = (currentTime, effect.duration);
+            _effectExpirations[handleId] = (
+                currentTime,
+                timing.hasOverride ? timing.duration : effect.duration,
+                timing.hasOverride
+            );
             return true;
-        }
-
-        internal bool IsHandleActive(EffectHandle handle)
-        {
-            return _activeEffectsById.ContainsKey(handle.id);
         }
 
         internal int ProcessBehaviorTicks(float deltaTime)
@@ -856,7 +900,10 @@ namespace WallstopStudios.UnityHelpers.Tags
             _expiredEffectIds ??= new List<long>();
             _expiredEffectIds.Clear();
             foreach (
-                KeyValuePair<long, (float startTime, float duration)> entry in _effectExpirations
+                KeyValuePair<
+                    long,
+                    (float startTime, float duration, bool hasOverride)
+                > entry in _effectExpirations
             )
             {
                 if (HasExpired(entry.Value, currentTime))
@@ -879,7 +926,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                         )
                         && _effectExpirations.TryGetValue(
                             expired.handle.id,
-                            out (float startTime, float duration) timing
+                            out (float startTime, float duration, bool hasOverride) timing
                         )
                         && HasExpired(timing, currentTime)
                     )
@@ -912,6 +959,146 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 ExceptionDispatchInfo.Capture(teardownFailure).Throw();
             }
+        }
+
+        private bool Owns(EffectHandle handle)
+        {
+            return !DestroyedBeforeAwake && WasIssuedHere(handle);
+        }
+
+        private bool WasIssuedHere(EffectHandle handle)
+        {
+            return _lifetime != null && ReferenceEquals(handle.Issuer, _lifetime);
+        }
+
+        private bool CanContinueApplication(long handleId)
+        {
+            // An activation callback can destroy an inactive target without running OnDestroy.
+            return !DestroyedBeforeAwake && _activeEffectsById.ContainsKey(handleId);
+        }
+
+        private bool TryApplyEffectAtTime(
+            AttributeEffect effect,
+            float currentTime,
+            float? durationSeconds,
+            out EffectHandle handle
+        )
+        {
+            if (
+                _retired
+                || this == null
+                || !CanApply(effect, durationSeconds)
+                || (effect.transientOwner != null && !_initialized)
+            )
+            {
+                handle = default;
+                return false;
+            }
+
+            if (effect.durationType == ModifierDurationType.Instant)
+            {
+                // Warn once per asset; the Inspector reports the same fixable configuration error.
+                if (effect.ShouldReportInstantWithHandleData())
+                {
+                    this.LogWarn(
+                        $"Effect {effect.name} defines periodic or behaviour data but is Instant. These features require a Duration or Infinite effect.",
+                        stackTrace: false
+                    );
+                }
+
+                InternalApplyEffect(effect);
+                handle = default;
+                return true;
+            }
+
+            EffectStackKey stackKey = effect.GetStackKey();
+            List<EffectHandle> existingHandles = TryGetStackHandles(stackKey);
+
+            switch (effect.stackingMode)
+            {
+                case EffectStackingMode.Ignore:
+                case EffectStackingMode.Refresh:
+                {
+                    if (existingHandles is { Count: > 0 })
+                    {
+                        EffectHandle existing = existingHandles[0];
+                        if (!CanApply(existing.effect, durationSeconds))
+                        {
+                            handle = default;
+                            return false;
+                        }
+
+                        if (effect.stackingMode == EffectStackingMode.Refresh)
+                        {
+                            InternalApplyEffect(existing, currentTime, durationSeconds);
+                        }
+
+                        handle = existing;
+                        return true;
+                    }
+
+                    break;
+                }
+                case EffectStackingMode.Replace:
+                {
+                    if (existingHandles is { Count: > 0 })
+                    {
+                        using PooledResource<List<EffectHandle>> handleBufferResource =
+                            Buffers<EffectHandle>.List.Get(out List<EffectHandle> handleBuffer);
+                        handleBuffer.AddRange(existingHandles);
+                        foreach (EffectHandle replaced in handleBuffer)
+                        {
+                            RemoveEffect(replaced);
+                            if (_retired || this == null || !CanApply(effect, durationSeconds))
+                            {
+                                handle = default;
+                                return false;
+                            }
+                        }
+                    }
+
+                    break;
+                }
+                case EffectStackingMode.Stack:
+                {
+                    if (
+                        0 < effect.maximumStacks
+                        && !TryEvictToStackCap(effect, stackKey, existingHandles, durationSeconds)
+                    )
+                    {
+                        handle = default;
+                        return false;
+                    }
+
+                    break;
+                }
+            }
+
+            _lifetime ??= new EffectLifetime(this);
+            EffectHandle newHandle = EffectHandle.CreateInstance(effect, _lifetime, _initialized);
+            RegisterActiveHandle(stackKey, newHandle);
+            try
+            {
+                effect.transientOwner?.Track(newHandle);
+                InternalApplyEffect(newHandle, currentTime, durationSeconds);
+            }
+            catch
+            {
+                // Unwind failed applications because no caller receives the handle; preserve the original exception.
+                Exception rollbackFailure = RemoveEffectCore(newHandle);
+                if (rollbackFailure != null)
+                {
+                    this.LogError(
+                        $"Rolling back a failed application of {effect.name} raised a second exception.",
+                        rollbackFailure
+                    );
+                }
+
+                throw;
+            }
+
+            handle = newHandle;
+            return true;
         }
 
         private void Awake()
@@ -956,7 +1143,8 @@ namespace WallstopStudios.UnityHelpers.Tags
         private bool TryEvictToStackCap(
             AttributeEffect effect,
             EffectStackKey stackKey,
-            List<EffectHandle> existingHandles
+            List<EffectHandle> existingHandles,
+            float? durationSeconds
         )
         {
             // Resolve again after callbacks because removal can return this list to the pool for immediate reuse.
@@ -965,6 +1153,11 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 int handlesBeforeEviction = stackHandles.Count;
                 RemoveEffect(stackHandles[0]);
+                if (_retired || this == null || !CanApply(effect, durationSeconds))
+                {
+                    return false;
+                }
+
                 stackHandles = TryGetStackHandles(stackKey);
                 if (stackHandles != null && handlesBeforeEviction <= stackHandles.Count)
                 {
@@ -986,7 +1179,16 @@ namespace WallstopStudios.UnityHelpers.Tags
             Exception teardownFailure = null;
             foreach (EffectHandle handle in handleBuffer)
             {
-                teardownFailure = RecordFailure(teardownFailure, RemoveEffectCore(handle));
+                Exception failure;
+                try
+                {
+                    failure = RemoveEffectCore(handle);
+                }
+                catch (Exception removalFailure)
+                {
+                    failure = removalFailure;
+                }
+                teardownFailure = RecordFailure(teardownFailure, failure);
             }
 
             return teardownFailure;
@@ -994,11 +1196,28 @@ namespace WallstopStudios.UnityHelpers.Tags
 
         private void OnDestroy()
         {
+            _retired = true;
+            _lifetime?.Retire();
+
             // Destruction can interrupt OnTick; normal traversal unwinding preserves the deferred-release counter.
             ++_traversalDepth;
             try
             {
-                Exception teardownFailure = RemoveAllEffectsCore();
+                Exception teardownFailure;
+                try
+                {
+                    teardownFailure = RemoveAllEffectsCore();
+                }
+                catch (Exception removalFailure)
+                {
+                    teardownFailure = removalFailure;
+                }
+
+                if (_lifetime != null)
+                {
+                    teardownFailure = _lifetime.Release(teardownFailure);
+                }
+
                 if (teardownFailure != null)
                 {
                     this.LogError(
@@ -1032,11 +1251,11 @@ namespace WallstopStudios.UnityHelpers.Tags
                     foreach (
                         KeyValuePair<
                             EffectHandle,
-                            PooledResource<List<CosmeticEffectData>>
+                            PooledResource<List<CosmeticGrant>>
                         > cosmetic in _instancedCosmeticEffects
                     )
                     {
-                        ReleaseCosmeticDataList(cosmetic.Value);
+                        ReleaseCosmeticGrantList(cosmetic.Value);
                     }
                     _instancedCosmeticEffects.Clear();
                 }
@@ -1071,7 +1290,22 @@ namespace WallstopStudios.UnityHelpers.Tags
 
                 _effectExpirations?.Clear();
                 _activeEffectsById.Clear();
-                _handlesWithAppliedCosmetics?.Clear();
+                if (_handlesWithAppliedCosmetics != null)
+                {
+                    foreach (
+                        KeyValuePair<
+                            long,
+                            PooledResource<List<CosmeticGrant>>
+                        > started in _handlesWithAppliedCosmetics
+                    )
+                    {
+                        if (started.Value.resource != null)
+                        {
+                            ReleaseCosmeticGrantList(started.Value);
+                        }
+                    }
+                    _handlesWithAppliedCosmetics.Clear();
+                }
                 _expiredEffectIds?.Clear();
                 _appliedEffects.Clear();
             }
@@ -1107,7 +1341,9 @@ namespace WallstopStudios.UnityHelpers.Tags
         {
             long handleId = handle.id;
             if (
-                !_activeEffectsById.Remove(
+                // Direct cleanup still works when Unity skipped OnDestroy before the first activation.
+                !WasIssuedHere(handle)
+                || !_activeEffectsById.Remove(
                     handleId,
                     out (EffectHandle handle, EffectStackKey stackKey) removed
                 )
@@ -1117,6 +1353,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 return null;
             }
 
+            removed.handle.effect.transientOwner?.Forget(handle);
             _ = _effectExpirations?.Remove(handleId);
             _ = _appliedEffects.Remove(handle);
             DetachStackHandle(removed.stackKey, handle);
@@ -1135,12 +1372,12 @@ namespace WallstopStudios.UnityHelpers.Tags
             bool hasBehaviors =
                 _behaviorsByHandleId != null
                 && _behaviorsByHandleId.Remove(handleId, out behaviorLease);
-            PooledResource<List<CosmeticEffectData>> cosmeticLease = default;
+            PooledResource<List<CosmeticGrant>> cosmeticLease = default;
             bool hasCosmetics =
                 _instancedCosmeticEffects != null
                 && _instancedCosmeticEffects.Remove(handle, out cosmeticLease);
-            int startedCosmetics = 0;
-            _ = _handlesWithAppliedCosmetics?.Remove(handleId, out startedCosmetics);
+            PooledResource<List<CosmeticGrant>> sharedLease = default;
+            _ = _handlesWithAppliedCosmetics?.Remove(handleId, out sharedLease);
 
             Exception firstFailure = null;
             ++_traversalDepth;
@@ -1148,11 +1385,27 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 firstFailure = RecordFailure(firstFailure, RunAttributeRemoval(handle));
                 firstFailure = RecordFailure(firstFailure, RunTagRemoval(handle));
-                firstFailure = RecordFailure(
-                    firstFailure,
-                    RunCosmeticRemoval(handle, hasCosmetics, startedCosmetics, cosmeticLease)
-                );
-                firstFailure = RecordFailure(firstFailure, RunEffectRemovedEvent(handle));
+                if (hasCosmetics)
+                {
+                    Exception failure = RemoveCosmeticEffects(
+                        cosmeticLease.resource,
+                        destroyInstances: true
+                    );
+                    firstFailure = RecordFailure(firstFailure, failure);
+                }
+
+                if (sharedLease.resource != null)
+                {
+                    Exception failure = RemoveCosmeticEffects(
+                        sharedLease.resource,
+                        destroyInstances: false
+                    );
+                    firstFailure = RecordFailure(firstFailure, failure);
+                }
+                if (!MissingTarget)
+                {
+                    firstFailure = RecordFailure(firstFailure, RunEffectRemovedEvent(handle));
+                }
                 if (hasBehaviors)
                 {
                     firstFailure = RecordFailure(
@@ -1170,7 +1423,12 @@ namespace WallstopStudios.UnityHelpers.Tags
 
                 if (hasCosmetics)
                 {
-                    ReleaseCosmeticDataList(cosmeticLease);
+                    ReleaseCosmeticGrantList(cosmeticLease);
+                }
+
+                if (sharedLease.resource != null)
+                {
+                    ReleaseCosmeticGrantList(sharedLease);
                 }
 
                 EndTraversal();
@@ -1237,7 +1495,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         // Remove attributes before tags so cosmetic callbacks can inspect the remaining tags.
         private Exception RunTagRemoval(EffectHandle handle)
         {
-            if (!_initialized && _tagHandler == null)
+            if (!_initialized && _tagHandler == null && this != null)
             {
                 this.AssignRelationalComponents();
             }
@@ -1257,30 +1515,6 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
 
             return null;
-        }
-
-        private Exception RunCosmeticRemoval(
-            EffectHandle handle,
-            bool hasInstances,
-            int startedCosmetics,
-            PooledResource<List<CosmeticEffectData>> cosmeticLease
-        )
-        {
-            Exception firstFailure = null;
-            int startedInstances = 0;
-            if (hasInstances)
-            {
-                startedInstances = cosmeticLease.resource.Count;
-                firstFailure = RemoveInstancedCosmeticEffects(cosmeticLease.resource);
-            }
-
-            // Looking for shared templates reads the components of every entry.
-            return startedInstances < startedCosmetics
-                ? RecordFailure(
-                    firstFailure,
-                    RemoveTemplateCosmeticEffects(handle, startedCosmetics)
-                )
-                : firstFailure;
         }
 
         private Exception RunEffectRemovedEvent(EffectHandle handle)
@@ -1310,7 +1544,10 @@ namespace WallstopStudios.UnityHelpers.Tags
 
                 try
                 {
-                    behavior.OnRemove(context);
+                    if (!MissingTarget)
+                    {
+                        behavior.OnRemove(context);
+                    }
                 }
                 catch (Exception behaviorFailure)
                 {
@@ -1329,7 +1566,11 @@ namespace WallstopStudios.UnityHelpers.Tags
             return TeardownFailures.KeepFirst(this, firstFailure, failure);
         }
 
-        private void InternalApplyEffect(EffectHandle handle, float currentTime)
+        private void InternalApplyEffect(
+            EffectHandle handle,
+            float currentTime,
+            float? durationSeconds
+        )
         {
             bool exists = _appliedEffects.Contains(handle);
             if (!exists)
@@ -1344,8 +1585,12 @@ namespace WallstopStudios.UnityHelpers.Tags
                 if (!exists || effect.resetDurationOnReapplication)
                 {
                     _effectExpirations ??=
-                        new Dictionary<long, (float startTime, float duration)>();
-                    _effectExpirations[handleId] = (currentTime, effect.duration);
+                        new Dictionary<long, (float startTime, float duration, bool hasOverride)>();
+                    _effectExpirations[handleId] = (
+                        currentTime,
+                        durationSeconds ?? effect.duration,
+                        durationSeconds.HasValue
+                    );
                 }
             }
 
@@ -1354,7 +1599,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 RegisterPeriodicRuntime(handle, currentTime);
                 RegisterBehaviors(handle);
                 // OnApply can remove this handle; applying further state would leave it without a removal path.
-                if (!_activeEffectsById.ContainsKey(handleId))
+                if (!CanContinueApplication(handleId))
                 {
                     return;
                 }
@@ -1368,7 +1613,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             if (_tagHandler != null && effect.effectTags is { Count: > 0 })
             {
                 _tagHandler.ForceApplyTags(handle);
-                if (!_activeEffectsById.ContainsKey(handleId))
+                if (!CanContinueApplication(handleId))
                 {
                     return;
                 }
@@ -1377,7 +1622,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             if (effect.cosmeticEffects is { Count: > 0 })
             {
                 InternalApplyCosmeticEffects(handle);
-                if (!_activeEffectsById.ContainsKey(handleId))
+                if (!CanContinueApplication(handleId))
                 {
                     return;
                 }
@@ -1396,7 +1641,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                     }
 
                     attributesComponent.ForceApplyAttributeModifications(handle);
-                    if (!_activeEffectsById.ContainsKey(handleId))
+                    if (!CanContinueApplication(handleId))
                     {
                         return;
                     }
@@ -1486,27 +1731,56 @@ namespace WallstopStudios.UnityHelpers.Tags
 
             long handleId = handle.id;
             List<EffectBehavior> instances = null;
-            foreach (EffectBehavior behavior in effect.behaviors)
+            PooledResource<List<EffectBehavior>> lease = default;
+            bool registered = false;
+            try
             {
-                if (behavior == null)
+                // A later clone's OnEnable can remove the handle before any OnApply has run.
+                foreach (EffectBehavior behavior in effect.behaviors)
                 {
-                    continue;
+                    if (behavior == null)
+                    {
+                        continue;
+                    }
+
+                    if (instances == null)
+                    {
+                        lease = RentBehaviorList(out instances);
+                    }
+
+                    EffectBehavior clone = Instantiate(behavior);
+                    if (clone != null)
+                    {
+                        instances.Add(clone);
+                    }
+
+                    if (!IsHandleActive(handle))
+                    {
+                        return;
+                    }
                 }
 
-                if (instances == null)
+                if (instances is not { Count: > 0 })
                 {
-                    _behaviorsByHandleId ??=
-                        new Dictionary<long, PooledResource<List<EffectBehavior>>>();
-                    // Publish the lease before cloning so reentrant removal and failure rollback can reach every instance.
-                    _behaviorsByHandleId[handleId] = RentBehaviorList(out instances);
+                    return;
                 }
 
-                instances.Add(Instantiate(behavior));
+                _behaviorsByHandleId ??=
+                    new Dictionary<long, PooledResource<List<EffectBehavior>>>();
+                _behaviorsByHandleId.Add(handleId, lease);
+                registered = true;
             }
-
-            if (instances == null)
+            finally
             {
-                return;
+                if (!registered && instances != null)
+                {
+                    foreach (EffectBehavior pending in instances)
+                    {
+                        pending.SmartDestroy();
+                    }
+
+                    RecycleBehaviorList(lease);
+                }
             }
 
             EffectBehaviorContext context = new(this, handle, 0f);
@@ -1521,7 +1795,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                     }
 
                     instance.OnApply(context);
-                    if (!_activeEffectsById.ContainsKey(handleId))
+                    if (!CanContinueApplication(handleId))
                     {
                         break;
                     }
@@ -1549,7 +1823,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 _effectExpirations != null
                 && _effectExpirations.TryGetValue(
                     handleId,
-                    out (float startTime, float duration) timing
+                    out (float startTime, float duration, bool hasOverride) timing
                 )
                 && float.IsFinite(timing.startTime)
                 && float.IsFinite(timing.duration)
@@ -1567,7 +1841,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         // Runs what was due before the effect ended. No later pass can catch up, so the limit per pass does not apply.
         private Exception RunLastPeriodicTicks(
             EffectHandle handle,
-            (float startTime, float duration) timing,
+            (float startTime, float duration, bool hasOverride) timing,
             float currentTime,
             float deltaTime
         )
@@ -1698,23 +1972,21 @@ namespace WallstopStudios.UnityHelpers.Tags
 
             long handleId = handle.id;
             AttributeEffect effect = handle.effect;
-            List<CosmeticEffectData> instancedCosmeticData = null;
-            _handlesWithAppliedCosmetics ??= new Dictionary<long, int>();
+            List<CosmeticGrant> instancedGrants = null;
+            List<CosmeticGrant> sharedGrants = null;
+            _handlesWithAppliedCosmetics ??=
+                new Dictionary<long, PooledResource<List<CosmeticGrant>>>();
             // Refresh must not apply shared cosmetics twice for one eventual removal.
-            if (!_handlesWithAppliedCosmetics.TryAdd(handleId, 0))
+            if (!_handlesWithAppliedCosmetics.TryAdd(handleId, default))
             {
                 return;
             }
 
-            int startedCosmetics = 0;
             ++_traversalDepth;
             try
             {
                 foreach (CosmeticEffectData cosmeticEffectData in effect.cosmeticEffects)
                 {
-                    // A callback can remove the effect before the later entries start.
-                    ++startedCosmetics;
-                    _handlesWithAppliedCosmetics[handleId] = startedCosmetics;
                     CosmeticEffectData cosmeticEffect = cosmeticEffectData;
                     if (cosmeticEffect == null)
                     {
@@ -1730,21 +2002,24 @@ namespace WallstopStudios.UnityHelpers.Tags
                         continue;
                     }
 
-                    if (cosmeticEffectData.RequiresInstancing)
+                    bool requiresInstance = cosmeticEffectData.RequiresInstancing;
+                    if (!IsHandleActive(handle))
                     {
-                        if (instancedCosmeticData == null)
+                        return;
+                    }
+
+                    if (requiresInstance)
+                    {
+                        if (instancedGrants == null)
                         {
                             _instancedCosmeticEffects ??=
-                                new Dictionary<
-                                    EffectHandle,
-                                    PooledResource<List<CosmeticEffectData>>
-                                >();
+                                new Dictionary<EffectHandle, PooledResource<List<CosmeticGrant>>>();
                             // Publish before instantiation so reentrant removal or failure can clean up partial instances.
-                            PooledResource<List<CosmeticEffectData>> instancedCosmeticLease =
-                                RentCosmeticDataList(out instancedCosmeticData);
+                            PooledResource<List<CosmeticGrant>> instancedCosmeticLease =
+                                RentCosmeticGrantList(out instancedGrants);
                             if (!_instancedCosmeticEffects.TryAdd(handle, instancedCosmeticLease))
                             {
-                                ReleaseCosmeticDataList(instancedCosmeticLease);
+                                ReleaseCosmeticGrantList(instancedCosmeticLease);
                                 break;
                             }
                         }
@@ -1754,10 +2029,40 @@ namespace WallstopStudios.UnityHelpers.Tags
                             transform.position,
                             Quaternion.identity
                         );
-                        instancedCosmeticData.Add(cosmeticEffect);
-                        cosmeticEffect.transform.SetParent(transform, true);
+                        // Both activation and parenting can remove this handle synchronously.
+                        bool registered = false;
+                        try
+                        {
+                            if (cosmeticEffect == null || !IsHandleActive(handle))
+                            {
+                                return;
+                            }
+
+                            cosmeticEffect.transform.SetParent(transform, true);
+                            if (cosmeticEffect == null || !IsHandleActive(handle))
+                            {
+                                return;
+                            }
+
+                            instancedGrants.Add(new CosmeticGrant(cosmeticEffect.gameObject));
+                            registered = true;
+                        }
+                        finally
+                        {
+                            if (!registered && cosmeticEffect != null)
+                            {
+                                cosmeticEffect.gameObject.SmartDestroy();
+                            }
+                        }
+                    }
+                    else if (sharedGrants == null)
+                    {
+                        _handlesWithAppliedCosmetics[handleId] = RentCosmeticGrantList(
+                            out sharedGrants
+                        );
                     }
 
+                    List<CosmeticGrant> grants = requiresInstance ? instancedGrants : sharedGrants;
                     using PooledResource<List<CosmeticEffectComponent>> cosmeticEffectsResource =
                         Buffers<CosmeticEffectComponent>.List.Get(
                             out List<CosmeticEffectComponent> cosmeticEffectsBuffer
@@ -1771,14 +2076,16 @@ namespace WallstopStudios.UnityHelpers.Tags
                             continue;
                         }
 
+                        // A callback can remove this hold or throw before the next sibling starts.
+                        grants.Add(new CosmeticGrant(cosmeticComponent));
                         cosmeticComponent.OnApplyEffect(gameObject);
-                        if (!_activeEffectsById.ContainsKey(handleId))
+                        if (!CanContinueApplication(handleId))
                         {
                             break;
                         }
                     }
 
-                    if (!_activeEffectsById.ContainsKey(handleId))
+                    if (!CanContinueApplication(handleId))
                     {
                         break;
                     }
@@ -1832,109 +2139,107 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
         }
 
-        // Shared templates need callbacks only; destroying their components would destroy the asset state.
-        private Exception RemoveTemplateCosmeticEffects(EffectHandle handle, int startedCosmetics)
+        private Exception RemoveCosmeticEffects(List<CosmeticGrant> grants, bool destroyInstances)
         {
-            AttributeEffect effect = handle.effect;
-            if (effect == null || effect.cosmeticEffects == null)
-            {
-                return null;
-            }
-
             Exception firstFailure = null;
-            int remainingCosmetics = startedCosmetics;
-            foreach (CosmeticEffectData cosmeticEffectData in effect.cosmeticEffects)
+            foreach (CosmeticGrant grant in grants)
             {
-                if (--remainingCosmetics < 0)
-                {
-                    break;
-                }
-
-                if (cosmeticEffectData == null || cosmeticEffectData.RequiresInstancing)
+                CosmeticEffectComponent component = grant.Component;
+                if (component == null)
                 {
                     continue;
                 }
 
-                using PooledResource<List<CosmeticEffectComponent>> cosmeticEffectsResource =
-                    Buffers<CosmeticEffectComponent>.List.Get(
-                        out List<CosmeticEffectComponent> cosmeticEffectsBuffer
-                    );
-                cosmeticEffectData.GetComponents(cosmeticEffectsBuffer);
-                foreach (CosmeticEffectComponent cosmeticComponent in cosmeticEffectsBuffer)
+                if (MissingTarget)
                 {
-                    if (cosmeticComponent == null)
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        cosmeticComponent.OnRemoveEffect(gameObject);
-                    }
-                    catch (Exception cosmeticFailure)
-                    {
-                        firstFailure = RecordFailure(firstFailure, cosmeticFailure);
-                    }
+                    component.ForgetDestroyedTargets();
+                    continue;
                 }
+
+                try
+                {
+                    component.OnRemoveEffect(EffectTarget);
+                }
+                catch (Exception cosmeticFailure)
+                {
+                    firstFailure = RecordFailure(firstFailure, cosmeticFailure);
+                }
+            }
+
+            if (!destroyInstances)
+            {
+                return firstFailure;
+            }
+
+            for (int index = 0; index < grants.Count; ++index)
+            {
+                GameObject instance = grants[index].Instance;
+                if (instance == null)
+                {
+                    continue;
+                }
+
+                firstFailure = MissingTarget
+                    ? DestroyCosmeticObject(instance, firstFailure)
+                    : DestroyCosmeticInstance(instance, grants, index + 1, firstFailure);
             }
 
             return firstFailure;
         }
 
-        // No removal path retains this detached lease; destroy every instance despite callback failures.
-        private Exception RemoveInstancedCosmeticEffects(List<CosmeticEffectData> cosmeticDatas)
+        private Exception DestroyCosmeticInstance(
+            GameObject instance,
+            List<CosmeticGrant> grants,
+            int firstComponent,
+            Exception firstFailure
+        )
         {
-            if (cosmeticDatas == null)
+            bool shouldDestroyGameObject = true;
+            for (int index = firstComponent; index < grants.Count; ++index)
             {
-                return null;
-            }
-
-            Exception firstFailure = null;
-            foreach (CosmeticEffectData cosmeticData in cosmeticDatas)
-            {
-                if (cosmeticData == null)
+                CosmeticGrant grant = grants[index];
+                if (grant.StartsInstance)
                 {
-                    continue;
+                    break;
                 }
 
-                using PooledResource<List<CosmeticEffectComponent>> cosmeticEffectsResource =
-                    Buffers<CosmeticEffectComponent>.List.Get(
-                        out List<CosmeticEffectComponent> cosmeticEffectsBuffer
-                    );
-                cosmeticData.GetComponents(cosmeticEffectsBuffer);
-                foreach (CosmeticEffectComponent cosmeticComponent in cosmeticEffectsBuffer)
-                {
-                    if (cosmeticComponent == null)
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        cosmeticComponent.OnRemoveEffect(gameObject);
-                    }
-                    catch (Exception cosmeticFailure)
-                    {
-                        firstFailure = RecordFailure(firstFailure, cosmeticFailure);
-                    }
-                }
-            }
-
-            foreach (CosmeticEffectData data in cosmeticDatas)
-            {
-                if (data == null)
+                CosmeticEffectComponent component = grant.Component;
+                if (component == null)
                 {
                     continue;
                 }
 
                 try
                 {
-                    DestroyCosmeticInstance(data);
+                    if (component.CleansUpSelf)
+                    {
+                        shouldDestroyGameObject = false;
+                        continue;
+                    }
                 }
-                catch (Exception destroyFailure)
+                catch (Exception cleanupFailure)
                 {
-                    firstFailure = RecordFailure(firstFailure, destroyFailure);
+                    // Only a successful claim can transfer responsibility for the clone.
+                    firstFailure = RecordFailure(firstFailure, cleanupFailure);
                 }
+
+                firstFailure = DestroyCosmeticObject(component, firstFailure);
+            }
+
+            return shouldDestroyGameObject
+                ? DestroyCosmeticObject(instance, firstFailure)
+                : firstFailure;
+        }
+
+        private Exception DestroyCosmeticObject(UnityEngine.Object target, Exception firstFailure)
+        {
+            try
+            {
+                target.SmartDestroy();
+            }
+            catch (Exception destroyFailure)
+            {
+                return RecordFailure(firstFailure, destroyFailure);
             }
 
             return firstFailure;
@@ -1979,16 +2284,16 @@ namespace WallstopStudios.UnityHelpers.Tags
             ClearAndDispose(lease);
         }
 
-        private void ReleaseCosmeticDataList(PooledResource<List<CosmeticEffectData>> lease)
+        private void ReleaseCosmeticGrantList(PooledResource<List<CosmeticGrant>> lease)
         {
             if (0 < _traversalDepth)
             {
-                _deferredCosmeticLeases ??= new List<PooledResource<List<CosmeticEffectData>>>();
+                _deferredCosmeticLeases ??= new List<PooledResource<List<CosmeticGrant>>>();
                 _deferredCosmeticLeases.Add(lease);
                 return;
             }
 
-            RecycleCosmeticDataList(lease);
+            ClearAndDispose(lease);
         }
 
         private void EndTraversal()
@@ -2040,11 +2345,9 @@ namespace WallstopStudios.UnityHelpers.Tags
                 while (_deferredCosmeticLeases is { Count: > 0 })
                 {
                     int lastIndex = _deferredCosmeticLeases.Count - 1;
-                    PooledResource<List<CosmeticEffectData>> lease = _deferredCosmeticLeases[
-                        lastIndex
-                    ];
+                    PooledResource<List<CosmeticGrant>> lease = _deferredCosmeticLeases[lastIndex];
                     _deferredCosmeticLeases.RemoveAt(lastIndex);
-                    RecycleCosmeticDataList(lease);
+                    ClearAndDispose(lease);
                 }
             }
         }
@@ -2056,6 +2359,26 @@ namespace WallstopStudios.UnityHelpers.Tags
             ProcessEffectExpirations(currentTime, deltaTime);
             _ = ProcessBehaviorTicks(deltaTime);
             _ = ProcessPeriodicEffects(currentTime, deltaTime);
+        }
+
+        // Each clone precedes its own callbacks in the pooled list, even if no component starts.
+        internal readonly struct CosmeticGrant
+        {
+            internal bool StartsInstance => _entry is GameObject;
+            internal GameObject Instance => _entry as GameObject;
+            internal CosmeticEffectComponent Component => _entry as CosmeticEffectComponent;
+
+            private readonly UnityEngine.Object _entry;
+
+            internal CosmeticGrant(GameObject instance)
+            {
+                _entry = instance;
+            }
+
+            internal CosmeticGrant(CosmeticEffectComponent component)
+            {
+                _entry = component;
+            }
         }
     }
 }

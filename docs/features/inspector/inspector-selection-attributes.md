@@ -270,6 +270,19 @@ public string difficulty = "Normal";
 
 ### Provider Methods
 
+A static provider can reuse a list or array. For example, a scene picker can keep a
+`List<string>` and update it when scenes change. The next request for options sees
+replacements, reordering, additions and removals, including a cleared list.
+This also applies to `StringInList` and `IntDropDown`.
+
+Each request checks the entries in order. When you specify the static provider type,
+common string and integer lists and arrays can reuse the last result while their entries
+stay the same. Treat returned arrays as read-only. Keep provider methods cheap and return
+collections that can be enumerated again.
+
+If a provider throws while returning or enumerating its options, the dropdown logs a warning,
+returns no choices for that request and tries the provider again on the next read.
+
 Null, empty, and whitespace-only method names produce a warning and no options before method
 discovery. Method names are exact identifiers; surrounding whitespace is not trimmed. String option
 values remain literal data, including whitespace-only values and spaces inside labels.
@@ -479,7 +492,6 @@ public class Config : MonoBehaviour
 - Override `ToString()` on custom types to control dropdown labels
 - Use static providers for data shared across objects
 - Use instance providers when options depend on the object state
-- Provider methods are called each render; keep them efficient or cache results
 - Return empty collection instead of null from providers
 
 ---

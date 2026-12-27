@@ -48,6 +48,8 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     public sealed class StringInListAttribute : PropertyAttribute
     {
         private static readonly string[] Empty = Array.Empty<string>();
+        private static readonly Func<object, string> ConvertOption = value =>
+            value as string ?? value?.ToString() ?? string.Empty;
 
         /// <summary>
         /// Retrieves the allowed string options for the decorated field without any context.
@@ -73,7 +75,6 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
 
         private readonly WValueDropDownAttribute _backingAttribute;
 
-        private object[] _cachedSourceOptions;
         private string[] _cachedStringOptions;
 
         /// <summary>
@@ -125,25 +126,16 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             object[] options = _backingAttribute.GetOptions(context);
             if (options == null || options.Length == 0)
             {
+                _cachedStringOptions = Empty;
                 return Empty;
             }
 
-            if (ReferenceEquals(options, _cachedSourceOptions) && _cachedStringOptions != null)
-            {
-                return _cachedStringOptions;
-            }
-
-            int optionsLength = options.Length;
-            string[] result = new string[optionsLength];
-            for (int i = 0; i < optionsLength; ++i)
-            {
-                result[i] = options[i] as string ?? options[i]?.ToString() ?? string.Empty;
-            }
-
-            _cachedSourceOptions = options;
-            _cachedStringOptions = result;
-
-            return result;
+            _cachedStringOptions = DropDownValueProvider<string>.Project(
+                options,
+                _cachedStringOptions,
+                ConvertOption
+            );
+            return _cachedStringOptions;
         }
     }
 }

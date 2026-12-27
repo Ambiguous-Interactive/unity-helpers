@@ -1,16 +1,18 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
-#if UNITY_EDITOR
 namespace WallstopStudios.UnityHelpers.Tests.Settings
 {
+#if UNITY_EDITOR
     using System;
     using System.Collections.Generic;
+    using System.Text;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Editor.Settings;
     using WallstopStudios.UnityHelpers.Editor.Utils.WGroup;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>
@@ -24,56 +26,96 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
     {
         private UnityHelpersSettings _settings;
         private SerializedObject _serializedSettings;
+        private List<PoolTypeConfiguration> _originalConfigurations;
+        private float _originalProjectTimeout;
+        private PoolPurgeSettingsScope _runtime;
 
-        private bool _originalGlobalEnabled;
-        private float _originalIdleTimeoutSeconds;
-        private int _originalMinRetainCount;
-        private int _originalWarmRetainCount;
-        private int _originalMaxPoolSize;
-        private float _originalBufferMultiplier;
-        private float _originalRollingWindowSeconds;
-        private float _originalHysteresisSeconds;
-        private float _originalSpikeThresholdMultiplier;
+        private static void AssertSerializedPolicy(
+            SerializedProperty entries,
+            int index,
+            string typeName,
+            bool enabled,
+            float idleTimeoutSeconds,
+            int maxPoolSize
+        )
+        {
+            using SerializedProperty entry = entries.GetArrayElementAtIndex(index);
+            using SerializedProperty name = entry.FindPropertyRelative(
+                nameof(PoolTypeConfiguration._typeName)
+            );
+            using SerializedProperty active = entry.FindPropertyRelative(
+                nameof(PoolTypeConfiguration._enabled)
+            );
+            using SerializedProperty timeout = entry.FindPropertyRelative(
+                nameof(PoolTypeConfiguration._idleTimeoutSeconds)
+            );
+            using SerializedProperty limit = entry.FindPropertyRelative(
+                nameof(PoolTypeConfiguration._maxPoolSize)
+            );
+            Assert.AreEqual(typeName, name.stringValue);
+            Assert.AreEqual(enabled, active.boolValue);
+            Assert.AreEqual(idleTimeoutSeconds, timeout.floatValue);
+            Assert.AreEqual(maxPoolSize, limit.intValue);
+        }
 
         [SetUp]
         public void SetUp()
         {
-            _settings = UnityHelpersSettings.instance;
-            _serializedSettings = new SerializedObject(_settings);
-            _serializedSettings.UpdateIfRequiredOrScript();
+            // Loading the singleton can itself apply the project's policies.
+            _runtime = new PoolPurgeSettingsScope();
+            try
+            {
+                _settings = UnityHelpersSettings.instance;
+                _originalConfigurations = _settings._poolTypeConfigurations;
+                _originalProjectTimeout = _settings._poolIdleTimeoutSeconds;
 
-            _originalGlobalEnabled = PoolPurgeSettings.GlobalEnabled;
-            _originalIdleTimeoutSeconds = PoolPurgeSettings.DefaultGlobalIdleTimeoutSeconds;
-            _originalMinRetainCount = PoolPurgeSettings.DefaultGlobalMinRetainCount;
-            _originalWarmRetainCount = PoolPurgeSettings.DefaultGlobalWarmRetainCount;
-            _originalMaxPoolSize = PoolPurgeSettings.DefaultGlobalMaxPoolSize;
-            _originalBufferMultiplier = PoolPurgeSettings.DefaultGlobalBufferMultiplier;
-            _originalRollingWindowSeconds = PoolPurgeSettings.DefaultGlobalRollingWindowSeconds;
-            _originalHysteresisSeconds = PoolPurgeSettings.DefaultGlobalHysteresisSeconds;
-            _originalSpikeThresholdMultiplier =
-                PoolPurgeSettings.DefaultGlobalSpikeThresholdMultiplier;
-
-            PoolPurgeSettings.ClearSettingsTypeConfigurations();
+                // Detach the authored list before Unity can edit its entries in place.
+                _settings._poolTypeConfigurations = new List<PoolTypeConfiguration>();
+                _settings._poolIdleTimeoutSeconds =
+                    UnityHelpersSettings.DefaultPoolIntelligentIdleTimeoutSeconds;
+                lock (PoolPurgeSettings.ConfigLock)
+                {
+                    PoolPurgeSettings.TypeConfigurations.Clear();
+                    PoolPurgeSettings.GenericTypeConfigurations.Clear();
+                    PoolPurgeSettings.DisabledTypes.Clear();
+                    PoolPurgeSettings.ClearSettingsTypeConfigurations();
+                }
+                _serializedSettings = new SerializedObject(_settings);
+                _serializedSettings.UpdateIfRequiredOrScript();
+            }
+            catch
+            {
+                TearDown();
+                throw;
+            }
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.GlobalEnabled = _originalGlobalEnabled;
-            PoolPurgeSettings.DefaultGlobalIdleTimeoutSeconds = _originalIdleTimeoutSeconds;
-            PoolPurgeSettings.DefaultGlobalMinRetainCount = _originalMinRetainCount;
-            PoolPurgeSettings.DefaultGlobalWarmRetainCount = _originalWarmRetainCount;
-            PoolPurgeSettings.DefaultGlobalMaxPoolSize = _originalMaxPoolSize;
-            PoolPurgeSettings.DefaultGlobalBufferMultiplier = _originalBufferMultiplier;
-            PoolPurgeSettings.DefaultGlobalRollingWindowSeconds = _originalRollingWindowSeconds;
-            PoolPurgeSettings.DefaultGlobalHysteresisSeconds = _originalHysteresisSeconds;
-            PoolPurgeSettings.DefaultGlobalSpikeThresholdMultiplier =
-                _originalSpikeThresholdMultiplier;
-
-            PoolPurgeSettings.ClearSettingsTypeConfigurations();
-
-            _serializedSettings?.Dispose();
-            _serializedSettings = null;
+            try
+            {
+                _serializedSettings?.Dispose();
+            }
+            finally
+            {
+                _serializedSettings = null;
+                try
+                {
+                    if (_settings != null)
+                    {
+                        _settings._poolTypeConfigurations = _originalConfigurations;
+                        _settings._poolIdleTimeoutSeconds = _originalProjectTimeout;
+                    }
+                }
+                finally
+                {
+                    _settings = null;
+                    _originalConfigurations = null;
+                    _runtime?.Dispose();
+                    _runtime = null;
+                }
+            }
         }
 
         [Test]
@@ -158,6 +200,39 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
             {
                 enabledProperty.boolValue = originalValue;
                 _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
+            }
+        }
+
+        [TestCase(0f)]
+        [TestCase(300f)]
+        public void AppliedTimeoutRespectsGlobalOptOutAndTypeOverrides(float globalTimeout)
+        {
+            bool enabled = _settings._poolPurgingEnabled;
+            float timeout = _settings._poolIdleTimeoutSeconds;
+            List<PoolTypeConfiguration> configurations = _settings._poolTypeConfigurations;
+
+            try
+            {
+                _settings._poolPurgingEnabled = false;
+                _settings._poolIdleTimeoutSeconds = globalTimeout;
+                _settings._poolTypeConfigurations = new List<PoolTypeConfiguration>
+                {
+                    new(typeof(Stack<int>)) { Enabled = true, IdleTimeoutSeconds = 90f },
+                };
+                UnityHelpersSettings.ApplyPoolPurgingSettingsToRuntime();
+
+                using WallstopGenericPool<StringBuilder> builtIn = new(() => new StringBuilder());
+                using WallstopGenericPool<List<int>> inherited = new(() => new List<int>());
+                using WallstopGenericPool<Stack<int>> configured = new(() => new Stack<int>());
+                Assert.AreEqual(0f, builtIn.IdleTimeoutSeconds);
+                Assert.AreEqual(globalTimeout, inherited.IdleTimeoutSeconds);
+                Assert.AreEqual(90f, configured.IdleTimeoutSeconds);
+            }
+            finally
+            {
+                _settings._poolPurgingEnabled = enabled;
+                _settings._poolIdleTimeoutSeconds = timeout;
+                _settings._poolTypeConfigurations = configurations;
             }
         }
 
@@ -678,12 +753,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
         [Test]
         public void ApplyPoolPurgingSettingsPerTypeConfigurationTransfersToRuntime()
         {
-            SerializedProperty configurationsProperty = _serializedSettings.FindProperty(
-                nameof(UnityHelpersSettings._poolTypeConfigurations)
-            );
-            int originalArraySize = configurationsProperty.arraySize;
-
-            try
+            using (SerializedProperty configurationsProperty = OpenConfigurations())
             {
                 configurationsProperty.ClearArray();
                 configurationsProperty.InsertArrayElementAtIndex(0);
@@ -758,26 +828,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     "Per-type SpikeThresholdMultiplier should be applied."
                 );
             }
-            finally
-            {
-                configurationsProperty.ClearArray();
-                for (int i = 0; i < originalArraySize; ++i)
-                {
-                    configurationsProperty.InsertArrayElementAtIndex(i);
-                }
-                _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
-            }
         }
 
         [Test]
         public void ApplyPoolPurgingSettingsPerTypeConfigurationDisabledDisablesType()
         {
-            SerializedProperty configurationsProperty = _serializedSettings.FindProperty(
-                nameof(UnityHelpersSettings._poolTypeConfigurations)
-            );
-            int originalArraySize = configurationsProperty.arraySize;
-
-            try
+            using (SerializedProperty configurationsProperty = OpenConfigurations())
             {
                 configurationsProperty.ClearArray();
                 configurationsProperty.InsertArrayElementAtIndex(0);
@@ -800,26 +856,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     "Per-type configuration with Enabled=false should result in Enabled=false."
                 );
             }
-            finally
-            {
-                configurationsProperty.ClearArray();
-                for (int i = 0; i < originalArraySize; ++i)
-                {
-                    configurationsProperty.InsertArrayElementAtIndex(i);
-                }
-                _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
-            }
         }
 
         [Test]
         public void ApplyPoolPurgingSettingsOpenGenericConfigurationAppliesToClosedGenerics()
         {
-            SerializedProperty configurationsProperty = _serializedSettings.FindProperty(
-                nameof(UnityHelpersSettings._poolTypeConfigurations)
-            );
-            int originalArraySize = configurationsProperty.arraySize;
-
-            try
+            using (SerializedProperty configurationsProperty = OpenConfigurations())
             {
                 configurationsProperty.ClearArray();
                 configurationsProperty.InsertArrayElementAtIndex(0);
@@ -867,26 +909,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     "Open generic MinRetainCount should apply to HashSet<string>."
                 );
             }
-            finally
-            {
-                configurationsProperty.ClearArray();
-                for (int i = 0; i < originalArraySize; ++i)
-                {
-                    configurationsProperty.InsertArrayElementAtIndex(i);
-                }
-                _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
-            }
         }
 
         [Test]
         public void ApplyPoolPurgingSettingsClearsOldSettingsBasedConfigurations()
         {
-            SerializedProperty configurationsProperty = _serializedSettings.FindProperty(
-                nameof(UnityHelpersSettings._poolTypeConfigurations)
-            );
-            int originalArraySize = configurationsProperty.arraySize;
-
-            try
+            using (SerializedProperty configurationsProperty = OpenConfigurations())
             {
                 configurationsProperty.ClearArray();
                 configurationsProperty.InsertArrayElementAtIndex(0);
@@ -926,26 +954,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     "After removing type configuration and reapplying, old settings-based config should be cleared."
                 );
             }
-            finally
-            {
-                configurationsProperty.ClearArray();
-                for (int i = 0; i < originalArraySize; ++i)
-                {
-                    configurationsProperty.InsertArrayElementAtIndex(i);
-                }
-                _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
-            }
         }
 
         [Test]
         public void ApplyPoolPurgingSettingsConfigsHaveLowerPriorityThanProgrammaticApi()
         {
-            SerializedProperty configurationsProperty = _serializedSettings.FindProperty(
-                nameof(UnityHelpersSettings._poolTypeConfigurations)
-            );
-            int originalArraySize = configurationsProperty.arraySize;
-
-            try
+            using (SerializedProperty configurationsProperty = OpenConfigurations())
             {
                 configurationsProperty.ClearArray();
                 configurationsProperty.InsertArrayElementAtIndex(0);
@@ -976,28 +990,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     "Programmatic API configuration should take precedence over settings-based configuration."
                 );
             }
-            finally
-            {
-                PoolPurgeSettings.ClearTypeConfigurations();
-
-                configurationsProperty.ClearArray();
-                for (int i = 0; i < originalArraySize; ++i)
-                {
-                    configurationsProperty.InsertArrayElementAtIndex(i);
-                }
-                _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
-            }
         }
 
         [Test]
         public void ApplyPoolPurgingSettingsMultiplePerTypeConfigurationsAllTransferCorrectly()
         {
-            SerializedProperty configurationsProperty = _serializedSettings.FindProperty(
-                nameof(UnityHelpersSettings._poolTypeConfigurations)
-            );
-            int originalArraySize = configurationsProperty.arraySize;
-
-            try
+            using (SerializedProperty configurationsProperty = OpenConfigurations())
             {
                 configurationsProperty.ClearArray();
 
@@ -1060,26 +1058,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     "Queue<double> should have IdleTimeout=333."
                 );
             }
-            finally
-            {
-                configurationsProperty.ClearArray();
-                for (int i = 0; i < originalArraySize; ++i)
-                {
-                    configurationsProperty.InsertArrayElementAtIndex(i);
-                }
-                _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
-            }
         }
 
         [Test]
         public void ApplyPoolPurgingSettingsEmptyTypeNameSkipsGracefully()
         {
-            SerializedProperty configurationsProperty = _serializedSettings.FindProperty(
-                nameof(UnityHelpersSettings._poolTypeConfigurations)
-            );
-            int originalArraySize = configurationsProperty.arraySize;
-
-            try
+            using (SerializedProperty configurationsProperty = OpenConfigurations())
             {
                 configurationsProperty.ClearArray();
                 configurationsProperty.InsertArrayElementAtIndex(0);
@@ -1096,26 +1080,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     "ApplyPoolPurgingSettingsToRuntime should handle empty type names gracefully."
                 );
             }
-            finally
-            {
-                configurationsProperty.ClearArray();
-                for (int i = 0; i < originalArraySize; ++i)
-                {
-                    configurationsProperty.InsertArrayElementAtIndex(i);
-                }
-                _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
-            }
         }
 
         [Test]
         public void ApplyPoolPurgingSettingsInvalidTypeNameSkipsGracefully()
         {
-            SerializedProperty configurationsProperty = _serializedSettings.FindProperty(
-                nameof(UnityHelpersSettings._poolTypeConfigurations)
-            );
-            int originalArraySize = configurationsProperty.arraySize;
-
-            try
+            using (SerializedProperty configurationsProperty = OpenConfigurations())
             {
                 configurationsProperty.ClearArray();
                 configurationsProperty.InsertArrayElementAtIndex(0);
@@ -1131,15 +1101,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     () => UnityHelpersSettings.ApplyPoolPurgingSettingsToRuntime(),
                     "ApplyPoolPurgingSettingsToRuntime should handle invalid type names gracefully."
                 );
-            }
-            finally
-            {
-                configurationsProperty.ClearArray();
-                for (int i = 0; i < originalArraySize; ++i)
-                {
-                    configurationsProperty.InsertArrayElementAtIndex(i);
-                }
-                _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
             }
         }
 
@@ -1203,12 +1164,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
         [Test]
         public void ApplyPoolPurgingSettingsPerTypeMaxPoolSizeTransfersToRuntime()
         {
-            SerializedProperty configurationsProperty = _serializedSettings.FindProperty(
-                nameof(UnityHelpersSettings._poolTypeConfigurations)
-            );
-            int originalArraySize = configurationsProperty.arraySize;
-
-            try
+            using (SerializedProperty configurationsProperty = OpenConfigurations())
             {
                 configurationsProperty.ClearArray();
                 configurationsProperty.InsertArrayElementAtIndex(0);
@@ -1234,16 +1190,116 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     "Per-type MaxPoolSize should be applied."
                 );
             }
-            finally
+        }
+
+        [TestCase(false, false, TestName = "PoolSettings.Empty.Success")]
+        [TestCase(false, true, TestName = "PoolSettings.Empty.Interrupted")]
+        [TestCase(true, false, TestName = "PoolSettings.Populated.Success")]
+        [TestCase(true, true, TestName = "PoolSettings.Populated.Interrupted")]
+        public void FixtureRestoresProjectAndRuntimePolicies(bool populated, bool interrupt)
+        {
+            List<PoolTypeConfiguration> authored = _settings._poolTypeConfigurations;
+            if (populated)
             {
-                configurationsProperty.ClearArray();
-                for (int i = 0; i < originalArraySize; ++i)
+                authored.Add(
+                    new PoolTypeConfiguration("Stack<float>")
+                    {
+                        Enabled = false,
+                        IdleTimeoutSeconds = 72f,
+                        MaxPoolSize = 31,
+                    }
+                );
+                authored.Add(
+                    new PoolTypeConfiguration("Queue<int>")
+                    {
+                        Enabled = true,
+                        IdleTimeoutSeconds = 69f,
+                        MaxPoolSize = 15,
+                    }
+                );
+            }
+            _settings._poolIdleTimeoutSeconds = 999f;
+            PoolPurgeSettings.GlobalEnabled = true;
+            PoolPurgeSettings.ConfiguredGlobalIdleTimeoutSeconds = null;
+            PoolPurgeSettings.DefaultGlobalMaxPoolSize = 47;
+            PoolPurgeSettings.ConfigureFromSettings(
+                typeof(List<byte>),
+                new PoolPurgeTypeOptions { MaxPoolSize = 51 }
+            );
+            PoolPurgeSettings.ConfigureGenericFromSettings(
+                typeof(Queue<>),
+                new PoolPurgeTypeOptions { MaxPoolSize = 52 }
+            );
+            PoolPurgeSettings.DisableFromSettings(typeof(HashSet<int>));
+            PoolPurgeSettings.Configure<Stack<int>>(options => options.MaxPoolSize = 61);
+            PoolPurgeSettings.ConfigureGeneric(typeof(LinkedList<>), options =>
+                options.MaxPoolSize = 62
+            );
+            PoolPurgeSettings.Disable<StringBuilder>();
+
+            AssertionException interrupted = new("Interrupted after applying the test policies.");
+            void RunTransfers()
+            {
+                UnityHelpersSettingsPoolPurgingTests inner = new();
+                inner.SetUp();
+                try
                 {
-                    configurationsProperty.InsertArrayElementAtIndex(i);
+                    inner.ApplyPoolPurgingSettingsClearsOldSettingsBasedConfigurations();
+                    inner.ApplyPoolPurgingSettingsPerTypeMaxPoolSizeTransfersToRuntime();
+                    inner.ApplyPoolPurgingSettingsConfigsHaveLowerPriorityThanProgrammaticApi();
+                    if (interrupt)
+                    {
+                        throw interrupted;
+                    }
                 }
-                _serializedSettings.ApplyModifiedPropertiesWithoutUndo();
+                finally
+                {
+                    inner.TearDown();
+                }
+            }
+
+            if (interrupt)
+            {
+                Assert.AreSame(interrupted, Assert.Throws<AssertionException>(RunTransfers));
+            }
+            else
+            {
+                RunTransfers();
+            }
+
+            Assert.AreSame(authored, UnityHelpersSettings.GetPoolTypeConfigurations());
+            Assert.AreEqual(999f, _settings._poolIdleTimeoutSeconds);
+            Assert.IsTrue(PoolPurgeSettings.GlobalEnabled);
+            Assert.IsFalse(PoolPurgeSettings.ConfiguredGlobalIdleTimeoutSeconds.HasValue);
+            Assert.AreEqual(47, PoolPurgeSettings.DefaultGlobalMaxPoolSize);
+            Assert.AreEqual(51, PoolPurgeSettings.GetEffectiveOptions<List<byte>>().MaxPoolSize);
+            Assert.AreEqual(52, PoolPurgeSettings.GetEffectiveOptions<Queue<int>>().MaxPoolSize);
+            Assert.IsFalse(PoolPurgeSettings.IsEnabled<HashSet<int>>());
+            Assert.AreEqual(61, PoolPurgeSettings.GetEffectiveOptions<Stack<int>>().MaxPoolSize);
+            Assert.AreEqual(
+                62,
+                PoolPurgeSettings.GetEffectiveOptions<LinkedList<int>>().MaxPoolSize
+            );
+            Assert.IsFalse(PoolPurgeSettings.IsEnabled<StringBuilder>());
+
+            using SerializedObject restored = new(_settings);
+            using SerializedProperty entries = restored.FindProperty(
+                nameof(UnityHelpersSettings._poolTypeConfigurations)
+            );
+            Assert.AreEqual(populated ? 2 : 0, entries.arraySize);
+            if (populated)
+            {
+                AssertSerializedPolicy(entries, 0, "Stack<float>", false, 72f, 31);
+                AssertSerializedPolicy(entries, 1, "Queue<int>", true, 69f, 15);
             }
         }
+
+        private SerializedProperty OpenConfigurations()
+        {
+            return _serializedSettings.FindProperty(
+                nameof(UnityHelpersSettings._poolTypeConfigurations)
+            );
+        }
     }
-}
 #endif
+}

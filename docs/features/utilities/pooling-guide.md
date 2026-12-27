@@ -78,8 +78,15 @@ registered during a pass waits for the next one; a pool that is unregistered and
 counts as new.
 
 Call `PoolPurgeSettings.DisableGlobally()` before creating pools to opt out of intelligent
-purging, or set `UseIntelligentPurging = false` for a pool. Set `IdleTimeoutSeconds = 0` to
-explicitly disable idle cleanup, or omit `PurgeTrigger.Periodic` to opt out of runtime periodic
+purging, or set `UseIntelligentPurging = false` for a pool. The global opt-out also suppresses
+the automatic idle timeout, including built-in timeouts for types such as `StringBuilder`.
+Setting a size limit alone leaves this opt-out in place. Idle timeouts you supply still apply.
+For example, an explicit global value of 300 seconds applies to a list that inherits its timeout.
+A built-in timeout on another type stays off. Project Settings supplies a global value when
+you apply it, even if the value matches the default.
+
+Set `IdleTimeoutSeconds = 0` on a pool to disable idle cleanup, or omit
+`PurgeTrigger.Periodic` to opt out of runtime periodic
 maintenance. Set `GlobalPoolRegistry.BudgetEnforcementEnabled = false` to disable automatic
 budget checks. Explicit capacity limits take priority over warm retention and spike hysteresis.
 Purges with an explicit reason retain the absolute minimum; parameterless `Purge()` keeps the
@@ -199,6 +206,10 @@ PoolPurgeSettings.DisableGlobally();
 
 ### Per-Type Configuration
 
+Each pool captures its settings when you construct it. Configure shared pools before their first
+use. For example, set a limit on `List<>` before accessing any member of `Buffers<T>` for the
+element type. Changing the policy later affects newly constructed pools.
+
 Apply `[PoolPurgePolicy]` to a type for a default policy, or use the configuration methods below
 for an explicit override. The package preserves the policy attribute for runtime lookup in stripped
 players. Your own pooled type must also remain available to the player.
@@ -223,6 +234,7 @@ PoolPurgeSettings.Configure<ExpensiveObject>(options =>
 // Configure all List<T> variants
 PoolPurgeSettings.ConfigureGeneric(typeof(List<>), options =>
 {
+    options.MaxPoolSize = 16;          // Keep up to 16 returned lists per pool
     options.IdleTimeoutSeconds = 120f;  // 2 minutes
     options.BufferMultiplier = 1.5f;    // 50% buffer
 });
@@ -300,7 +312,47 @@ compare plain returns with both lease paths and describe their scope.
 
 ## PoolOptions Configuration
 
-`PoolOptions<T>` provides per-pool configuration:
+### Bounded pools
+
+Use `Bounded` to trim excess items on return and check for idle items periodically. This example
+keeps up to four returned lists with a base idle timeout of 60 seconds. A fifth simultaneous
+rental can still succeed.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System.Collections.Generic;
+using WallstopStudios.UnityHelpers.Utils;
+
+using WallstopGenericPool<List<int>> pool = new(
+    producer: () => new List<int>(),
+    onRelease: list => list.Clear(),
+    options: PoolOptions<List<int>>.Bounded(4, 60f)
+);
+using PooledResource<List<int>> lease = pool.Get(out List<int> values);
+values.Add(1);
+```
+
+Both arguments must be positive and the timeout must be finite. The optional third argument
+`onPurge` receives the item and its `PurgeReason`. Use the pool constructor's `onDisposal` to
+release resources on every permanent removal, including pool disposal. The preset disables
+intelligent purging, sets both retention floors to zero and enables `OnReturn | Periodic`.
+The existing [frequency adjustment](#access-frequency-tracking) can halve the base timeout
+to 30 seconds. Actual removal still depends on the periodic interval and gradual purge limit.
+
+### Per-pool overrides
+
+Omitted size, retention and idle options inherit the effective policy, including settings from
+Project Settings, type policies and built-in defaults. Assign `MaxPoolSize = 0` for no size limit,
+`MinRetainCount = 0` to remove the absolute floor, or `IdleTimeoutSeconds = 0` to disable idle
+cleanup. An unset `MinRetainCount` reads as zero on the options object. Read the constructed
+pool's properties to see the values it uses.
+
+A positive inherited size limit enables return checks alongside periodic maintenance. Assign
+`Triggers` explicitly to choose another schedule. A size set directly in `PoolOptions<T>` keeps
+the periodic default unless you include `OnReturn`. The absolute minimum takes priority if it
+exceeds the size limit. A higher warm target does not override the limit. Prewarming can create
+more items than the limit before cleanup runs.
 
 ```csharp
 using WallstopStudios.UnityHelpers.Utils;
@@ -308,7 +360,7 @@ using WallstopStudios.UnityHelpers.Utils;
 var options = new PoolOptions<MyObject>
 {
     // Size limits
-    MaxPoolSize = 100,           // Hard cap on pool size
+    MaxPoolSize = 100,           // Limit on returned items
     MinRetainCount = 0,          // Absolute minimum to keep
     WarmRetainCount = 2,         // Keep 2 when active
 
@@ -332,7 +384,7 @@ var options = new PoolOptions<MyObject>
 };
 
 var pool = new WallstopGenericPool<MyObject>(
-    createFunc: () => new MyObject(),
+    producer: () => new MyObject(),
     options: options
 );
 ```
@@ -373,6 +425,7 @@ using WallstopStudios.UnityHelpers.Utils;
 PoolPurgeSettings.GlobalEnabled = true;
 
 // Configure defaults
+PoolPurgeSettings.DefaultGlobalMaxPoolSize = 0;
 PoolPurgeSettings.DefaultGlobalIdleTimeoutSeconds = 300f;
 PoolPurgeSettings.DefaultGlobalMinRetainCount = 0;
 PoolPurgeSettings.DefaultGlobalWarmRetainCount = 2;
@@ -406,7 +459,7 @@ two bucket durations late, never early, so a shorter `RollingWindowSeconds` also
 The system uses a two-tier retention model:
 
 - **MinRetainCount**: Absolute floor. Pool never purges below this, even when completely idle.
-- **WarmRetainCount**: Floor for "active" pools (accessed within IdleTimeoutSeconds). Prevents cold-start allocations.
+- **WarmRetainCount** keeps items ready for pools with a rental within `IdleTimeoutSeconds`. Prewarming alone does not activate this floor.
 
 ```text
 Effective Floor = max(MinRetainCount, isActive ? WarmRetainCount : 0)
@@ -563,7 +616,9 @@ bool isLargeObject = size >= PoolPurgeSettings.LargeObjectThresholdBytes;
 
 ## Access Frequency Tracking
 
-Pools track access patterns for intelligent decisions:
+Pools track how often items are rented. When the measured rate is positive and at most one
+rental per minute, idle cleanup uses half the base timeout. This adjustment also applies when
+intelligent purging is off. Reading the statistics updates the measured rate.
 
 ```csharp
 using WallstopStudios.UnityHelpers.Utils;

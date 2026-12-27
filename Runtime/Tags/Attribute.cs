@@ -87,7 +87,8 @@ namespace WallstopStudios.UnityHelpers.Tags
         // In application order, because the last override wins.
         private readonly List<(
             EffectHandle handle,
-            AttributeModification modification
+            AttributeModification modification,
+            object grant
         )> _modifications = new();
 
         /// <summary>
@@ -321,16 +322,14 @@ namespace WallstopStudios.UnityHelpers.Tags
             EffectHandle? handle = null
         )
         {
-            // Instant effects have no removable handle, so they modify the base value.
-            if (!handle.HasValue)
+            if (handle.HasValue)
             {
-                ApplyAttributeModification(attributeModification, ref _baseValue);
-            }
-            else
-            {
-                _modifications.Add((handle.Value, attributeModification));
+                ApplyTemporaryModification(attributeModification, handle.Value, null);
+                return;
             }
 
+            // Instant effects have no removable handle, so they modify the base value.
+            ApplyAttributeModification(attributeModification, ref _baseValue);
             CalculateCurrentValue();
         }
 
@@ -341,34 +340,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <returns><c>true</c> if modifications were found and removed; otherwise, <c>false</c>.</returns>
         public bool RemoveAttributeModification(EffectHandle handle)
         {
-            int count = _modifications.Count;
-            int kept = 0;
-            for (int index = 0; index < count; ++index)
-            {
-                (EffectHandle handle, AttributeModification modification) entry = _modifications[
-                    index
-                ];
-                if (entry.handle.Equals(handle))
-                {
-                    continue;
-                }
-
-                if (kept != index)
-                {
-                    _modifications[kept] = entry;
-                }
-
-                ++kept;
-            }
-
-            if (kept == count)
-            {
-                return false;
-            }
-
-            _modifications.RemoveRange(kept, count - kept);
-            CalculateCurrentValue();
-            return true;
+            return RemoveTemporaryModifications(handle, null);
         }
 
         /// <summary>
@@ -466,6 +438,52 @@ namespace WallstopStudios.UnityHelpers.Tags
             return ((float)this).ToString(CultureInfo.InvariantCulture);
         }
 
+        internal void ApplyTemporaryModification(
+            AttributeModification modification,
+            EffectHandle handle,
+            object grant
+        )
+        {
+            _modifications.Add((handle, modification, grant));
+            CalculateCurrentValue();
+        }
+
+        // A component passes its own snapshot. Public removal by handle spans every grant
+        // and any modifications applied directly with the same handle.
+        internal bool RemoveTemporaryModifications(EffectHandle handle, object grant)
+        {
+            int count = _modifications.Count;
+            int kept = 0;
+            for (int index = 0; index < count; ++index)
+            {
+                (EffectHandle handle, AttributeModification modification, object grant) entry =
+                    _modifications[index];
+                if (
+                    entry.handle.Equals(handle)
+                    && (grant == null || ReferenceEquals(entry.grant, grant))
+                )
+                {
+                    continue;
+                }
+
+                if (kept != index)
+                {
+                    _modifications[kept] = entry;
+                }
+
+                ++kept;
+            }
+
+            if (kept == count)
+            {
+                return false;
+            }
+
+            _modifications.RemoveRange(kept, count - kept);
+            CalculateCurrentValue();
+            return true;
+        }
+
         /// <summary>
         /// Recalculates the current value by applying all active modifications to the base value.
         /// Modifications are sorted and applied in order: Addition, Multiplication, then Override.
@@ -506,7 +524,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         {
             bool hasMultiplication = false;
             bool hasOverride = false;
-            foreach ((_, AttributeModification modification) in _modifications)
+            foreach ((_, AttributeModification modification, _) in _modifications)
             {
                 ModificationAction modificationAction = modification.action;
                 if (modificationAction == action)

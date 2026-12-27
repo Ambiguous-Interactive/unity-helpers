@@ -409,16 +409,11 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </summary>
         /// <param name="target">The Unity Object (GameObject or Component) to apply the effect to.</param>
         /// <param name="attributeEffect">The effect to apply.</param>
-        /// <returns>An EffectHandle for non-instant effects, or null for instant effects.</returns>
+        /// <returns>The new or reused handle, or null for an instant change or refusal.</returns>
         /// <example>
         /// <code>
-        /// EffectHandle? handle = enemy.ApplyEffect(poisonEffect);
-        /// if (!handle.HasValue)
-        /// {
-        ///     // Instant effects do not return a handle
-        ///     return;
-        /// }
-        /// activeHandles.Add(handle.Value);
+        /// using EffectHandle? hold = player.ApplyEffect(immobilize);
+        /// PlayCutscene();
         /// </code>
         /// </example>
         public static EffectHandle? ApplyEffect(this Object target, AttributeEffect attributeEffect)
@@ -436,6 +431,43 @@ namespace WallstopStudios.UnityHelpers.Tags
 
             EffectHandler effectHandler = go.GetOrAddComponent<EffectHandler>();
             return effectHandler.ApplyEffect(attributeEffect);
+        }
+
+        /// <summary>Applies a timed effect on a GameObject or Component without changing the shared duration.</summary>
+        /// <returns>The new or reused handle, or null for an invalid duration, target or refused application.</returns>
+        /// <seealso cref="EffectHandler.ApplyEffect(AttributeEffect,float)"/>
+        public static EffectHandle? ApplyEffect(
+            this Object target,
+            AttributeEffect attributeEffect,
+            float durationSeconds
+        )
+        {
+            return target.TryApplyEffect(attributeEffect, durationSeconds, out EffectHandle handle)
+                ? handle
+                : null;
+        }
+
+        /// <summary>Tries to apply an effect on a GameObject or Component, adding a handler when needed.</summary>
+        /// <returns>True with a new or reused handle, true with a default handle for an instant change, or false on refusal.</returns>
+        public static bool TryApplyEffect(
+            this Object target,
+            AttributeEffect attributeEffect,
+            out EffectHandle handle
+        )
+        {
+            return TryApplyEffectCore(target, attributeEffect, null, out handle);
+        }
+
+        /// <summary>Tries to apply a timed effect on a GameObject or Component for finite, nonnegative seconds.</summary>
+        /// <returns>True with a new or reused handle, or false with a default handle on refusal.</returns>
+        public static bool TryApplyEffect(
+            this Object target,
+            AttributeEffect attributeEffect,
+            float durationSeconds,
+            out EffectHandle handle
+        )
+        {
+            return TryApplyEffectCore(target, attributeEffect, durationSeconds, out handle);
         }
 
         /// <summary>
@@ -975,6 +1007,38 @@ namespace WallstopStudios.UnityHelpers.Tags
                     return result;
                 }
             });
+        }
+
+        private static bool TryApplyEffectCore(
+            Object target,
+            AttributeEffect effect,
+            float? durationSeconds,
+            out EffectHandle handle
+        )
+        {
+            if (target == null || !EffectHandler.CanApply(effect, durationSeconds))
+            {
+                handle = default;
+                return false;
+            }
+
+            GameObject go = target.GetGameObject();
+            if (go == null)
+            {
+                handle = default;
+                return false;
+            }
+
+            EffectHandler handler = go.GetOrAddComponent<EffectHandler>();
+            if (handler == null)
+            {
+                handle = default;
+                return false;
+            }
+
+            return durationSeconds.HasValue
+                ? handler.TryApplyEffect(effect, durationSeconds.Value, out handle)
+                : handler.TryApplyEffect(effect, out handle);
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]

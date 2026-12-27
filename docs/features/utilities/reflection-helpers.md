@@ -188,8 +188,17 @@ Action<Enemy> resetEnemy = ReflectionHelpers.GetInstanceActionInvoker<Enemy>(res
 resetEnemy(enemy);
 ```
 
+For repeated calls, get `joinTwo` once before the loop. Each typed static lookup checks the
+signature again and can allocate a parameter array even when it returns the same delegate.
+
 For a single call where caching buys nothing, `InvokeMethod(method, instance, parameters)` and
 `InvokeStaticMethod(method, parameters)` go through the same cached invokers in one line.
+
+On runtimes that support `DynamicMethod`, pass the same method object to reuse its static
+invoker. Two generated methods with the same name and signature can contain different code.
+Keep the delegate for as long as you need it. Once you release the method and its delegates,
+the invoker cache allows the runtime to collect them. This applies to typed functions, actions
+and calls through `object[]`, including attempts that had to fall back to reflection.
 
 For instance invokers, the receiver type may be the declaring type, a derived class, or a type
 implementing the declaring interface. The cache keeps each requested receiver type separate, so

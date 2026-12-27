@@ -882,11 +882,12 @@ namespace WallstopStudios.UnityHelpers.Utils
                 int effectiveMinRetain = minRetainCount;
                 if (pressureLevel < MemoryPressureLevel.Medium)
                 {
-                    bool isActive =
-                        0f < baseIdleTimeoutSeconds
-                        && (currentTime - _lastRentalTime) < baseIdleTimeoutSeconds;
-                    int warmFloor = isActive ? warmRetainCount : 0;
-                    effectiveMinRetain = minRetainCount < warmFloor ? warmFloor : minRetainCount;
+                    effectiveMinRetain = GetRetentionFloorLocked(
+                        currentTime,
+                        baseIdleTimeoutSeconds,
+                        minRetainCount,
+                        warmRetainCount
+                    );
                 }
 
                 int comfortableSize;
@@ -1012,16 +1013,15 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return minRetainCount;
             }
 
-            float lastRental;
             lock (_lock)
             {
-                lastRental = _lastRentalTime;
+                return GetRetentionFloorLocked(
+                    currentTime,
+                    idleTimeoutSeconds,
+                    minRetainCount,
+                    warmRetainCount
+                );
             }
-
-            bool isActive =
-                0f < idleTimeoutSeconds && (currentTime - lastRental) < idleTimeoutSeconds;
-            int warmFloor = isActive ? warmRetainCount : 0;
-            return minRetainCount < warmFloor ? warmFloor : minRetainCount;
         }
 
         /// <summary>
@@ -1239,6 +1239,21 @@ namespace WallstopStudios.UnityHelpers.Utils
 
             _lastReturnTime = currentTime;
             _rollingHighWaterMark.RecordCore(currentTime, _currentlyRented);
+        }
+
+        // Time zero is a valid rental timestamp, including when the clock never advances.
+        private int GetRetentionFloorLocked(
+            float currentTime,
+            float idleTimeoutSeconds,
+            int minRetainCount,
+            int warmRetainCount
+        )
+        {
+            bool isActive =
+                0 < _totalRentalCount
+                && 0f < idleTimeoutSeconds
+                && (currentTime - _lastRentalTime) < idleTimeoutSeconds;
+            return isActive && minRetainCount < warmRetainCount ? warmRetainCount : minRetainCount;
         }
 
         private void UpdateFrequencyTracking(float currentTime)

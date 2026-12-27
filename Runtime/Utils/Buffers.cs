@@ -203,6 +203,9 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static int _waitInstructionUseLruEvictionFlag;
         private static int _comparerPoolMaxDistinctEntries = ComparerPoolDefaultMaxDistinctEntries;
 
+        // Suppress beforefieldinit so earlier configuration calls run before the pool captures settings.
+        static Buffers() { }
+
         /// <summary>
         /// Gets a pooled StringBuilder with at least the requested capacity.
         /// </summary>
@@ -678,6 +681,9 @@ namespace WallstopStudios.UnityHelpers.Utils
             onRelease: stack => stack.Clear()
         );
 
+        // Suppress beforefieldinit so earlier configuration calls run before the pool captures settings.
+        static Buffers() { }
+
         /// <summary>
         /// Gets a pooled List with at least the requested capacity.
         /// </summary>
@@ -716,6 +722,9 @@ namespace WallstopStudios.UnityHelpers.Utils
             onGet: stopwatch => stopwatch.Restart(),
             onRelease: stopwatch => stopwatch.Stop()
         );
+
+        // Suppress beforefieldinit so earlier configuration calls run before the pool captures settings.
+        static StopwatchBuffers() { }
     }
 
     /// <summary>
@@ -743,6 +752,9 @@ namespace WallstopStudios.UnityHelpers.Utils
             () => new SortedSet<T>(),
             onRelease: set => set.Clear()
         );
+
+        // Suppress beforefieldinit so earlier configuration calls run before the pool captures settings.
+        static SetBuffers() { }
 
         /// <summary>
         /// Gets or creates a pool for SortedSet&lt;T&gt; instances that use the specified comparer.
@@ -879,6 +891,9 @@ namespace WallstopStudios.UnityHelpers.Utils
             () => new LinkedList<T>(),
             onRelease: linkedList => linkedList.Clear()
         );
+
+        // Suppress beforefieldinit so earlier configuration calls run before the pool captures settings.
+        static LinkedListBuffer() { }
     }
 
     /// <summary>
@@ -922,6 +937,9 @@ namespace WallstopStudios.UnityHelpers.Utils
             () => new SortedDictionary<TKey, TValue>(),
             onRelease: sortedDictionary => sortedDictionary.Clear()
         );
+
+        // Suppress beforefieldinit so earlier configuration calls run before the pool captures settings.
+        static DictionaryBuffer() { }
 
         /// <summary>
         /// Gets or creates a pool for Dictionary&lt;TKey, TValue&gt; instances that use the specified equality comparer.
@@ -1284,17 +1302,13 @@ namespace WallstopStudios.UnityHelpers.Utils
             _onDispose = onDisposal;
             _timeProvider = options?.TimeProvider;
 
-            MaxPoolSize = options?.MaxPoolSize ?? PoolOptions<T>.DefaultMaxPoolSize;
-            MinRetainCount = options?.MinRetainCount ?? PoolOptions<T>.DefaultMinRetainCount;
-            IdleTimeoutSeconds = options?.IdleTimeoutSeconds
-                ?? PoolOptions<T>.DefaultIdleTimeoutSeconds;
+            PoolPurgeEffectiveOptions effectiveOptions = PoolOptions<T>.ResolvePolicy(options);
+            (MaxPoolSize, MinRetainCount, IdleTimeoutSeconds, Triggers) =
+                PoolOptions<T>.ResolveRetention(options, in effectiveOptions);
             PurgeIntervalSeconds = options?.PurgeIntervalSeconds
                 ?? PoolOptions<T>.DefaultPurgeIntervalSeconds;
-            Triggers = options?.Triggers ?? PurgeTrigger.Periodic;
             OnPurge = options?.OnPurge;
 
-            PoolPurgeEffectiveOptions effectiveOptions =
-                PoolPurgeSettings.GetSizeAwareEffectiveOptions<T>();
             bool useIntelligent = options?.UseIntelligentPurging ?? effectiveOptions.Enabled;
             UseIntelligentPurging = useIntelligent;
             WarmRetainCount = options?.WarmRetainCount ?? effectiveOptions.WarmRetainCount;
@@ -1314,11 +1328,6 @@ namespace WallstopStudios.UnityHelpers.Utils
                 spikeThreshold,
                 bufferMult
             );
-
-            if (useIntelligent && !(options?.IdleTimeoutSeconds).HasValue)
-            {
-                IdleTimeoutSeconds = effectiveOptions.IdleTimeoutSeconds;
-            }
 
             _lastPeriodicPurge = ReadClock();
 
@@ -2430,17 +2439,13 @@ namespace WallstopStudios.UnityHelpers.Utils
             _onDispose = onDisposal;
             _timeProvider = options?.TimeProvider;
 
-            _maxPoolSize = options?.MaxPoolSize ?? PoolOptions<T>.DefaultMaxPoolSize;
-            _minRetainCount = options?.MinRetainCount ?? PoolOptions<T>.DefaultMinRetainCount;
-            _idleTimeoutSeconds = options?.IdleTimeoutSeconds
-                ?? PoolOptions<T>.DefaultIdleTimeoutSeconds;
+            PoolPurgeEffectiveOptions effectiveOptions = PoolOptions<T>.ResolvePolicy(options);
+            (MaxPoolSize, MinRetainCount, IdleTimeoutSeconds, Triggers) =
+                PoolOptions<T>.ResolveRetention(options, in effectiveOptions);
             _purgeIntervalSeconds = options?.PurgeIntervalSeconds
                 ?? PoolOptions<T>.DefaultPurgeIntervalSeconds;
-            _triggers = (int)(options?.Triggers ?? PurgeTrigger.Periodic);
             OnPurge = options?.OnPurge;
 
-            PoolPurgeEffectiveOptions effectiveOptions =
-                PoolPurgeSettings.GetSizeAwareEffectiveOptions<T>();
             bool useIntelligent = options?.UseIntelligentPurging ?? effectiveOptions.Enabled;
             _useIntelligentPurging = useIntelligent ? 1 : 0;
             _warmRetainCount = options?.WarmRetainCount ?? effectiveOptions.WarmRetainCount;
@@ -2463,11 +2468,6 @@ namespace WallstopStudios.UnityHelpers.Utils
                 bufferMult,
                 _lock
             );
-
-            if (useIntelligent && !(options?.IdleTimeoutSeconds).HasValue)
-            {
-                _idleTimeoutSeconds = effectiveOptions.IdleTimeoutSeconds;
-            }
 
             _lastPeriodicPurge = ReadClock();
 

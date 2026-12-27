@@ -3,13 +3,34 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
 {
+    using System;
     using System.Threading;
     using UnityEngine;
     using UnityEngine.SceneManagement;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 
     internal static class PoolStateTestUtilities
     {
+        internal static PoolPurgeSettingsScope UseDefaultSettings(Action initialize = null)
+        {
+            PoolPurgeSettingsScope previous = new();
+            try
+            {
+                PoolPurgeSettings.ResetToDefaults();
+                MemoryPressureMonitor.Enabled = false;
+                // A rental can enforce the caller's budget against unrelated pools.
+                GlobalPoolRegistry.BudgetEnforcementEnabled = false;
+                initialize?.Invoke();
+                return previous;
+            }
+            catch
+            {
+                previous.Dispose();
+                throw;
+            }
+        }
+
         internal static void ClearBuiltInTypeConfigurations()
         {
             lock (PoolPurgeSettings.ConfigLock)

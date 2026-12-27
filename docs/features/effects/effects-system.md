@@ -113,6 +113,100 @@ This guide explains the concepts, how they work together, authoring patterns, re
 
 Instant effects modify base values permanently and return `null` instead of a handle.
 
+## Runtime effects and handles
+
+For a timed hold such as a stun, use one definition and choose the duration at each application.
+An existing `AttributeEffect` asset works. If the definition comes from code or loaded data,
+an `EffectHandler` can own it for you. Create it once, after the owner has reached `Awake` in play mode.
+
+```csharp
+AttributeEffect stun = owner.CreateTransientEffect(
+    "Stun",
+    ModifierDurationType.Duration,
+    new[] { "Stunned" },
+    EffectStackingMode.Stack,
+    duration: 3f
+);
+
+// One target, one definition, two independent timers.
+if (target.TryApplyEffect(stun, 1f, out EffectHandle brief)
+    && target.TryApplyEffect(stun, 5f, out EffectHandle longer))
+{
+    brief.Remove();
+    // The five-second hold still owns its tag. The default remains three seconds.
+    Debug.Assert(longer.IsActive);
+}
+```
+
+Call these APIs on the main thread. `target` can be an `EffectHandler`, a `GameObject` or a component.
+The extensions find or add the handler. For a runtime definition the target handler must also have
+reached `Awake`. The factory copies the tag sequence, including duplicate counts. It returns `null`
+for an unavailable owner, a blank name, unknown duration or stacking modes, a negative stack cap,
+or a negative or nonfinite duration. Use zero for an unlimited stack cap.
+
+Each factory call creates one hidden, unsaved `AttributeEffect`. Keep it and reuse it on any number
+of targets. Destroying the owner removes its remaining applications on every target before releasing
+the definition. Destroying a target first removes only that target's applications. Disabling a handler
+does not destroy it. Leave destruction of these definitions to their owner. Authored assets keep
+their usual lifetime, and instant changes remain permanent.
+
+### Which applications return a handle?
+
+| Result                               | `TryApplyEffect` | Output handle        | `ApplyEffect` |
+| ------------------------------------ | ---------------- | -------------------- | ------------- |
+| Accepted duration or infinite effect | `true`           | New or reused handle | Same handle   |
+| Accepted instant effect              | `true`           | `default`            | `null`        |
+| Refused request                      | `false`          | `default`            | `null`        |
+
+Examples of refusal include a missing target or effect, a retiring handler or definition, and a
+stack eviction that cannot make room. The overloads taking seconds require a `Duration` effect and
+finite, nonnegative seconds. Zero expires on the next expiration pass. A callback can remove an
+accepted application before the call returns. Use `handle.IsActive` or `handler.IsHandleActive(handle)`
+for that exact application. `handler.IsEffectActive(effect)` checks the whole definition.
+
+Keep a handle to call `Remove()` or `Dispose()` later. Copies, including handles obtained from
+queries, all release the same application on its original target. Subsequent releases, releases
+after expiry or target destruction, and releasing a default handle are safe. Removal callbacks
+can still throw after cleanup. For a scoped hold, use `using` so the hold ends even on early return.
+
+```csharp
+if (target.TryApplyEffect(stun, 2f, out EffectHandle hold))
+{
+    using (hold)
+    {
+        PerformInterruptedAction();
+    }
+}
+```
+
+If you already use `ApplyEffect`, `using EffectHandle? hold = target.ApplyEffect(stun);` also releases
+the handle on scope exit. Keep the nullable marker for the existing return type.
+
+Only handles issued by an `EffectHandler` support self-removal. A direct attribute operation such
+as `EffectHandle change = stat.Add(3f);` also returns a handle. Its `IsActive` is always false and
+disposing it leaves the change in place. Call `stat.RemoveAttributeModification(change)` to undo it.
+
+Use `Stack` for independent holds. `Ignore` and `Refresh` return the existing handle, so releasing
+either copy ends it for all callers. `Ignore` leaves its timer alone. `Refresh` replaces the timer
+only if `resetDurationOnReapplication` is enabled. In that case an application with seconds uses
+the new value and one without seconds uses the existing definition's duration. `RefreshEffect`
+restarts the last accepted override, or reads the current authored duration for an application
+without an override. A shared custom stack key can reuse a handle from another definition. That
+handle keeps its original definition and owner. `Replace` ends the prior applications first.
+
+Applying an authored definition before the target's `Awake` takes effect immediately. Call
+`handler.RemoveAllEffects()` before destroying a handler or target that has never been active.
+Unity can skip `OnDestroy` in this case, leaving tags and behavior clones behind. Copies of the
+handle become inactive and cannot remove an application after the handler is destroyed.
+If you kept the handler reference, explicit `handler.RemoveEffect(hold)` or
+`handler.RemoveAllEffects()` can still release those registrations. Removal callbacks require a
+surviving target. This [inactive object limitation](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1801)
+does not affect transient definitions, which require an awakened owner and target.
+
+If a clone's activation callback ends the hold, the handler discards the unfinished clone.
+Behavior callbacks begin after all behavior clones are ready. Shared cosmetics receive removal
+callbacks for the templates that started, even if a callback edits the definition.
+
 ## Authoring Guide
 
 1. Define stats:
@@ -808,23 +902,17 @@ A single effect can have multiple cosmetic components with different behaviors:
 
 ### Cosmetic Lifecycle
 
-**Application Flow:**
+#### Applying cosmetics
 
-1. `AttributeEffect` applied to GameObject
-2. `EffectHandler` checks `cosmeticEffects` list
-3. For each `CosmeticEffectData`:
-   - If `RequiresInstancing = true`: Instantiate and parent to target
-   - If `RequiresInstancing = false`: Reuse existing instance
-4. Call `OnApplyEffect(target)` on all components
-5. Cosmetics remain active while an effect is active
+1. For each entry in `cosmeticEffects`, the handler uses the shared template unless a component requires an instance. Timed and infinite effects create a clone in that case. Instant effects log an error and skip that entry.
+2. The handler calls `OnApplyEffect(target)` on each live component in order. If a callback removes the handle or throws, later components do not start.
 
-**Removal Flow:**
+#### Removing cosmetics
 
-1. Effect expires or is manually removed
-2. `EffectHandler` calls `OnRemoveEffect(target)` on all components
-3. For each component:
-   - If `CleansUpSelf = false`: EffectHandler destroys GameObject immediately
-   - If `CleansUpSelf = true`: Component handles its own destruction
+1. For a timed or infinite effect, the handler calls `OnRemoveEffect(target)` only on surviving components whose apply callback started for that handle. This includes a callback that cancelled the effect or threw. Adding a component to a template later does not give it a removal callback for earlier applications.
+2. Each stack owns its callbacks. Cancelling a second stack before a component starts preserves that component’s work for the first stack.
+3. Shared templates survive removal. The handler destroys each clone unless a component that started sets `CleansUpSelf` to true. That component must destroy the clone when it finishes.
+4. If a `CleansUpSelf` getter throws, the handler checks the remaining components and rethrows the first exception after explicit removal.
 
 ### Best Practices
 
@@ -979,14 +1067,13 @@ public sealed class PlayerHealth : AttributesComponent
   - `Stack` keeps separate handles (respecting `maximumStacks`, trimming the oldest when the cap is reached).
   - `Refresh` reuses the first handle; set `resetDurationOnReapplication = true` if the timer should reset on reapplication.
   - `Replace` removes existing handles in the same group before adding a new one.
-  - `Ignore` rejects duplicate applications.
+  - `Ignore` returns the existing handle and keeps its timer.
 - Use `stackGroup = CustomKey` with a shared `stackGroupKey` when different assets should share a stack identity.
   Nonempty keys preserve literal text, including whitespace-only keys; null and empty keys use each asset's identity.
 - Inspect active stacks with `EffectHandler.GetEffectStackCount(effect)` or tag counts for debugging and UI.
 - An `OnEffectRemoved` subscriber that re-applies the same effect can leave a `Stack` eviction no
   smaller than it started. `ApplyEffect` then returns `null` and logs a warning rather than
-  registering a handle past `maximumStacks`, so a `Stack` application is one of the two cases where
-  a non-instant effect answers `null`.
+  registering a handle past `maximumStacks`. `TryApplyEffect` reports `false` in that case.
 
 ### 6) Shared vs. Instanced Cosmetics
 
@@ -1050,22 +1137,26 @@ What that buys you:
   calls `RemoveEffect` on its own handle -- directly, or through `RemoveAllEffects` -- returns
   immediately instead of recursing.
 - **Component removal finishes before attribute notifications.** Each component detaches the old handle and removes all its modifiers before the first notification. Removing that handle again does nothing. A notification that reapplies the same component handle keeps the new modifiers.
-- **Re-applying during teardown gives you a new, independent handle.** The old one stays removed,
-  and `RemoveAllEffects` leaves the new effect active rather than silently forgetting it.
+- **Missing stats skip only their own modifier.** Each component skips a modifier if its name is null, empty or unknown, or if the named field holds null. Instant, timed, infinite and periodic effects still apply the other modifiers in order. Subscriber exceptions still propagate.
+- **Cleanup follows the original stats.** Each component snapshots the temporary modifications before its first notification. A health bonus comes off the original health stat even if you later edit the effect to grant armor, unload the definition or replace the health field. Other stacks and direct changes stay in place. Destroying the component releases its tracked bonuses without notifying its subscribers. Instant changes and periodic payloads remain permanent.
+- **Components can share a stat.** When two components share one `Attribute`, removing either component leaves the other component's changes in place. Calling `Attribute.RemoveAttributeModification(handle)` directly still removes every change on that stat made with the handle.
+- **Each component reuses up to 128 idle grant snapshots**, each with room for up to 512 modifiers. After warm-up the same workload can reuse that storage. Larger bursts and definitions still apply in full, but can allocate again on repeated use. The limits apply only to idle storage.
+- **Reapplying during ordinary removal can give you a new handle.** `RemoveAllEffects` leaves the new effect active. Destruction closes the handler to new applications before removal callbacks run. If an eviction callback destroys the target, the interrupted application stops too.
 - **Attribute cancellation stops the periodic payload.** If an attribute notification removes the owning effect, remaining modifications, other components and later periodic definitions do not run. Changes already applied before cancellation remain.
 - **Self-removal stops the rest of the pass.** A behaviour that removes its own handle from `OnTick`
   or `OnPeriodicTick` gets no further tick callbacks for that handle this frame, and neither do the
   other behaviours cloned alongside it.
-- **A callback that throws still leaves the handler consistent.** The remaining phases run, every
-  behaviour clone and cosmetic instance is destroyed, and the first exception is rethrown afterwards.
-  The same holds while applying: if a callback throws during `ApplyEffect`, the partial application
-  is unwound before the exception reaches you.
-- **One throwing subscriber does not strand its siblings.** Removal isolates per unit of work: per
-  `AttributesComponent`, per attribute modification, per tag, per cosmetic component and per
-  behaviour. Every modification comes off and every tag's count drops even when the first
-  notification throws, because the handle has already left every index and nothing could remove them
-  on a retry. Application and ticking are the other way round -- the first exception abandons the
-  rest of that pass, because an application unwinds to nothing and a tick runs again next frame.
+- **Removal continues after a callback throws.** The handler runs the remaining cleanup phases before
+  rethrowing the first exception on explicit removal. If an application callback throws after the
+  handler registers a new handle, the handler releases that handle before propagating the exception.
+- **Refreshing an existing handle can leave partial changes.** If a newly attached stats component
+  throws during its first notification, the timer and some bonuses may already have changed. Attach
+  stats before applying the effect and handle errors inside subscribers. A retry can still
+  miss the remaining bonuses ([#1806](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1806)).
+- **One throwing subscriber does not strand its siblings.** Removal isolates each
+  `AttributesComponent`, attribute modification, tag, cosmetic component and behaviour.
+  Every modification comes off and every tag's count drops even when the first notification throws.
+  During application and ticking, the first exception stops the rest of that pass.
 
 ```csharp
 public override void OnPeriodicTick(EffectBehaviorContext context, PeriodicEffectTickContext tick)
@@ -1411,7 +1502,7 @@ if (effectHandler.TryGetRemainingDuration(effectHandle, out float remaining))
 }
 ```
 
-Duration effects retain the authored duration when they are applied or refreshed. They expire
+Duration effects track the authored duration or a [per-application override](#runtime-effects-and-handles). They expire
 when elapsed time reaches that duration, including at large finite clock values. Reapplication
 keeps the original start unless its reset policy allows a refresh. Small clock offsets remain
 significant beside very large lifetimes. Remaining-duration queries retain small positive
@@ -1441,7 +1532,7 @@ Q: Should I use an Attribute for CurrentHealth?
 
 Q: Why didn't I get an `EffectHandle`?
 
-- Instant effects modify the base value permanently and do not return a handle (`null`). Duration/Infinite do.
+- `ApplyEffect` returns `null` for an instant change or a refusal. [Use `TryApplyEffect`](#which-applications-return-a-handle) to tell them apart.
 
 Q: Do modifications stack across multiple effects?
 
@@ -1449,11 +1540,11 @@ Q: Do modifications stack across multiple effects?
 
 Q: How do I remove just one instance of an effect?
 
-- Keep the `EffectHandle` returned from `ApplyEffect` and pass it to `RemoveEffect(handle)`.
+- Keep the `EffectHandle` and call `handle.Remove()` or pass it to `RemoveEffect(handle)`.
 
 Q: Can a callback remove or re-apply an effect while that effect is being removed?
 
-- Yes. See [Removal Is Two-Phase](#removal-is-two-phase) above. The handle is detached before any callback runs, so removing it again is a no-op, queries report it inactive, and re-applying produces a new independent handle.
+- Yes. See [Removal Is Two-Phase](#removal-is-two-phase) above. The handle is detached before any callback runs, so removing it again is a no-op, queries report it inactive, and reapplying can produce a new independent handle while the handler is alive.
 
 Q: Two systems apply the same tag. Who owns removal?
 

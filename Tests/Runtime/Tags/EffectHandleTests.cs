@@ -29,7 +29,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             Assert.AreEqual(first.id + 1, second.id);
             Assert.IsTrue(0 < second.CompareTo(first));
+#pragma warning disable WUH022 // The non-generic comparison contract takes a boxed handle.
             Assert.IsTrue(0 < second.CompareTo((object)first));
+#pragma warning restore WUH022
         }
 
         [Test]
@@ -61,6 +63,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             using JsonDocument document = JsonDocument.Parse(handle.ToString());
             JsonElement root = document.RootElement;
             Assert.AreEqual(handle.id, root.GetProperty("id").GetInt64());
+            Assert.IsFalse(root.TryGetProperty(nameof(EffectHandle.IsActive), out _));
+            Assert.IsFalse(root.TryGetProperty(nameof(EffectHandle.Issuer), out _));
         }
     }
 }

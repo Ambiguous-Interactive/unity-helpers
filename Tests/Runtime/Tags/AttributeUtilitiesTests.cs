@@ -149,13 +149,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             List<EffectHandle> handles = entity.GetHandlesWithTag("Buff");
             Assert.AreEqual(1, handles.Count);
-            Assert.AreEqual(handle, handles[0]);
+            Assert.IsTrue(handle.Equals(handles[0]));
 
             List<EffectHandle> reusable = new() { EffectHandle.CreateInstance(effect) };
             List<EffectHandle> reused = entity.GetHandlesWithTag("Buff", reusable);
             Assert.AreSame(reusable, reused);
             Assert.AreEqual(1, reused.Count);
-            Assert.AreEqual(handle, reused[0]);
+            Assert.IsTrue(handle.Equals(reused[0]));
         }
 
         [TestCase(" ")]
@@ -173,11 +173,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             List<EffectHandle> handles = new() { default };
             Assert.AreSame(handles, entity.GetHandlesWithTag(tag, handles));
             Assert.AreEqual(1, handles.Count);
-            Assert.AreEqual(handle, handles[0]);
+            Assert.IsTrue(handle.Equals(handles[0]));
             int count = 0;
             foreach (EffectHandle matching in entity.EnumerateHandlesWithTag(tag))
             {
-                Assert.AreEqual(handle, matching);
+                Assert.IsTrue(handle.Equals(matching));
                 ++count;
             }
             Assert.AreEqual(1, count);
@@ -297,7 +297,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             EffectHandle first = entity.ApplyEffect(effect).Value;
             attributes.notifications.Clear();
             EffectHandle second = entity.ApplyEffect(effect).Value;
-            Assert.AreEqual(first, second);
+            Assert.IsTrue(first.Equals(second));
             Assert.IsEmpty(attributes.notifications);
         }
 
@@ -539,19 +539,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             EffectHandler handler = entity.GetComponent<EffectHandler>();
             handler.RemoveEffect(activeHandle);
-            activeHandle = handler.ApplyEffect(effect, currentTime: -10f).Value;
+            activeHandle = handler.ApplyEffectAtTime(effect, currentTime: -10f).Value;
             Assert.IsTrue(entity.TryGetRemainingDuration(activeHandle, out float beforeNoRefresh));
             Assert.AreEqual(0f, beforeNoRefresh);
 
             EffectHandle? ensuredNoRefresh = entity.EnsureHandle(effect, refreshDuration: false);
             Assert.IsTrue(ensuredNoRefresh.HasValue);
-            Assert.AreEqual(activeHandle, ensuredNoRefresh.Value);
+            Assert.IsTrue(activeHandle.Equals(ensuredNoRefresh.Value));
             Assert.IsTrue(entity.TryGetRemainingDuration(activeHandle, out float afterNoRefresh));
             Assert.AreEqual(0f, afterNoRefresh);
 
             EffectHandle? ensured = entity.EnsureHandle(effect);
             Assert.IsTrue(ensured.HasValue);
-            Assert.AreEqual(activeHandle, ensured.Value);
+            Assert.IsTrue(activeHandle.Equals(ensured.Value));
             Assert.IsTrue(entity.TryGetRemainingDuration(activeHandle, out float afterEnsure));
             Assert.Greater(afterEnsure, afterNoRefresh);
 
@@ -578,7 +578,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             entity.ApplyEffectsNoAlloc(effects, handles);
 
             Assert.AreEqual(effects.Count + 1, handles.Count);
-            Assert.AreEqual(sentinel, handles[0]);
+            Assert.IsTrue(sentinel.Equals(handles[0]));
         }
 
         [UnityTest]
@@ -596,8 +596,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             List<EffectHandle> populated = entity.GetActiveEffects(buffer);
             Assert.AreSame(buffer, populated);
             Assert.AreEqual(1, populated.Count);
-            Assert.AreEqual(handle, populated[0]);
-            Assert.AreNotEqual(sentinel, populated[0]);
+            Assert.IsTrue(handle.Equals(populated[0]));
+            Assert.IsFalse(sentinel.Equals(populated[0]));
             yield return null;
         }
 
@@ -613,7 +613,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             });
 
             EffectHandler handler = entity.GetComponent<EffectHandler>();
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: -10f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: -10f).Value;
             Assert.IsTrue(entity.TryGetRemainingDuration(handle, out float beforeRefresh));
             Assert.AreEqual(0f, beforeRefresh);
 

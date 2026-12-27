@@ -96,10 +96,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// </list>
     /// <para><b>Caching Strategy</b></para>
     /// <para>
-    /// All generated delegates are cached using thread-safe concurrent dictionaries (or regular dictionaries
-    /// when <c>SINGLE_THREADED</c> is defined). The cache key includes both the member info and the strategy
-    /// used, allowing the system to track which strategies have been attempted and failed for each member.
-    /// A blocklist tracks strategies that failed for specific members, avoiding repeated failed attempts.
+    /// Ordinary methods use metadata equality. Static invokers for <c>DynamicMethod</c> instances
+    /// use weak keys so an unused method can be collected. A delegate held by the caller remains
+    /// callable. Boxed invokers cache both successful and unavailable strategies separately.
     /// </para>
     /// <para><b>File Organization</b></para>
     /// <para>
@@ -124,8 +123,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// ]]></code>
     /// </example>
     /// <threadsafety>
-    /// All public methods are thread-safe. Internal caching uses <c>ConcurrentDictionary</c> by default,
-    /// or standard dictionaries with external synchronization when <c>SINGLE_THREADED</c> is defined.
+    /// Caches support concurrent access by default. When <c>SINGLE_THREADED</c> is defined,
+    /// callers must use a single thread or synchronize access externally.
     /// </threadsafety>
     public static partial class ReflectionHelpers
     {

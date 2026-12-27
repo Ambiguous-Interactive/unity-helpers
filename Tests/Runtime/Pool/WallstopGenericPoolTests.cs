@@ -19,24 +19,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     public sealed class WallstopGenericPoolTests
     {
         private float _currentTime;
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
 
         [SetUp]
         public void SetUp()
         {
             _currentTime = 1f; // Start at t=1 since time 0 is treated as uninitialized in the tracker
             TestPoolItem.ResetIdCounter();
-            PoolPurgeSettings.ResetToDefaults();
-            // Disable memory pressure monitoring to ensure deterministic test behavior
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings();
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         [TestCase(false)]
@@ -3253,23 +3250,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     public sealed class PoolTimeZeroEdgeCaseTests
     {
         private float _currentTime;
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
 
         [SetUp]
         public void SetUp()
         {
             _currentTime = 0f;
             TestPoolItem.ResetIdCounter();
-            PoolPurgeSettings.ResetToDefaults();
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings();
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         /// <summary>
@@ -3412,7 +3407,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     public sealed class PoolPurgeBudgetEdgeCaseTests
     {
         private float _currentTime;
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
 
         [SetUp]
         public void SetUp()
@@ -3420,16 +3415,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             // Start at t=1 to avoid time=0 edge cases
             _currentTime = 1f;
             TestPoolItem.ResetIdCounter();
-            PoolPurgeSettings.ResetToDefaults();
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings();
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         /// <summary>
@@ -3586,23 +3579,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     public sealed class PoolStatisticsEdgeCaseTests
     {
         private float _currentTime;
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
 
         [SetUp]
         public void SetUp()
         {
             _currentTime = 1f;
             TestPoolItem.ResetIdCounter();
-            PoolPurgeSettings.ResetToDefaults();
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings();
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         /// <summary>
@@ -4000,23 +3991,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     public sealed class AutoPurgeThrottleTests
     {
         private float _currentTime;
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
 
         [SetUp]
         public void SetUp()
         {
             _currentTime = 1f;
             TestPoolItem.ResetIdCounter();
-            PoolPurgeSettings.ResetToDefaults();
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings();
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         [Test]

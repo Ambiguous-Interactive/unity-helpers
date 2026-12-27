@@ -11,6 +11,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags.Helpers
         public static int AppliedCount { get; private set; }
         public static int RemovedCount { get; private set; }
 
+        public int AppliedTargetCount => _appliedTargets.Count;
+
         public override bool RequiresInstance => requireInstance;
         public override bool CleansUpSelf => cleansSelf;
 
