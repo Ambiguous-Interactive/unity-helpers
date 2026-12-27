@@ -337,9 +337,10 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <see cref="CosmeticEffectComponent.OnApplyEffect"/>, attribute notifications and
         /// <see cref="OnEffectApplied"/> -- and a callback is free to remove the handle it was given.
         /// When one does, the remaining application steps are skipped so nothing is applied that
-        /// teardown has already run past, and the returned handle is already inactive. If a callback
-        /// throws instead, the partial application is unwound through the same removal transition
-        /// before the exception is rethrown.
+        /// teardown has already run past, and the returned handle is already inactive.
+        /// If a callback throws while applying a new handle, the handler removes that handle
+        /// before rethrowing the exception. A failed refresh of an existing handle can leave
+        /// its timer changed and some new attribute modifications applied.
         /// </para>
         /// </remarks>
         public EffectHandle? ApplyEffect(AttributeEffect effect)

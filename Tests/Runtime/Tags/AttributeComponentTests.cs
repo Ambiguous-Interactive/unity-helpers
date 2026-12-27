@@ -964,6 +964,46 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
         }
 
         [Test]
+        public void ApplyingAndRemovingAnEffectPreservesAWhitespaceOnlyFieldKey()
+        {
+            const string key = "  ";
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            AttributeEffect effect = CreateEffect(
+                nameof(ApplyingAndRemovingAnEffectPreservesAWhitespaceOnlyFieldKey)
+            );
+            effect.modifications.Add(
+                new AttributeModification(key, ModificationAction.Addition, 7f)
+            );
+            Dictionary<string, Func<object, Attribute>> getters =
+                AttributeUtilities.GetOptimizedAttributeFields(typeof(TestAttributesComponent));
+            bool hadGetter = getters.TryGetValue(key, out Func<object, Attribute> previous);
+            try
+            {
+                getters[key] = getters[Health];
+                EffectHandle handle = handler.ApplyEffect(effect).Value;
+
+                Assert.AreEqual(107f, stats.health.CurrentValue);
+                Assert.AreEqual((key, 100f, 107f), stats.notifications[0]);
+                handle.Remove();
+                Assert.AreEqual(100f, stats.health.CurrentValue);
+                Assert.AreEqual(2, stats.notifications.Count);
+                Assert.AreEqual((key, 107f, 100f), stats.notifications[1]);
+            }
+            finally
+            {
+                if (hadGetter)
+                {
+                    getters[key] = previous;
+                }
+                else
+                {
+                    getters.Remove(key);
+                }
+            }
+        }
+
+        [Test]
         public void ReinitializedFieldsReceiveChangesAfterSkippingNullValues()
         {
             TestAttributesComponent stats = CreateStats();
