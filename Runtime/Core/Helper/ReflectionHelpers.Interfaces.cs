@@ -144,8 +144,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return ImplementationOf(type) == RuntimeType;
             }
 
-            // Only the runtime's metadata implementation is immutable. Projections can change
-            // even when they report the same underlying type or handle as a runtime type.
+            // Projections can change even when they share a runtime type handle.
             private static Type ImplementationOf(object metadata)
             {
                 return metadata.GetType();
