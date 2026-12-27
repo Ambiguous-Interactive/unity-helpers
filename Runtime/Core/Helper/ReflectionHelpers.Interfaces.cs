@@ -80,7 +80,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return default;
                 }
 
-                return type.GetType() == GenericMetadata.RuntimeType
+                return GenericMetadata.CanCache(type)
                     ? GenericMetadata.Arguments.GetValue(type, static key =>
                         key.GetGenericArguments()
                     )
@@ -110,13 +110,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return default;
                 }
 
-                GenericInterfaceIndex index =
-                    type.GetType() == GenericMetadata.RuntimeType
-                        ? GenericMetadata.Interfaces.GetValue(
-                            type,
-                            static key => new GenericInterfaceIndex(key)
-                        )
-                        : new GenericInterfaceIndex(type);
+                GenericInterfaceIndex index = GenericMetadata.CanCache(type)
+                    ? GenericMetadata.Interfaces.GetValue(
+                        type,
+                        static key => new GenericInterfaceIndex(key)
+                    )
+                    : new GenericInterfaceIndex(type);
                 if (
                     (includeOpen || !index.containsGenericParameters)
                     && index.groups.TryGetValue(openGenericInterface, out Type[] matches)
@@ -135,10 +134,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private static class GenericMetadata
         {
-            internal static readonly Type RuntimeType = typeof(object).GetType();
             internal static readonly ConditionalWeakTable<Type, GenericInterfaceIndex> Interfaces =
                 new();
             internal static readonly ConditionalWeakTable<Type, Type[]> Arguments = new();
+            private static readonly Type RuntimeType = ImplementationOf(typeof(object));
+
+            internal static bool CanCache(Type type)
+            {
+                return ImplementationOf(type) == RuntimeType;
+            }
+
+            // Only the runtime's metadata implementation is immutable. Projections can change
+            // even when they report the same underlying type or handle as a runtime type.
+            private static Type ImplementationOf(object metadata)
+            {
+                return metadata.GetType();
+            }
         }
 
         private sealed class GenericInterfaceIndex
@@ -150,7 +161,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 containsGenericParameters = type.ContainsGenericParameters;
                 bool closedProjection =
-                    !containsGenericParameters && type.GetType() != GenericMetadata.RuntimeType;
+                    !containsGenericParameters && !GenericMetadata.CanCache(type);
                 Dictionary<Type, List<Type>> builders = new();
                 foreach (Type candidate in type.GetInterfaces())
                 {

@@ -307,7 +307,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsTrue(WalksScenes<Behaviour>());
             Assert.IsTrue(WalksScenes<Component>());
             LiveComponents<Canvas>.CopyTo(new List<Canvas>());
-            Assert.IsTrue(TryFindAnchor(out _));
+            Assert.IsTrue(TryFindAnchor(out GameObject anchor));
+            Assert.IsFalse(
+                LiveComponents<Transform>.TryGetInHierarchy(anchor.transform, out _, true, true)
+            );
+            List<Transform> matches = new() { expected.transform };
+            LiveComponents<Transform>.CopyTo(anchor.transform, matches, true, true);
+            Assert.IsEmpty(matches);
         }
 
         [Test]

@@ -173,7 +173,10 @@ namespace WallstopStudios.UnityHelpers.Utils
 #endif
             GameObject root = owner.gameObject;
             // Unity searches the root even when includeInactive is false.
-            if (!includeInactive && !root.activeInHierarchy)
+            if (
+                LiveComponentRegistry.IsAnchor(root)
+                || (!includeInactive && !root.activeInHierarchy)
+            )
             {
                 return null;
             }
