@@ -401,12 +401,12 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static float QuantizeSeconds(float seconds)
         {
             float step = WaitInstructionQuantizationStepSeconds;
-            if (step <= 0f || float.IsNaN(step) || float.IsInfinity(step))
+            if (step <= 0f || !WallMath.IsFinite(step))
             {
                 return seconds;
             }
 
-            if (float.IsNaN(seconds) || float.IsInfinity(seconds))
+            if (!WallMath.IsFinite(seconds))
             {
                 return seconds;
             }

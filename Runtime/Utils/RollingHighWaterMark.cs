@@ -336,7 +336,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         private long EpochFor(float currentTime)
         {
             // A denormal window can yield zero bucket duration; use the newest epoch to avoid undefined NaN conversion.
-            if (float.IsNaN(currentTime) || float.IsInfinity(currentTime) || _bucketSeconds <= 0f)
+            if (!WallMath.IsFinite(currentTime) || _bucketSeconds <= 0f)
             {
                 return _newestEpoch;
             }
@@ -1415,7 +1415,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </returns>
         public bool ApproximatelyEquals(PoolFrequencyStatistics other, float tolerance)
         {
-            if (float.IsNaN(tolerance) || float.IsInfinity(tolerance) || tolerance < 0f)
+            if (!WallMath.IsFinite(tolerance) || tolerance < 0f)
             {
                 return false;
             }

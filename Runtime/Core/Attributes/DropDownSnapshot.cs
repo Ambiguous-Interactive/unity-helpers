@@ -76,20 +76,22 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
         {
             if (_changed == null)
             {
-                if (_count < _previous.Length && Matches(value, _previous[_count], _valueType))
+                int previousLength = _previous.Length;
+                if (_count < previousLength && Matches(value, _previous[_count], _valueType))
                 {
                     ++_count;
                     return;
                 }
 
                 // A same-length edit needs only the replacement array. Never mutate a published result.
-                int capacity = _count < _previous.Length ? _previous.Length : NextCapacity(_count);
+                int capacity = _count < previousLength ? previousLength : NextCapacity(_count);
                 _changed = new T[capacity];
                 Array.Copy(_previous, _changed, _count);
             }
             else if (_count == _changed.Length)
             {
-                Array.Resize(ref _changed, NextCapacity(_count));
+                int capacity = NextCapacity(_count);
+                Array.Resize(ref _changed, capacity);
             }
             _changed[_count] = value;
             ++_count;

@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tags
     using System.Globalization;
     using System.Runtime.CompilerServices;
     using System.Text.Json.Serialization;
+    using Core.Helper;
     using UnityEngine;
 
     /// <summary>
@@ -143,7 +144,7 @@ namespace WallstopStudios.UnityHelpers.Tags
 
         private static void ValidateInput(float value, [CallerMemberName] string caller = null)
         {
-            if (!float.IsFinite(value))
+            if (!WallMath.IsFinite(value))
             {
                 throw new ArgumentException(
                     $"Cannot {caller?.ToLowerInvariant()} by infinity or NaN.",
