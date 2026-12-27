@@ -156,33 +156,63 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <param name="keyframes">The keyframes to deserialize.</param>
         /// <param name="preWrapMode">The pre-wrap mode for the curve.</param>
         /// <param name="postWrapMode">The post-wrap mode for the curve.</param>
-        /// <returns>An AnimationCurve.</returns>
-        /// <exception cref="ArgumentException">A key in the supplied list is null.</exception>
+        /// <returns>The supplied curve, or the default frame rate if the list is null, empty or contains a missing key.</returns>
         public static AnimationCurve DeserializeCurve(
             List<CurveKeyframe> keyframes,
             WrapMode preWrapMode,
             WrapMode postWrapMode
         )
         {
+            return TryDeserializeCurve(
+                keyframes,
+                preWrapMode,
+                postWrapMode,
+                out AnimationCurve curve
+            )
+                ? curve
+                : CreateDefaultCurve();
+        }
+
+        /// <summary>
+        /// Distinguishes an omitted curve from an incomplete one before replacing a draft.
+        /// </summary>
+        internal static bool TryDeserializeCurve(
+            List<CurveKeyframe> keyframes,
+            WrapMode preWrapMode,
+            WrapMode postWrapMode,
+            out AnimationCurve curve
+        )
+        {
             if (keyframes == null || keyframes.Count == 0)
             {
-                return AnimationCurve.Constant(0f, 1f, AnimationData.DefaultFramesPerSecond);
+                curve = CreateDefaultCurve();
+                return true;
             }
 
             Keyframe[] unityKeyframes = new Keyframe[keyframes.Count];
             for (int i = 0; i < keyframes.Count; ++i)
             {
-                CurveKeyframe key = keyframes[i]
-                    ?? throw new ArgumentException($"Curve key {i} is null.", nameof(keyframes));
+                CurveKeyframe key = keyframes[i];
+                if (key == null)
+                {
+                    curve = null;
+                    return false;
+                }
+
                 unityKeyframes[i] = key.ToKeyframe();
             }
 
-            AnimationCurve curve = new(unityKeyframes)
+            curve = new AnimationCurve(unityKeyframes)
             {
                 preWrapMode = preWrapMode,
                 postWrapMode = postWrapMode,
             };
-            return curve;
+            return true;
+        }
+
+        private static AnimationCurve CreateDefaultCurve()
+        {
+            return AnimationCurve.Constant(0f, 1f, AnimationData.DefaultFramesPerSecond);
         }
 
         /// <summary>

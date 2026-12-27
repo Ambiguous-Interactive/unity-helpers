@@ -892,6 +892,8 @@ caller can inspect or remove it.
 - **Load Config from First Source** prepares every clip before changing your settings.
   A missing clip entry, a null animation list or a missing key within a curve rejects the file
   and leaves your edits in the window. Older files that omit the list still open with no clips.
+  Calling `AnimationCreatorConfig.DeserializeCurve` directly returns the default frame rate
+  for a missing list, an empty list or a list with a missing key.
   New saves identify every sprite by its asset GUID and local file ID, preserving frame order and
   duplicates when a sheet moves. Loading indexes each shared asset once per configuration, including
   frames shared across animations. Nonempty `frameReferences` take precedence over `framePaths`.

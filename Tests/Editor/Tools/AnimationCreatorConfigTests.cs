@@ -208,16 +208,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
             Assert.AreEqual(AnimationData.DefaultFramesPerSecond, result.Evaluate(0.5f), 0.0001f);
         }
 
-        [TestCase(0, TestName = "ConfigCurve.FirstKeyNull.Rejected")]
-        [TestCase(1, TestName = "ConfigCurve.LastKeyNull.Rejected")]
-        public void DeserializeCurveRejectsMissingKeys(int position)
+        [TestCase(0, TestName = "ConfigCurve.FirstKeyNull.UsesDefault")]
+        [TestCase(1, TestName = "ConfigCurve.LastKeyNull.UsesDefault")]
+        public void DeserializeCurveUsesDefaultForMissingKeys(int position)
         {
             List<AnimationCreatorConfig.CurveKeyframe> keys = new() { new(), new() };
             keys[position] = null;
-            ArgumentException error = Assert.Throws<ArgumentException>(() =>
-                AnimationCreatorConfig.DeserializeCurve(keys, WrapMode.Loop, WrapMode.PingPong)
+            Assert.IsFalse(
+                AnimationCreatorConfig.TryDeserializeCurve(
+                    keys,
+                    WrapMode.Loop,
+                    WrapMode.PingPong,
+                    out AnimationCurve incomplete
+                )
             );
-            Assert.AreEqual("keyframes", error.ParamName);
+            Assert.IsTrue(incomplete == null);
+            AnimationCurve curve = AnimationCreatorConfig.DeserializeCurve(
+                keys,
+                WrapMode.Loop,
+                WrapMode.PingPong
+            );
+            Assert.AreEqual(AnimationData.DefaultFramesPerSecond, curve.Evaluate(0.5f), 0.0001f);
+            Assert.IsTrue(keys[position] == null);
         }
 
         [Test]

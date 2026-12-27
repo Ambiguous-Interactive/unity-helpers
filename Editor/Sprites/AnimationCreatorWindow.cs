@@ -509,120 +509,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <remarks>Nonempty sprite references are authoritative; unavailable identities are skipped. Legacy path-only entries retain their original first-sprite lookup.</remarks>
         internal void ApplyConfigToCurrentState(AnimationCreatorConfig config)
         {
-            if (config == null)
+            if (config != null && !TryApplyConfigToCurrentState(config, out string error))
             {
-                return;
+                this.LogError($"Failed to load config. {error}");
             }
-
-            AnimationCreatorConfig.MigrateConfig(config);
-            if (config.animationEntries == null)
-            {
-                throw new InvalidDataException("The animation entry list is null.");
-            }
-
-            // Resolve every clip before recording Undo or replacing any unsaved edits.
-            using PooledResource<List<AnimationData>> pendingLease =
-                Buffers<AnimationData>.List.Get(out List<AnimationData> pending);
-            using PooledResource<
-                Dictionary<(Guid assetGuid, long localFileId), Sprite>
-            > spritesLease = DictionaryBuffer<
-                (Guid assetGuid, long localFileId),
-                Sprite
-            >.Dictionary.Get(
-                out Dictionary<(Guid assetGuid, long localFileId), Sprite> spritesByIdentity
-            );
-            using PooledResource<HashSet<Guid>> loadedAssetsLease = Buffers<Guid>.HashSet.Get(
-                out HashSet<Guid> loadedAssetGuids
-            );
-            foreach (AnimationCreatorConfig.AnimationDataEntry entry in config.animationEntries)
-            {
-                if (entry == null)
-                {
-                    throw new InvalidDataException($"Animation entry {pending.Count} is null.");
-                }
-
-                AnimationData data = new()
-                {
-                    animationName = entry.animationName,
-                    framesPerSecond = entry.framesPerSecond,
-                    isCreatedFromAutoParse = entry.isCreatedFromAutoParse,
-                    loop = entry.loop,
-                    framerateMode = entry.framerateMode,
-                    cycleOffset = entry.cycleOffset,
-                    framesPerSecondCurve = AnimationCreatorConfig.DeserializeCurve(
-                        entry.curveKeyframes,
-                        entry.curvePreWrapMode,
-                        entry.curvePostWrapMode
-                    ),
-                };
-
-                if (entry.frameReferences is { Count: > 0 })
-                {
-                    foreach (AnimationSpriteReference reference in entry.frameReferences)
-                    {
-                        Sprite sprite = ResolveSprite(
-                            reference,
-                            spritesByIdentity,
-                            loadedAssetGuids
-                        );
-                        if (sprite != null)
-                        {
-                            data.frames.Add(sprite);
-                        }
-                        else
-                        {
-                            this.LogWarn(
-                                $"Could not load saved sprite identity for animation '{entry.animationName}'."
-                            );
-                        }
-                    }
-                }
-                else if (entry.framePaths != null)
-                {
-                    foreach (string path in entry.framePaths)
-                    {
-                        if (string.IsNullOrWhiteSpace(path))
-                        {
-                            continue;
-                        }
-                        Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
-                        if (sprite != null)
-                        {
-                            data.frames.Add(sprite);
-                        }
-                        else
-                        {
-                            this.LogWarn(
-                                $"Could not load sprite at path '{path}' for animation '{entry.animationName}'."
-                            );
-                        }
-                    }
-                }
-
-                pending.Add(data);
-            }
-
-            Undo.RecordObject(this, "Load Animation Creator Configuration");
-            spriteNameRegex = config.spriteNameRegex;
-            autoRefresh = config.autoRefresh;
-            groupingCaseInsensitive = config.groupingCaseInsensitive;
-            includeFolderNameInAnimName = config.includeFolderNameInAnimName;
-            includeFullFolderPathInAnimName = config.includeFullFolderPathInAnimName;
-            autoParseNamePrefix = config.autoParseNamePrefix;
-            autoParseNameSuffix = config.autoParseNameSuffix;
-            useCustomGroupRegex = config.useCustomGroupRegex;
-            customGroupRegex = config.customGroupRegex;
-            customGroupRegexIgnoreCase = config.customGroupRegexIgnoreCase;
-            resolveDuplicateAnimationNames = config.resolveDuplicateAnimationNames;
-            strictNumericOrdering = config.strictNumericOrdering;
-            animationData.Clear();
-            animationData.AddRange(pending);
-
-            UpdateRegex();
-            UpdateGroupRegex();
-            FindAndFilterSprites();
-            _serializedObject.Update();
-            Repaint();
         }
 
         /// <summary>
@@ -693,7 +583,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     return false;
                 }
 
-                ApplyConfigToCurrentState(config);
+                if (!TryApplyConfigToCurrentState(config, out string error))
+                {
+                    this.LogError($"Failed to load config from '{folderPath}'. {error}");
+                    return false;
+                }
+
                 this.Log($"Loaded animation creator config from '{configPath}'.");
                 return true;
             }
@@ -1020,7 +915,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     )
                 )
                 {
-                    throw new IOException("Failed to replace animation config.", writeError);
+                    this.LogError($"Failed to save config to '{folderPath}'", writeError);
+                    return false;
                 }
 
                 this.Log($"Saved animation creator config to '{configPath}'.");
@@ -1032,6 +928,132 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 this.LogError($"Failed to save config to '{folderPath}'", e);
                 return false;
             }
+        }
+
+        private bool TryApplyConfigToCurrentState(AnimationCreatorConfig config, out string error)
+        {
+            AnimationCreatorConfig.MigrateConfig(config);
+            if (config.animationEntries == null)
+            {
+                error = "The animation entry list is null.";
+                return false;
+            }
+
+            // Resolve every clip before recording Undo or replacing any unsaved edits.
+            using PooledResource<List<AnimationData>> pendingLease =
+                Buffers<AnimationData>.List.Get(out List<AnimationData> pending);
+            using PooledResource<
+                Dictionary<(Guid assetGuid, long localFileId), Sprite>
+            > spritesLease = DictionaryBuffer<
+                (Guid assetGuid, long localFileId),
+                Sprite
+            >.Dictionary.Get(
+                out Dictionary<(Guid assetGuid, long localFileId), Sprite> spritesByIdentity
+            );
+            using PooledResource<HashSet<Guid>> loadedAssetsLease = Buffers<Guid>.HashSet.Get(
+                out HashSet<Guid> loadedAssetGuids
+            );
+            foreach (AnimationCreatorConfig.AnimationDataEntry entry in config.animationEntries)
+            {
+                if (entry == null)
+                {
+                    error = $"Animation entry {pending.Count} is null.";
+                    return false;
+                }
+
+                if (
+                    !AnimationCreatorConfig.TryDeserializeCurve(
+                        entry.curveKeyframes,
+                        entry.curvePreWrapMode,
+                        entry.curvePostWrapMode,
+                        out AnimationCurve curve
+                    )
+                )
+                {
+                    error = $"Animation entry {pending.Count} has a missing curve key.";
+                    return false;
+                }
+
+                AnimationData data = new()
+                {
+                    animationName = entry.animationName,
+                    framesPerSecond = entry.framesPerSecond,
+                    isCreatedFromAutoParse = entry.isCreatedFromAutoParse,
+                    loop = entry.loop,
+                    framerateMode = entry.framerateMode,
+                    cycleOffset = entry.cycleOffset,
+                    framesPerSecondCurve = curve,
+                };
+
+                if (entry.frameReferences is { Count: > 0 })
+                {
+                    foreach (AnimationSpriteReference reference in entry.frameReferences)
+                    {
+                        Sprite sprite = ResolveSprite(
+                            reference,
+                            spritesByIdentity,
+                            loadedAssetGuids
+                        );
+                        if (sprite != null)
+                        {
+                            data.frames.Add(sprite);
+                        }
+                        else
+                        {
+                            this.LogWarn(
+                                $"Could not load saved sprite identity for animation '{entry.animationName}'."
+                            );
+                        }
+                    }
+                }
+                else if (entry.framePaths != null)
+                {
+                    foreach (string path in entry.framePaths)
+                    {
+                        if (string.IsNullOrWhiteSpace(path))
+                        {
+                            continue;
+                        }
+                        Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+                        if (sprite != null)
+                        {
+                            data.frames.Add(sprite);
+                        }
+                        else
+                        {
+                            this.LogWarn(
+                                $"Could not load sprite at path '{path}' for animation '{entry.animationName}'."
+                            );
+                        }
+                    }
+                }
+
+                pending.Add(data);
+            }
+
+            Undo.RecordObject(this, "Load Animation Creator Configuration");
+            spriteNameRegex = config.spriteNameRegex;
+            autoRefresh = config.autoRefresh;
+            groupingCaseInsensitive = config.groupingCaseInsensitive;
+            includeFolderNameInAnimName = config.includeFolderNameInAnimName;
+            includeFullFolderPathInAnimName = config.includeFullFolderPathInAnimName;
+            autoParseNamePrefix = config.autoParseNamePrefix;
+            autoParseNameSuffix = config.autoParseNameSuffix;
+            useCustomGroupRegex = config.useCustomGroupRegex;
+            customGroupRegex = config.customGroupRegex;
+            customGroupRegexIgnoreCase = config.customGroupRegexIgnoreCase;
+            resolveDuplicateAnimationNames = config.resolveDuplicateAnimationNames;
+            strictNumericOrdering = config.strictNumericOrdering;
+            animationData.Clear();
+            animationData.AddRange(pending);
+
+            UpdateRegex();
+            UpdateGroupRegex();
+            FindAndFilterSprites();
+            _serializedObject.Update();
+            Repaint();
+            error = null;
+            return true;
         }
 
         private bool CapturedAllFrames(AnimationCreatorConfig config)

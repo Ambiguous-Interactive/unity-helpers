@@ -326,7 +326,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
                 Text,
                 options: options
             );
-            Assert.Throws<InvalidDataException>(() => _window.ApplyConfigToCurrentState(config));
+            LogAssert.Expect(LogType.Error, new Regex("Animation entry 0 is null"));
+            _window.ApplyConfigToCurrentState(config);
             Assert.AreEqual(2, converter.Reads);
             Assert.AreSame(draft, _window.animationData[0]);
             Assert.AreEqual(".*", _window.spriteNameRegex);
