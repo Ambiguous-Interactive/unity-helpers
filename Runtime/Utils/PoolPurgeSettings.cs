@@ -1204,6 +1204,13 @@ namespace WallstopStudios.UnityHelpers.Utils
             return GetGlobalDefaultEffectiveOptions(keepDefaultsWhenDisabled);
         }
 
+        internal static float ScaleIdleTimeout(float seconds, float multiplier)
+        {
+            float scaled = seconds * multiplier;
+            // Zero disables expiry. Preserve that opt-out only when an input was zero.
+            return scaled == 0f && 0f < seconds && 0f < multiplier ? Mathf.Epsilon : scaled;
+        }
+
         internal static PoolPurgeEffectiveOptions ResolveSizeAwarePolicy(
             Type type,
             bool keepDefaultsWhenDisabled
@@ -1223,8 +1230,10 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return baseOptions;
             }
 
-            float adjustedIdleTimeout =
-                baseOptions.IdleTimeoutSeconds * LargeObjectIdleTimeoutMultiplier;
+            float adjustedIdleTimeout = ScaleIdleTimeout(
+                baseOptions.IdleTimeoutSeconds,
+                LargeObjectIdleTimeoutMultiplier
+            );
             float adjustedBufferMultiplier = LargeObjectBufferMultiplier;
             int adjustedWarmRetainCount = LargeObjectWarmRetainCount;
 

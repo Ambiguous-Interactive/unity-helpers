@@ -469,6 +469,47 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
         }
 
         [Test]
+        public void LowFrequencyBoundedPoolExpiresAtSmallestPositiveTimeout()
+        {
+            List<PurgeReason> reasons = new();
+            PoolOptions<Item> options = PoolOptions<Item>.Bounded(
+                4,
+                UnityEngine.Mathf.Epsilon,
+                (_, reason) => reasons.Add(reason)
+            );
+            options.TimeProvider = () => _now;
+            using WallstopGenericPool<Item> pool = new(() => new Item(), options: options);
+            using (pool.Get())
+            {
+                Assert.AreEqual(0, pool.CurrentPooledCount);
+            }
+            _now += 60f;
+            Assert.AreEqual(1f, pool.GetStatistics().RentalsPerMinute);
+            using (pool.Get())
+            {
+                CollectionAssert.AreEqual(new[] { PurgeReason.IdleTimeout }, reasons);
+            }
+        }
+
+        [Test]
+        public void SizeAwareExpiryPreservesPositiveTimeoutAndExplicitOptOut()
+        {
+            PoolPurgeSettings.SizeAwarePoliciesEnabled = true;
+            PoolPurgeSettings.LargeObjectThresholdBytes = 1;
+            PoolPurgeSettings.DefaultGlobalIdleTimeoutSeconds = UnityEngine.Mathf.Epsilon;
+            PoolPurgeSettings.LargeObjectIdleTimeoutMultiplier = 0.5f;
+            Assert.Greater(
+                PoolPurgeSettings.GetSizeAwareEffectiveOptions<Item>().IdleTimeoutSeconds,
+                0f
+            );
+            PoolPurgeSettings.LargeObjectIdleTimeoutMultiplier = 0f;
+            Assert.AreEqual(
+                0f,
+                PoolPurgeSettings.GetSizeAwareEffectiveOptions<Item>().IdleTimeoutSeconds
+            );
+        }
+
+        [Test]
         public void BoundedReturnsAndPeriodicExpiryRetireEachItemOnce()
         {
             PoolPurgeSettings.DefaultGlobalMaxPoolSize = 9;

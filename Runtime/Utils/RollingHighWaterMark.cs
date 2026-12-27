@@ -869,15 +869,9 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             lock (_lock)
             {
-                float effectiveIdleTimeout = baseIdleTimeoutSeconds;
-                if (
-                    _cachedRentalsPerMinute <= LowFrequencyThreshold
-                    && 0f < _cachedRentalsPerMinute
-                    && 0 < _totalRentalCount
-                )
-                {
-                    effectiveIdleTimeout = baseIdleTimeoutSeconds * LowFrequencyTimeoutMultiplier;
-                }
+                float effectiveIdleTimeout = GetFrequencyAdjustedIdleTimeoutLocked(
+                    baseIdleTimeoutSeconds
+                );
 
                 int effectiveMinRetain = minRetainCount;
                 if (pressureLevel < MemoryPressureLevel.Medium)
@@ -1117,17 +1111,25 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             lock (_lock)
             {
-                if (
-                    _cachedRentalsPerMinute <= LowFrequencyThreshold
-                    && 0f < _cachedRentalsPerMinute
-                    && 0 < _totalRentalCount
-                )
-                {
-                    return baseIdleTimeoutSeconds * LowFrequencyTimeoutMultiplier;
-                }
-
-                return baseIdleTimeoutSeconds;
+                return GetFrequencyAdjustedIdleTimeoutLocked(baseIdleTimeoutSeconds);
             }
+        }
+
+        private float GetFrequencyAdjustedIdleTimeoutLocked(float baseIdleTimeoutSeconds)
+        {
+            if (
+                _cachedRentalsPerMinute <= LowFrequencyThreshold
+                && 0f < _cachedRentalsPerMinute
+                && 0 < _totalRentalCount
+            )
+            {
+                return PoolPurgeSettings.ScaleIdleTimeout(
+                    baseIdleTimeoutSeconds,
+                    LowFrequencyTimeoutMultiplier
+                );
+            }
+
+            return baseIdleTimeoutSeconds;
         }
 
         /// <summary>

@@ -619,13 +619,20 @@ bool isLargeObject = size >= PoolPurgeSettings.LargeObjectThresholdBytes;
 
 Pools track how often items are rented. When the measured rate is positive and at most one
 rental per minute, idle cleanup uses half the base timeout. This adjustment also applies when
-intelligent purging is off. Reading the statistics updates the measured rate.
+intelligent purging is off. A positive timeout stays positive even if scaling by frequency
+or object size would round to zero. Set the large-object timeout multiplier to zero to
+disable idle expiry for those objects.
+
+Reading the statistics updates the measured rate. An idle pool with a previous rental can
+report low frequency at zero rentals per minute, where the base timeout still applies.
+
+<!-- doc-sample: compiles -->
 
 ```csharp
 using WallstopStudios.UnityHelpers.Utils;
 
-// Get frequency statistics
-PoolFrequencyStatistics stats = pool.FrequencyStatistics;
+using WallstopGenericPool<object> pool = new(() => new object());
+PoolStatistics stats = pool.GetStatistics();
 
 // Access metrics
 float rentalsPerMinute = stats.RentalsPerMinute;
@@ -633,8 +640,8 @@ float avgInterRentalTime = stats.AverageInterRentalTimeSeconds;
 float lastAccess = stats.LastAccessTime;
 
 // Helper properties
-bool isHighFrequency = stats.IsHighFrequency;  // > 60 rentals/min
-bool isLowFrequency = stats.IsLowFrequency;    // <= 1 rental/min
+bool isHighFrequency = stats.IsHighFrequency;  // At least 10 rentals/min
+bool isLowFrequency = stats.IsLowFrequency;    // At most 1 rental/min after first use
 bool isUnused = stats.IsUnused;                // No recent access
 ```
 

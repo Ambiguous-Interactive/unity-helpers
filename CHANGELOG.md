@@ -45,9 +45,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fix Play Mode tests for pool strategies, usage and sizing that could erase existing purge policies or trim unrelated pools ([#1803](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1803)).
-- Fix Edit Mode tests that could erase per-type pool settings and runtime overrides ([#1798](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1798)).
-- Fix pools ignoring [configured size limits and retention floors](./docs/features/utilities/pooling-guide.md#per-pool-overrides). Configured idle timeouts apply with intelligent purging off, size limits respect the global opt-out and warm retention starts with the first rental ([#1785](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1785)).
+- Preserve your pool settings when running the packaged Edit Mode configuration tests and Play Mode pool strategy, usage and sizing tests ([#1798](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1798), [#1803](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1803)).
+- Fix pools ignoring [configured size limits and retention floors](./docs/features/utilities/pooling-guide.md#per-pool-overrides). Idle timeouts work with intelligent purging off and stay positive when scaled by frequency or object size. Size limits respect the global opt-out and warm retention starts with the first rental ([#1785](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1785)).
 - Fix [dropdowns](./docs/features/inspector/inspector-selection-attributes.md#provider-methods) showing removed choices and hiding new ones when a static provider edits the same list or array. `WValueDropDown`, `StringInList` and `IntDropDown` now refresh on the next read ([#1777](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1777)).
 - Fix static invokers keeping unused `DynamicMethod` instances alive in the Unity Editor and Mono players ([guide](./docs/features/utilities/reflection-helpers.md#methods), [#1793](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1793)).
 - Fix removal callbacks leaving active effects or stray tags when they reapply during `EffectHandler` destruction or destroy the handler during replacement ([#1795](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1795)).
