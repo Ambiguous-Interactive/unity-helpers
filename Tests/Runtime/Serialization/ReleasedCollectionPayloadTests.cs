@@ -9,6 +9,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
     using WallstopStudios.UnityHelpers.Core.Serialization;
+#if UNITY_EDITOR && !WALLSTOP_PROTO_ONLY
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
+#endif
 
     /// <summary>
     /// Protobuf saves that released versions wrote must load with the same content.
@@ -321,6 +324,67 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
 #if !WALLSTOP_PROTO_ONLY
+#if UNITY_EDITOR
+        // Before generated registration the managed editor can also save the original contracts.
+        [Test]
+        [Parallelizable(ParallelScope.None)]
+        public void ErasedByteWritesKeepIndividualVarintsBeforeRegistration()
+        {
+            WProtoRootMarshalProvider.TryGet(out IWProtoFormatter<CyclicBuffer<byte>> bufferRoot);
+            WProtoRootMarshalProvider.TryGet(out IWProtoFormatter<Deque<byte>> dequeRoot);
+            try
+            {
+                WProtoRootMarshalProvider.Register<CyclicBuffer<byte>>(null);
+                WProtoRootMarshalProvider.Register<Deque<byte>>(null);
+                byte[] items = { 128, 1 };
+                CyclicBuffer<byte> buffer = new(3, items);
+                Deque<byte> deque = new(3);
+                deque.PushBack(items[0]);
+                deque.PushBack(items[1]);
+                byte[] bufferWire = Decode("08 03 10 02 18 80 01 18 01 20 02");
+                byte[] dequeWire = Decode("08 80 01 08 01 18 02 20 02 28 03");
+                CollectionAssert.AreEqual(bufferWire, Serializer.ProtoSerialize<object>(buffer));
+                CollectionAssert.AreEqual(
+                    bufferWire,
+                    Serializer.ProtoSerialize<IEnumerable<byte>>(buffer)
+                );
+                CollectionAssert.AreEqual(dequeWire, Serializer.ProtoSerialize<object>(deque));
+                CollectionAssert.AreEqual(
+                    dequeWire,
+                    Serializer.ProtoSerialize<IEnumerable<byte>>(deque)
+                );
+            }
+            finally
+            {
+                WProtoRootMarshalProvider.Register(dequeRoot);
+                WProtoRootMarshalProvider.Register(bufferRoot);
+            }
+        }
+
+        [Test]
+        [Parallelizable(ParallelScope.None)]
+        public void ErasedSparseSetKeepsItsBackedCapacityBeforeRegistration()
+        {
+            int previousLimit = SerializationCapacityLimits.MaximumRestoredCapacity;
+            WProtoRootMarshalProvider.TryGet(out IWProtoFormatter<SparseSet> root);
+            try
+            {
+                WProtoRootMarshalProvider.Register<SparseSet>(null);
+                SerializationCapacityLimits.MaximumRestoredCapacity = 1;
+                SparseSet set = new(3);
+                Assert.IsTrue(set.TryAdd(1));
+                byte[] data = Serializer.ProtoSerialize<object>(set);
+                CollectionAssert.AreEqual(data, Serializer.ProtoSerialize<IEnumerable<int>>(set));
+                VerifySparseSet(Serializer.ProtoDeserialize<SparseSet>(data), 3, new[] { 1 });
+            }
+            finally
+            {
+                SerializationCapacityLimits.MaximumRestoredCapacity = previousLimit;
+                WProtoRootMarshalProvider.Register(root);
+            }
+        }
+#endif
+
         [Test]
         public void ProtobufNetKeepsTheTypedByteString()
         {

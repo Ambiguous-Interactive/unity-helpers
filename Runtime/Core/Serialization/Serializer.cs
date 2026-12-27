@@ -3161,9 +3161,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                         useRuntime
                         && input != null
                         && IsSpecialCollectionType(input.GetType())
-                        // Keep individual varints so readers cannot confuse raw bytes with packed values.
-                        && input is not Deque<byte>
-                        && input is not CyclicBuffer<byte>
+                        // Preserve the backed sparse arrays and individually encoded byte values.
+                        && input is not SparseSet
+                        && input is not IReadOnlyList<byte>
                     )
                 )
                 {
