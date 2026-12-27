@@ -46,14 +46,11 @@ namespace WallstopStudios.UnityHelpers.Tags
     /// </code>
     /// </para>
     /// <para>
-    /// Removal isolates a throwing callback per unit of work -- per attribute component, per tag,
-    /// per cosmetic component, per behaviour -- and reports the first failure once the whole
-    /// transition has run. Application and ticking do not: the first exception from
-    /// <see cref="EffectBehavior.OnApply"/>, <see cref="CosmeticEffectComponent.OnApplyEffect"/>,
-    /// <see cref="EffectBehavior.OnTick"/> or <see cref="EffectBehavior.OnPeriodicTick"/> abandons
-    /// the rest of that pass. The asymmetry is deliberate: a removal that stops half way strands a
-    /// modification nothing can undo, because the handle has already left every index, while an
-    /// application unwinds to nothing and a tick is retried on the next frame.
+    /// Removal continues after a callback throws so that each attribute component, tag,
+    /// cosmetic component and behaviour can release its state. The handler reports the first
+    /// failure after cleanup. During application or ticking, the first exception ends that pass.
+    /// The handler removes a newly issued handle on failure. A refresh or an instant effect
+    /// can leave partial changes. Ticking resumes on the next frame.
     /// </para>
     /// </remarks>
     [DisallowMultipleComponent]
