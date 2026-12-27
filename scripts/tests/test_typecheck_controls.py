@@ -832,7 +832,15 @@ def test_windows_phases_preserve_bounded_concurrency_and_shared_bootstrap() -> N
     assert "env" not in job
     job_steps = steps(job)
     assert all("continue-on-error" not in step for step in job_steps)
-    bootstrap = job_steps[:4]
+    guard, *bootstrap = job_steps[:5]
+    assert guard["id"] == "checkout_git"
+    assert guard["shell"] == "pwsh"
+    assert guard["timeout-minutes"] == 1
+    assert "if" not in guard
+    assert isinstance(guard["run"], str)
+    assert "GITHUB_PATH" not in guard["run"]
+    assert "GITHUB_ENV" not in guard["run"]
+    assert all("PATH" not in as_mapping(step.get("env", {})) for step in job_steps[2:])
     assert all("if" not in step for step in bootstrap)
     assert all("env" not in step for step in bootstrap[1:])
     assert all(step["timeout-minutes"] == 3 for step in bootstrap)
@@ -840,6 +848,7 @@ def test_windows_phases_preserve_bounded_concurrency_and_shared_bootstrap() -> N
     assert str(checkout["uses"]).startswith("actions/checkout@")
     assert "with" not in checkout
     assert checkout["env"] == {
+        "PATH": "${{ steps.checkout_git.outputs.path }}",
         "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
         "GIT_HTTP_LOW_SPEED_TIME": "30",
     }
@@ -859,7 +868,7 @@ def test_windows_phases_preserve_bounded_concurrency_and_shared_bootstrap() -> N
     )
     assert python["uses"] == "./.github/actions/setup-python-tools"
     owners = {f"matrix.phase == '{phase}'" for phase in WINDOWS_PHASES}
-    assert {step["if"] for step in job_steps[4:]} == owners
+    assert {step["if"] for step in job_steps[5:]} == owners
 
 
 def windows_phase_steps(phase: str) -> list[dict[str, object]]:
