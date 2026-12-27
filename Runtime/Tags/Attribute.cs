@@ -448,8 +448,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             CalculateCurrentValue();
         }
 
-        // A component passes its own snapshot. Public removal by handle spans every grant
-        // and any modifications applied directly with the same handle.
+        // A snapshot limits removal to one grant. A handle alone removes every matching modification.
         internal bool RemoveTemporaryModifications(EffectHandle handle, object grant)
         {
             int count = _modifications.Count;

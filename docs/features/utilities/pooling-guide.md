@@ -81,7 +81,8 @@ Call `PoolPurgeSettings.DisableGlobally()` before creating pools to opt out of i
 purging, or set `UseIntelligentPurging = false` for a pool. The global opt-out also suppresses
 the automatic idle timeout, including built-in timeouts for types such as `StringBuilder`.
 Setting a size limit alone leaves this opt-out in place. Idle timeouts you supply still apply.
-For example, an explicit global value of 300 seconds applies to a list that inherits its timeout.
+For example, a list that inherits its timeout uses the value you set on
+`PoolPurgeSettings.DefaultGlobalIdleTimeoutSeconds`.
 A built-in timeout on another type stays off. Project Settings supplies a global value when
 you apply it, even if the value matches the default.
 

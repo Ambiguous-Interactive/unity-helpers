@@ -170,8 +170,7 @@ namespace WallstopStudios.UnityHelpers.Tags
 
                     grants[i] = (modification, attribute, 0f, 0f);
                     float oldValue = attribute;
-                    // Siblings can share both this attribute and this handle. The snapshot
-                    // identifies our contribution until every entry is removed and the list returns.
+                    // The snapshot distinguishes siblings that share the attribute and the handle.
                     attribute.ApplyTemporaryModification(modification, handle, grants);
                     float currentValue = attribute;
                     OnAttributeModified?.Invoke(modification.attribute, oldValue, currentValue);
@@ -313,7 +312,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 maxRetained: MaxRetainedGrantLists
             );
             // A large definition gets exact storage without enlarging an ordinary pooled list.
-            if (count > MaxRetainedModifiersPerGrant)
+            if (MaxRetainedModifiersPerGrant < count)
             {
                 return new GrantList(count);
             }
@@ -328,7 +327,7 @@ namespace WallstopStudios.UnityHelpers.Tags
 
         private void ReturnGrantList(GrantList entries)
         {
-            if (entries.Capacity > MaxRetainedModifiersPerGrant)
+            if (MaxRetainedModifiersPerGrant < entries.Capacity)
             {
                 entries.Clear();
                 return;

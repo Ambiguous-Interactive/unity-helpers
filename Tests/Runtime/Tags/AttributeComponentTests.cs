@@ -996,7 +996,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             InvalidOperationException failure = new("Health subscriber failed");
             stats.OnAttributeModified += (_, previous, current) =>
             {
-                if (current > previous)
+                if (previous < current)
                 {
                     throw failure;
                 }
