@@ -131,11 +131,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             Action callback = () =>
             {
                 ++calls;
-                if (!requesting)
+                bool wasRequesting = requesting;
+                if (wasRequesting)
                 {
-                    requesting = true;
+                    return;
+                }
+
+                requesting = true;
+                try
+                {
                     ScriptableObjectSingletonRegistry.ClearAllInstances();
-                    requesting = false;
+                }
+                finally
+                {
+                    requesting = wasRequesting;
                 }
             };
             ScriptableObjectSingletonRegistry.Register(callback);
