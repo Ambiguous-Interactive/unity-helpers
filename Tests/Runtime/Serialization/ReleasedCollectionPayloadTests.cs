@@ -279,7 +279,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        public void ByteBuffersRetainTheirSingleBlobEncoding()
+        public void ByteBuffersReadBothLayoutsWithSingleByteValues()
         {
             const string Released = "08 03 10 02 1a 02 01 00 20 02";
             const string Current = "0a 02 01 00 10 03";
@@ -288,6 +288,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             VerifyBuffer(Current, 3, entries);
             CyclicBuffer<byte> buffer = new(3, entries);
             CollectionAssert.AreEqual(Decode(Current), Serializer.ProtoSerialize(buffer));
+        }
+
+        [Test]
+        public void ByteSequencesRetainHighBytesOnTheWritingBackend()
+        {
+            byte[] entries = { 128, 1, 255 };
+            CyclicBuffer<byte> buffer = new(4, entries);
+            byte[] wire = Serializer.ProtoSerialize(buffer);
+            CollectionAssert.AreEqual(
+                entries,
+                Serializer.ProtoDeserialize<CyclicBuffer<byte>>(wire)
+            );
+
+            Deque<byte> deque = new(4);
+            foreach (byte entry in entries)
+            {
+                deque.PushBack(entry);
+            }
+            wire = Serializer.ProtoSerialize(deque);
+            CollectionAssert.AreEqual(entries, Serializer.ProtoDeserialize<Deque<byte>>(wire));
         }
 
         [Test]
@@ -301,6 +321,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
 #if !WALLSTOP_PROTO_ONLY
+        [Test]
+        public void ProtobufNetKeepsTheTypedByteString()
+        {
+            byte[] entries = { 128, 1, 255 };
+            CyclicBuffer<byte> buffer = new(4, entries);
+            byte[] wire = Decode("0a 03 80 01 ff 10 04");
+            CollectionAssert.AreEqual(wire, Serializer.SerializeCyclicBufferWrapper(buffer));
+            CollectionAssert.AreEqual(
+                entries,
+                Serializer.DeserializeCyclicBufferWrapper<byte>(wire)
+            );
+        }
+
         [Test]
         public void LegacyStructItemsRestoreBeforeAnyBufferIsConstructed()
         {

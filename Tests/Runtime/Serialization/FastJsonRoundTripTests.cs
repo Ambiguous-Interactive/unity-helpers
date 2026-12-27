@@ -28,9 +28,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     [NUnit.Framework.Category("Serialization")]
     public sealed class FastJsonRoundTripTests
     {
-        private static readonly RestorableGlobal<UnityEngine.Random.State> EngineState = new(
-            () => UnityEngine.Random.state,
-            state => UnityEngine.Random.state = state
+        private static readonly RestorableGlobal<RandomState> EngineState = new(
+            () => UnityRandom.Instance.InternalState,
+            state => new UnityRandom(state)
         );
         private static readonly Guid Seed = new("00010203-0405-0607-0809-0a0b0c0d0e0f");
 
@@ -163,8 +163,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [Parallelizable(ParallelScope.None)]
         public void UnityRandomResumesItsSequence()
         {
-            using RestorableGlobal<UnityEngine.Random.State>.Scope scope = EngineState.Borrow(
-                UnityEngine.Random.state
+            using RestorableGlobal<RandomState>.Scope scope = EngineState.Borrow(
+                UnityRandom.Instance.InternalState
             );
             UnityRandom random = new(42);
             VerifyGenerator(random);

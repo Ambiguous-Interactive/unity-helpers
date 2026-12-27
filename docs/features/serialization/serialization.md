@@ -117,16 +117,24 @@ root of a protobuf save. Both layouts load, and new saves use the current one. V
 Unity 2021.3 IL2CPP players can load both layouts for `CyclicBuffer<Vector3>` and the ordered
 `Deque<Vector3>` wrapper. When protobuf-net handles a buffer of structs, the package supplies
 the array reader and writer for the element type. Custom structs still need a working protobuf
-contract in the player. A byte buffer keeps its single byte string on the wire.
+contract in the player.
 
 With `WALLSTOP_PROTO_ONLY`, generic wrappers can also read and write `Vector3` elements.
 The built-in member codec uses the same surrogate as a concrete vector field. A custom
 root marshal still applies only when the vector itself is the root.
 
-A deque or cyclic buffer saved through `object` or an interface uses the same layout as a
-typed write. Older deque files that stored the capacity separately from the head still load
-with their spare capacity, subject to `SerializationCapacityLimits.MaximumRestoredCapacity`.
-A null root deque or cyclic buffer writes an empty payload.
+For vectors, a deque or cyclic buffer saved through `object` or an interface uses the same
+layout as a typed write. Older vector deque files that stored the capacity separately from the
+head still load with their spare capacity, subject to
+`SerializationCapacityLimits.MaximumRestoredCapacity`. A null root deque or cyclic buffer
+writes an empty payload.
+
+Keep the same backend and declared type when reading and writing byte buffers. The typed
+protobuf-net wrapper stores raw bytes. The generated wrapper packs integers, and the
+protobuf-net fallback for `object` and interface writes keeps individual integer fields.
+The encodings can overlap. For example, the raw bytes `80 01` represent two items, but the
+packed reader sees one item with value 128. To migrate, load the original save with its
+writer's backend, check its contents and save again with the destination backend.
 
 A save in the older layout whose item count does not match its items is refused. A save that was cut
 short cannot always be recognized, so it can load with missing items.

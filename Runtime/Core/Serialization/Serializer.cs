@@ -3157,7 +3157,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 );
                 if (
                     CollectionShape<T>.IsSpecialCollection
-                    || (useRuntime && input != null && IsSpecialCollectionType(input.GetType()))
+                    || (
+                        useRuntime
+                        && input != null
+                        && IsSpecialCollectionType(input.GetType())
+                        // Keep individual varints so readers cannot confuse raw bytes with packed values.
+                        && input is not Deque<byte>
+                        && input is not CyclicBuffer<byte>
+                    )
                 )
                 {
                     byte[] result = SerializeSpecialCollection(input);

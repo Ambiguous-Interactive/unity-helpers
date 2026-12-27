@@ -1037,12 +1037,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private bool CapturedAllFrames(AnimationCreatorConfig config)
         {
             // A missing path or failed ID lookup should be retried for the next destination.
-            if (config.animationEntries.Count != animationData.Count)
+            int count = animationData.Count;
+            if (config.animationEntries.Count != count)
             {
                 return false;
             }
 
-            for (int index = 0; index < animationData.Count; ++index)
+            for (int index = 0; index < count; ++index)
             {
                 if (
                     config.animationEntries[index].frameReferences.Count
