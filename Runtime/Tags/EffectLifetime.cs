@@ -20,12 +20,45 @@ namespace WallstopStudios.UnityHelpers.Tags
             _pendingLink ??= new WeakReference<EffectLifetime>(this);
 
         private WeakReference<EffectLifetime> _pendingLink;
+        private LinkedListNode<Action> _pendingNode;
+        private TagHandler _pendingTags;
         private List<AttributeEffect> _definitions;
         private HashSet<EffectHandle> _applications;
 
         internal EffectLifetime(EffectHandler handler)
         {
             Handler = handler;
+        }
+
+        internal void WatchUntilAwake(TagHandler tags)
+        {
+            if (_pendingNode?.List != null)
+            {
+                return;
+            }
+
+            _pendingNode ??= new LinkedListNode<Action>(CheckForDestruction);
+            PendingEffectCleanup.Watch(_pendingNode);
+            if (tags != null)
+            {
+                _pendingTags = tags;
+                tags.Activating += _pendingNode.Value;
+            }
+        }
+
+        internal void StopWatching()
+        {
+            if (_pendingNode?.List == null)
+            {
+                return;
+            }
+
+            PendingEffectCleanup.Cancel(_pendingNode);
+            if (_pendingTags != null)
+            {
+                _pendingTags.Activating -= _pendingNode.Value;
+            }
+            _pendingTags = null;
         }
 
         internal void Own(AttributeEffect definition)
@@ -49,6 +82,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         internal void Retire()
         {
             IsRetired = true;
+            StopWatching();
         }
 
         internal Exception Release(Exception failure)
@@ -89,6 +123,15 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
 
             return failure;
+        }
+
+        private void CheckForDestruction()
+        {
+            // The native object is gone but the managed owner still holds its grants.
+            if (!IsRetired && Handler == null)
+            {
+                Handler.ReleaseDestroyedOwner();
+            }
         }
     }
 }

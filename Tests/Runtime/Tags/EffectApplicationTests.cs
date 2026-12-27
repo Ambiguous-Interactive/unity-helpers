@@ -10,9 +10,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Tags.Helpers;
+    using WallstopStudios.UnityHelpers.Utils;
     using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
     using Object = UnityEngine.Object;
 
@@ -22,6 +24,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
     {
         private const string SharedTag = "Paused";
         private const float AuthoredSeconds = 9f;
+        private const int CleanupUpdateLimit = 30;
 
         private static void AssertCount(TagHandler tags, int expected)
         {
@@ -55,6 +58,180 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             ReentrantCosmeticComponent.ResetForTests();
             RecordingCosmeticComponent.ResetCounters();
             EffectLifecycleLog.ResetForTests();
+        }
+
+        [TestCase(false, false, false, false, TestName = "ReplaceCallback.SameDefinition")]
+        [TestCase(true, true, false, false, TestName = "ReplaceCallback.SharedKeyTwoPriorHolds")]
+        [TestCase(false, false, true, false, TestName = "ReplaceCallback.IndependentGroup")]
+        [TestCase(false, false, false, true, TestName = "ReplaceCallback.GroupEmptied")]
+        public void ReplacementKeepsTheApplicationMadeByARemovalCallback(
+            bool sharedKey,
+            bool twoPriorHolds,
+            bool independent,
+            bool releaseNested
+        )
+        {
+            EffectHandler handler = CreateHandler();
+            TagHandler tags = handler.GetComponent<TagHandler>();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            AttributeEffect effect = CreateEffect("Original");
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.stackingMode = EffectStackingMode.Stack;
+            effect.effectTags.Add(SharedTag);
+            effect.modifications.Add(
+                new AttributeModification(
+                    nameof(TestAttributesComponent.health),
+                    ModificationAction.Addition,
+                    5f
+                )
+            );
+            AttributeEffect incoming = effect;
+            if (sharedKey || independent)
+            {
+                incoming = CreateEffect("Incoming");
+                incoming.durationType = ModifierDurationType.Infinite;
+                incoming.stackingMode = EffectStackingMode.Replace;
+                incoming.effectTags.Add(SharedTag);
+                incoming.modifications.Add(
+                    new AttributeModification(
+                        nameof(TestAttributesComponent.health),
+                        ModificationAction.Addition,
+                        7f
+                    )
+                );
+                if (sharedKey)
+                {
+                    effect.stackGroup = EffectStackGroup.CustomKey;
+                    incoming.stackGroup = EffectStackGroup.CustomKey;
+                    effect.stackGroupKey = SharedTag;
+                    incoming.stackGroupKey = SharedTag;
+                }
+            }
+
+            EffectHandle first = handler.ApplyEffect(effect).Value;
+            EffectHandle second = twoPriorHolds ? handler.ApplyEffect(effect).Value : default;
+            AssertCount(tags, twoPriorHolds ? 2 : 1);
+            Assert.AreEqual(twoPriorHolds ? 110f : 105f, stats.health.CurrentValue);
+            effect.stackingMode = EffectStackingMode.Replace;
+            int removed = 0;
+            EffectHandle nested = default;
+            void Reapply(EffectHandle _)
+            {
+                ++removed;
+                if (removed != 1)
+                {
+                    return;
+                }
+
+                nested = handler.ApplyEffect(incoming).Value;
+                if (releaseNested)
+                {
+                    nested.Remove();
+                }
+            }
+
+            handler.OnEffectRemoved += Reapply;
+            bool accepted;
+            EffectHandle outer;
+            try
+            {
+                accepted = handler.TryApplyEffect(effect, out outer);
+            }
+            finally
+            {
+                handler.OnEffectRemoved -= Reapply;
+            }
+
+            Assert.IsFalse(first.IsActive);
+            Assert.IsFalse(second.IsActive);
+            Assert.AreEqual(twoPriorHolds || releaseNested ? 2 : 1, removed);
+            Assert.AreEqual(independent || releaseNested, accepted);
+            Assert.AreEqual(accepted, outer.IsActive);
+            Assert.AreEqual(!releaseNested, nested.IsActive);
+            if (!accepted)
+            {
+                Assert.AreEqual(default(EffectHandle), outer);
+            }
+
+            int expectedHolds = independent ? 2 : 1;
+            Assert.AreEqual(expectedHolds, handler.GetActiveEffects().Count);
+            AssertCount(tags, expectedHolds);
+            Assert.AreEqual(
+                independent ? 112f
+                    : sharedKey ? 107f
+                    : 105f,
+                stats.health.CurrentValue
+            );
+            outer.Remove();
+            nested.Remove();
+            AssertCount(tags, 0);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.IsEmpty(handler.GetActiveEffects());
+        }
+
+        [Test]
+        public void ReplacementStopsWhenEveryRemovalReappliesTheEffect()
+        {
+            EffectHandler handler = CreateHandler();
+            TagHandler tags = handler.GetComponent<TagHandler>();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            AttributeEffect effect = CreateEffect("AlwaysReplace");
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.stackingMode = EffectStackingMode.Replace;
+            effect.effectTags.Add(SharedTag);
+            effect.modifications.Add(
+                new AttributeModification(
+                    nameof(TestAttributesComponent.health),
+                    ModificationAction.Addition,
+                    5f
+                )
+            );
+
+            int applications = 0;
+            int removals = 0;
+            handler.OnEffectApplied += _ => ++applications;
+            EffectHandle current = handler.ApplyEffect(effect).Value;
+            void Reapply(EffectHandle removed)
+            {
+                ++removals;
+                Assert.LessOrEqual(removals, 2);
+                Assert.AreEqual(current, removed);
+                Assert.IsFalse(removed.IsActive);
+                Assert.IsEmpty(handler.GetActiveEffects());
+                AssertCount(tags, 0);
+                Assert.AreEqual(100f, stats.health.CurrentValue);
+                current = handler.ApplyEffect(effect).Value;
+            }
+
+            handler.OnEffectRemoved += Reapply;
+            try
+            {
+                for (int attempt = 1; attempt <= 2; ++attempt)
+                {
+                    EffectHandle prior = current;
+                    Assert.IsFalse(handler.TryApplyEffect(effect, out EffectHandle superseded));
+                    Assert.AreEqual(default(EffectHandle), superseded);
+                    Assert.IsFalse(prior.IsActive);
+                    Assert.AreEqual(attempt, removals);
+                    Assert.AreEqual(attempt + 1, applications);
+                    Assert.IsTrue(current.IsActive);
+                    CollectionAssert.AreEqual(new[] { current }, handler.GetActiveEffects());
+                    CollectionAssert.AreEqual(new[] { current }, tags.GetHandlesWithTag(SharedTag));
+                    AssertCount(tags, 1);
+                    Assert.AreEqual(105f, stats.health.CurrentValue);
+                }
+            }
+            finally
+            {
+                handler.OnEffectRemoved -= Reapply;
+            }
+
+            current.Remove();
+            AssertCount(tags, 0);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.IsEmpty(handler.GetActiveEffects());
         }
 
         [Test]
@@ -791,9 +968,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.IsEmpty(target.GetActiveEffects());
         }
 
-        [TestCase(true, TestName = "RemovalTarget.DestroyDuringTagCallback.KeepsSurvivingTarget")]
-        [TestCase(false, TestName = "RemovalTarget.DestroyDuringEvent.KeepsSurvivingTarget")]
-        public void ReplacementCallbacksCanReadTheTargetAfterHandlerDestruction(bool duringTag)
+        [TestCase(
+            true,
+            false,
+            TestName = "RemovalTarget.DestroyDuringTagCallback.KeepsSurvivingTarget"
+        )]
+        [TestCase(false, false, TestName = "RemovalTarget.DestroyDuringEvent.KeepsSurvivingTarget")]
+        [TestCase(true, true, TestName = "RemovalTarget.DestroyBothDuringTagCallback")]
+        public void ReplacementCallbacksCanReadTheTargetAfterHandlerDestruction(
+            bool duringTag,
+            bool removeTags
+        )
         {
             EffectHandler handler = CreateHandler();
             GameObject target = handler.gameObject;
@@ -810,8 +995,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 void DestroyHandler()
                 {
                     Object.DestroyImmediate(handler); // UNH-SUPPRESS UNH001: remove the handler before the next callback
+                    if (removeTags)
+                    {
+                        Object.DestroyImmediate(tags); // UNH-SUPPRESS UNH001: keep only the target alive
+                    }
                 }
 
+                int removed = 0;
+                handler.OnEffectRemoved += _ => ++removed;
                 GameObject behaviorTarget = null;
                 GameObject cosmeticTarget = null;
                 ReentrantEffectBehavior.RemoveHook = context => behaviorTarget = context.Target;
@@ -829,6 +1020,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 Assert.IsFalse(handler.ApplyEffect(effect).HasValue);
                 Assert.IsTrue(handler == null);
                 Assert.IsFalse(first.IsActive);
+                Assert.AreEqual(removeTags, tags == null);
+                Assert.AreEqual(1, removed);
                 AssertCount(tags, 0);
                 Assert.AreSame(target, behaviorTarget);
                 Assert.AreSame(target, cosmeticTarget);
@@ -1298,6 +1491,800 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             }
         }
 
+        [TestCase(false, false, TestName = "InactiveStats.AttachedDuringApply")]
+        [TestCase(true, false, TestName = "InactiveStats.AttachedAfterNestedApply")]
+        [TestCase(false, true, TestName = "InactiveStats.AttachedBeforeActivation")]
+        public void FirstApplicationSeesStatsAddedByTheBehavior(bool nested, bool activate)
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            AttributeEffect effect = CreateEffect(
+                nameof(FirstApplicationSeesStatsAddedByTheBehavior)
+            );
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.behaviors.Add(Track(ScriptableObject.CreateInstance<ReentrantEffectBehavior>()));
+            effect.modifications.Add(
+                new AttributeModification(
+                    nameof(TestAttributesComponent.health),
+                    ModificationAction.Addition,
+                    7f
+                )
+            );
+            AttributeEffect other = CreateEffect("Nested");
+            TestAttributesComponent attached = null;
+            TestAttributesComponent existing = nested
+                ? handler.gameObject.AddComponent<TestAttributesComponent>()
+                : null;
+            ReentrantEffectBehavior.ResetForTests();
+            try
+            {
+                ReentrantEffectBehavior.ApplyHook = context =>
+                {
+                    if (nested)
+                    {
+                        handler.ApplyEffect(other).Value.Remove();
+                    }
+                    attached = context.Target.AddComponent<TestAttributesComponent>();
+                    if (activate)
+                    {
+                        context.Target.SetActive(true);
+                    }
+                };
+
+                EffectHandle held = handler.ApplyEffect(effect).Value;
+                Assert.IsTrue(attached != null);
+                Assert.AreEqual(activate, attached.gameObject.activeInHierarchy);
+                Assert.AreEqual(107f, attached.health.CurrentValue);
+                if (nested)
+                {
+                    Assert.AreEqual(107f, existing.health.CurrentValue);
+                }
+                handler.gameObject.SetActive(true);
+                Assert.AreEqual(107f, attached.health.CurrentValue);
+                held.Remove();
+                Assert.AreEqual(100f, attached.health.CurrentValue);
+                if (nested)
+                {
+                    Assert.AreEqual(100f, existing.health.CurrentValue);
+                }
+            }
+            finally
+            {
+                handler.RemoveAllEffects();
+                ReentrantEffectBehavior.ResetForTests();
+                EffectLifecycleLog.ResetForTests();
+            }
+        }
+
+        [Test]
+        public void FailedApplicationKeepsFirstExceptionWhenTheDefinitionIsDestroyed()
+        {
+            EffectHandler handler = CreateHandler();
+            TagHandler tags = handler.GetComponent<TagHandler>();
+            AttributeEffect effect = CreateEffect("Interrupted");
+            effect.effectTags.Add(SharedTag);
+            InvalidOperationException original = new("Application failed");
+            EffectHandle interrupted = default;
+            int removals = 0;
+            handler.OnEffectApplied += hold =>
+            {
+                interrupted = hold;
+                Object.DestroyImmediate(effect); // UNH-SUPPRESS UNH001: unload the definition during application
+                throw original;
+            };
+            handler.OnEffectRemoved += _ =>
+            {
+                ++removals;
+                throw new ArgumentException("Cleanup failed");
+            };
+
+            ExpectWallstopLog(
+                LogType.Error,
+                new Regex("Rolling back a failed application .* raised a second exception")
+            );
+            Assert.AreSame(
+                original,
+                Assert.Throws<InvalidOperationException>(() =>
+                    handler.TryApplyEffect(effect, out _)
+                )
+            );
+            Assert.IsTrue(effect == null);
+            Assert.AreEqual(1, removals);
+            Assert.IsFalse(interrupted.IsActive);
+            Assert.IsEmpty(handler.GetActiveEffects());
+            AssertCount(tags, 0);
+            interrupted.Remove();
+            Assert.AreEqual(1, removals);
+        }
+
+        [TestCase(true, TestName = "InactiveInstant.StatsAddedByTag")]
+        [TestCase(false, TestName = "InactiveInstant.StatsAddedByCosmetic")]
+        public void InstantChangesIncludeStatsAddedByEarlierCallbacks(bool duringTag)
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            GameObject target = handler.gameObject;
+            AttributeEffect instant = CreateInstantHealthChange();
+            TestAttributesComponent stats = null;
+            ReentrantCosmeticComponent.ResetForTests();
+            try
+            {
+                if (duringTag)
+                {
+                    instant.effectTags.Add(SharedTag);
+                    target.GetComponent<TagHandler>().OnTagAdded += _ =>
+                        stats = target.AddComponent<TestAttributesComponent>();
+                }
+                else
+                {
+                    instant.cosmeticEffects.Add(CreateCosmetic(false));
+                    ReentrantCosmeticComponent.ApplyHook = recipient =>
+                        stats = recipient.AddComponent<TestAttributesComponent>();
+                }
+
+                Assert.IsTrue(handler.TryApplyEffect(instant, out EffectHandle result));
+                Assert.AreEqual(default(EffectHandle), result);
+                Assert.IsFalse(target.activeInHierarchy);
+                Assert.IsTrue(stats != null);
+                Assert.AreEqual(107f, stats.health.BaseValue);
+                target.SetActive(true);
+                Assert.AreEqual(107f, stats.health.CurrentValue);
+            }
+            finally
+            {
+                ReentrantCosmeticComponent.ResetForTests();
+                EffectLifecycleLog.ResetForTests();
+            }
+        }
+
+        [TestCase(true, false, 0, TestName = "InactiveInstant.DestroyDuringTag")]
+        [TestCase(false, true, 0, TestName = "InactiveInstant.DestroyDuringInstanceCheck")]
+        [TestCase(false, false, 1, TestName = "InactiveInstant.DestroyDuringCosmetic")]
+        public void DestroyingAnInstantTargetStopsLaterCallbacks(
+            bool duringTag,
+            bool duringQuery,
+            int applications
+        )
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            GameObject target = handler.gameObject;
+            TestAttributesComponent stats = target.AddComponent<TestAttributesComponent>();
+            Attribute retained = stats.health;
+            AttributeEffect instant = CreateInstantHealthChange();
+            instant.effectTags.Add(SharedTag);
+            instant.cosmeticEffects.Add(CreateCosmetic(false));
+            instant.cosmeticEffects.Add(CreateCosmetic(false));
+            void DestroyTarget()
+            {
+                Object.DestroyImmediate(target); // UNH-SUPPRESS UNH001: destroy before the instant modifier snapshot
+            }
+
+            ReentrantCosmeticComponent.ResetForTests();
+            try
+            {
+                if (duringTag)
+                {
+                    target.GetComponent<TagHandler>().OnTagAdded += _ => DestroyTarget();
+                }
+                else if (duringQuery)
+                {
+                    ReentrantCosmeticComponent.InstanceCheckHook = DestroyTarget;
+                }
+                else
+                {
+                    ReentrantCosmeticComponent.ApplyHook = _ => DestroyTarget();
+                }
+
+                Assert.IsTrue(handler.TryApplyEffect(instant, out EffectHandle result));
+                Assert.AreEqual(default(EffectHandle), result);
+                Assert.IsTrue(target == null);
+                Assert.IsTrue(handler == null);
+                Assert.AreEqual(applications, ReentrantCosmeticComponent.AppliedCount);
+                Assert.AreEqual(100f, retained.BaseValue);
+                Assert.IsFalse(handler.TryApplyEffect(instant, out _));
+            }
+            finally
+            {
+                ReentrantCosmeticComponent.ResetForTests();
+                EffectLifecycleLog.ResetForTests();
+            }
+        }
+
+        [TestCase(true, false, false, TestName = "InactiveInstant.DuringBehavior")]
+        [TestCase(false, false, false, TestName = "InactiveInstant.AfterHold")]
+        [TestCase(true, true, false, TestName = "InactiveInstant.AfterActivation")]
+        [TestCase(true, false, true, TestName = "InactiveInstant.ExistingRecipient")]
+        public void InstantChangesReachStatsBeforeTheFirstActivation(
+            bool nested,
+            bool activate,
+            bool existing
+        )
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            GameObject target = handler.gameObject;
+            AttributeEffect hold = CreateEffect("Hold");
+            hold.durationType = ModifierDurationType.Infinite;
+            AttributeEffect instant = CreateInstantHealthChange();
+            TestAttributesComponent stats = existing
+                ? target.AddComponent<TestAttributesComponent>()
+                : null;
+            void ApplyInstant()
+            {
+                if (!existing)
+                {
+                    stats = target.AddComponent<TestAttributesComponent>();
+                }
+                if (activate)
+                {
+                    target.SetActive(true);
+                }
+                Assert.AreEqual(100f, stats.health.BaseValue);
+                Assert.IsTrue(handler.TryApplyEffect(instant, out EffectHandle result));
+                Assert.AreEqual(default(EffectHandle), result);
+                Assert.AreEqual(107f, stats.health.BaseValue);
+            }
+
+            ReentrantEffectBehavior.ResetForTests();
+            try
+            {
+                if (nested)
+                {
+                    hold.behaviors.Add(
+                        Track(ScriptableObject.CreateInstance<ReentrantEffectBehavior>())
+                    );
+                    ReentrantEffectBehavior.ApplyHook = _ => ApplyInstant();
+                }
+                EffectHandle original = handler.ApplyEffect(hold).Value;
+                if (!nested)
+                {
+                    ApplyInstant();
+                }
+                Assert.AreEqual(activate, target.activeInHierarchy);
+                Assert.IsTrue(original.IsActive);
+                original.Remove();
+                Assert.AreEqual(107f, stats.health.BaseValue);
+                Assert.AreEqual(107f, stats.health.CurrentValue);
+            }
+            finally
+            {
+                handler.RemoveAllEffects();
+                ReentrantEffectBehavior.ResetForTests();
+                EffectLifecycleLog.ResetForTests();
+            }
+        }
+
+        [TestCase(false, false, TestName = "InactiveStats.FailedNotification")]
+        [TestCase(true, false, TestName = "InactiveStats.FailedApplication")]
+        [TestCase(true, true, TestName = "InactiveStats.ActivateBeforeFailure")]
+        public void FailedRefreshReleasesGrantsOnDestroyedRecipients(
+            bool afterNotification,
+            bool activate
+        )
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            GameObject target = handler.gameObject;
+            TestAttributesComponent stats = Track(target.AddComponent<TestAttributesComponent>());
+            Attribute retained = stats.health;
+            AttributeEffect effect = CreateEffect("Inactive");
+            effect.stackingMode = EffectStackingMode.Refresh;
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.effectTags.Add(SharedTag);
+            EffectHandle original = handler.ApplyEffect(effect).Value;
+            effect.modifications.Add(
+                new AttributeModification(
+                    nameof(TestAttributesComponent.health),
+                    ModificationAction.Addition,
+                    7f
+                )
+            );
+            InvalidOperationException failure = new("Interrupted while inactive");
+            int notices = 0;
+            void DestroyRecipient()
+            {
+                Assert.AreEqual(107f, retained.CurrentValue);
+                Object.DestroyImmediate(stats);
+                if (activate)
+                {
+                    target.SetActive(true);
+                }
+                throw failure;
+            }
+
+            void OnApplied(EffectHandle _)
+            {
+                if (afterNotification)
+                {
+                    DestroyRecipient();
+                }
+            }
+
+            stats.OnAttributeModified += (_, _, _) =>
+            {
+                ++notices;
+                if (!afterNotification)
+                {
+                    DestroyRecipient();
+                }
+            };
+
+            handler.OnEffectApplied += OnApplied;
+            try
+            {
+                Assert.AreSame(
+                    failure,
+                    Assert.Throws<InvalidOperationException>(() => handler.ApplyEffect(effect))
+                );
+            }
+            finally
+            {
+                handler.OnEffectApplied -= OnApplied;
+            }
+
+            Assert.IsTrue(stats == null);
+            Assert.AreEqual(1, notices);
+            Assert.IsTrue(original.IsActive);
+            Assert.AreEqual(100f, retained.CurrentValue);
+            AssertCount(handler.GetComponent<TagHandler>(), 1);
+
+            TestAttributesComponent replacement = target.AddComponent<TestAttributesComponent>();
+            replacement.health = retained;
+            target.SetActive(true);
+            Assert.AreEqual(original, handler.ApplyEffect(effect).Value);
+            Assert.AreEqual(107f, retained.CurrentValue);
+            original.Remove();
+            Assert.AreEqual(100f, retained.CurrentValue);
+            AssertCount(handler.GetComponent<TagHandler>(), 0);
+        }
+
+        [TestCase(false, false, TestName = "InactiveStats.RebindDuringFirstApplication")]
+        [TestCase(true, false, TestName = "InactiveStats.RebindDuringRefresh")]
+        [TestCase(true, true, TestName = "InactiveStats.RebindAndRemoveDuringRefresh")]
+        public void FailedApplicationReleasesDestroyedStatsAfterSiblingReassignment(
+            bool refresh,
+            bool remove
+        )
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            TagHandler tags = handler.GetComponent<TagHandler>();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            Attribute retained = stats.health;
+            AttributeEffect effect = CreateEffect("Reassigned");
+            effect.stackingMode = EffectStackingMode.Refresh;
+            effect.effectTags.Add(SharedTag);
+            EffectHandle original = refresh ? handler.ApplyEffect(effect).Value : default;
+            effect.modifications.Add(
+                new AttributeModification(
+                    nameof(TestAttributesComponent.health),
+                    ModificationAction.Addition,
+                    7f
+                )
+            );
+            InvalidOperationException failure = new("Failed after sibling lookup");
+            int notices = 0;
+            int removals = 0;
+            stats.OnAttributeModified += (_, _, _) => ++notices;
+            handler.OnEffectRemoved += _ => ++removals;
+            handler.OnEffectApplied += hold =>
+            {
+                Assert.AreEqual(107f, retained.CurrentValue);
+                Object.DestroyImmediate(stats); // UNH-SUPPRESS UNH001: remove the recipient before rebinding
+                handler.AssignSiblingComponents();
+                if (remove)
+                {
+                    hold.Remove();
+                }
+                throw failure;
+            };
+
+            Assert.AreSame(
+                failure,
+                Assert.Throws<InvalidOperationException>(() => handler.ApplyEffect(effect))
+            );
+            Assert.IsTrue(stats == null);
+            Assert.AreEqual(1, notices);
+            Assert.AreEqual(100f, retained.CurrentValue);
+            bool survives = refresh && !remove;
+            Assert.AreEqual(survives, original.IsActive);
+            Assert.AreEqual(survives ? 0 : 1, removals);
+            AssertCount(tags, survives ? 1 : 0);
+            original.Remove();
+            Assert.AreEqual(1, removals);
+            Assert.IsEmpty(handler.GetActiveEffects());
+            AssertCount(tags, 0);
+        }
+
+        [UnityTest]
+        public IEnumerator DirectStatGrantReleasesOnlyTheDestroyedRecipientsShare()
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            TestAttributesComponent inactive =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            Attribute retained = inactive.health;
+            TestAttributesComponent survivor = CreateHandler()
+                .gameObject.AddComponent<TestAttributesComponent>();
+            survivor.health = retained;
+            AttributeEffect effect = CreateEffect("Shared");
+            effect.modifications.Add(
+                new AttributeModification(
+                    nameof(TestAttributesComponent.health),
+                    ModificationAction.Addition,
+                    7f
+                )
+            );
+            EffectHandle direct = EffectHandle.CreateInstance(effect);
+            int notices = 0;
+            inactive.OnAttributeModified += (_, _, _) => ++notices;
+            survivor.ForceApplyAttributeModifications(direct);
+            inactive.ForceApplyAttributeModifications(direct);
+            Assert.AreEqual(114f, retained.CurrentValue);
+            Assert.IsEmpty(handler.GetActiveEffects());
+
+            Object.Destroy(inactive); // UNH-SUPPRESS UNH001: remove the stat recipient before its first activation
+            yield return WaitUntilDestroyed(inactive);
+            for (
+                int frame = 0;
+                frame < CleanupUpdateLimit && retained.CurrentValue != 107f;
+                ++frame
+            )
+            {
+                yield return null;
+            }
+
+            Assert.IsTrue(inactive == null);
+            Assert.IsFalse(handler.gameObject.activeInHierarchy);
+            Assert.AreEqual(107f, retained.CurrentValue);
+            Assert.AreEqual(1, notices);
+            inactive.ForceRemoveAttributeModifications(direct);
+            Assert.AreEqual(107f, retained.CurrentValue);
+            survivor.ForceRemoveAttributeModifications(direct);
+            Assert.AreEqual(100f, retained.CurrentValue);
+        }
+
+        [UnityTest]
+        public IEnumerator PendingCleanupBoundsPollingWhileCallbacksChangeTheQueue()
+        {
+            const int pollingBudget = 64;
+            const int initialCount = pollingBudget + 1;
+            const int totalCount = initialCount + 1;
+            AttributeEffect effect = CreateEffect("NeverActive");
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.effectTags.Add(SharedTag);
+            EffectHandler cancelled = CreateInactiveHandler();
+            EffectHandler added = CreateInactiveHandler();
+            List<TagHandler> recipients = new(totalCount);
+            int frame = -1;
+            int countThisFrame = 0;
+            int peak = 0;
+            HashSet<long> removed = new();
+            int duplicates = 0;
+            EffectHandle cancel = default;
+            EffectHandle inserted = default;
+
+            void Observe(EffectHandle hold)
+            {
+                if (!removed.Add(hold.id))
+                {
+                    ++duplicates;
+                }
+                if (frame != Time.frameCount)
+                {
+                    frame = Time.frameCount;
+                    countThisFrame = 0;
+                }
+                ++countThisFrame;
+                peak = System.Math.Max(peak, countThisFrame);
+            }
+
+            void ChangeQueue(EffectHandle _)
+            {
+                cancel.Remove();
+                added.OnEffectRemoved += Observe;
+                inserted = added.ApplyEffect(effect).Value;
+                Object.DestroyImmediate(added); // UNH-SUPPRESS UNH001: enqueue another never-active owner while polling
+            }
+
+            bool maintenance = GlobalPoolRegistry.AutomaticMaintenanceEnabled;
+            try
+            {
+                GlobalPoolRegistry.AutomaticMaintenanceEnabled = false;
+                recipients.Add(added.GetComponent<TagHandler>());
+                for (int index = 0; index < initialCount; ++index)
+                {
+                    EffectHandler handler = CreateInactiveHandler();
+                    recipients.Add(handler.GetComponent<TagHandler>());
+                    handler.OnEffectRemoved += Observe;
+                    if (index == 0)
+                    {
+                        handler.OnEffectRemoved += ChangeQueue;
+                    }
+                    Assert.IsTrue(handler.ApplyEffect(effect).HasValue);
+                    Object.DestroyImmediate(handler); // UNH-SUPPRESS UNH001: queue more owners than one poll can visit
+                }
+                cancel = cancelled.ApplyEffect(effect).Value;
+                Assert.IsTrue(cancel.IsActive);
+                Assert.IsEmpty(removed);
+                for (
+                    int update = 0;
+                    update < CleanupUpdateLimit && removed.Count < totalCount;
+                    ++update
+                )
+                {
+                    yield return null;
+                }
+
+                Assert.AreEqual(totalCount, removed.Count);
+                Assert.AreEqual(0, duplicates);
+                Assert.LessOrEqual(peak, pollingBudget);
+                Assert.IsTrue(removed.Contains(inserted.id));
+                Assert.IsFalse(cancel.IsActive);
+                Assert.IsTrue(cancelled != null);
+                AssertCount(cancelled.GetComponent<TagHandler>(), 0);
+                foreach (TagHandler tags in recipients)
+                {
+                    AssertCount(tags, 0);
+                }
+            }
+            finally
+            {
+                GlobalPoolRegistry.AutomaticMaintenanceEnabled = maintenance;
+                cancel.Remove();
+                inserted.Remove();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ActivationReleasesOnlyTheDestroyedRecipientsShare()
+        {
+            return DestroyOneInactiveRecipient(activate: true);
+        }
+
+        [UnityTest]
+        public IEnumerator InactiveRecipientReleasesItsShareWithoutActivation()
+        {
+            return DestroyOneInactiveRecipient(activate: false);
+        }
+
+        [UnityTest]
+        public IEnumerator InactiveHandlerReleasesTagsAndClonesBeforeFirstActivation()
+        {
+            return DestroyBeforeActivation(destroyTarget: false, activate: true);
+        }
+
+        [UnityTest]
+        public IEnumerator InactiveHandlerReleasesClonesWithoutActivation()
+        {
+            return DestroyBeforeActivation(destroyTarget: false, activate: false);
+        }
+
+        [UnityTest]
+        public IEnumerator InactiveTargetSurvivesRemovalOfBothHandlers()
+        {
+            return DestroyBeforeActivation(false, false, removeTags: true);
+        }
+
+        [UnityTest]
+        public IEnumerator InactiveTargetKeepsReplacementHandlersDuringCleanup()
+        {
+            return DestroyBeforeActivation(false, false, removeTags: true, replace: true);
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyedInactiveTargetReleasesContributionsToRetainedAttributes()
+        {
+            return DestroyBeforeActivation(destroyTarget: true, activate: false);
+        }
+
+        private IEnumerator DestroyOneInactiveRecipient(bool activate)
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            GameObject target = handler.gameObject;
+            TestAttributesComponent stats = Track(target.AddComponent<TestAttributesComponent>());
+            Attribute retained = stats.health;
+            EffectHandler survivor = CreateHandler();
+            TestAttributesComponent active =
+                survivor.gameObject.AddComponent<TestAttributesComponent>();
+            active.health = retained;
+            AttributeEffect effect = CreateEffect("Shared");
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.effectTags.Add(SharedTag);
+            effect.modifications.Add(
+                new AttributeModification(
+                    nameof(TestAttributesComponent.health),
+                    ModificationAction.Addition,
+                    7f
+                )
+            );
+            EffectHandle alive = survivor.ApplyEffect(effect).Value;
+            EffectHandle held = handler.ApplyEffect(effect).Value;
+            Assert.AreEqual(114f, retained.CurrentValue);
+            if (activate)
+            {
+                Object.DestroyImmediate(stats);
+                target.SetActive(true);
+            }
+            else
+            {
+                Object.Destroy(stats);
+                yield return WaitUntilDestroyed(stats);
+                for (
+                    int frame = 0;
+                    frame < CleanupUpdateLimit && retained.CurrentValue != 107f;
+                    ++frame
+                )
+                {
+                    yield return null;
+                }
+            }
+
+            Assert.IsTrue(stats == null);
+            Assert.AreEqual(activate, target.activeSelf);
+            Assert.IsTrue(held.IsActive);
+            Assert.AreEqual(107f, retained.CurrentValue);
+            AssertCount(handler.GetComponent<TagHandler>(), 1);
+            held.Remove();
+            Assert.AreEqual(107f, retained.CurrentValue);
+            AssertCount(handler.GetComponent<TagHandler>(), 0);
+            alive.Remove();
+            Assert.AreEqual(100f, retained.CurrentValue);
+            AssertCount(survivor.GetComponent<TagHandler>(), 0);
+        }
+
+        private IEnumerator DestroyBeforeActivation(
+            bool destroyTarget,
+            bool activate,
+            bool removeTags = false,
+            bool replace = false
+        )
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            GameObject target = handler.gameObject;
+            TagHandler tags = target.GetComponent<TagHandler>();
+            tags.ApplyTag(SharedTag);
+            EffectLifetimeObserver observer = target.AddComponent<EffectLifetimeObserver>();
+            GameObject control = CreateTrackedGameObject("ActiveControl");
+            EffectLifetimeObserver active = control.AddComponent<EffectLifetimeObserver>();
+            Assert.AreEqual(1, active.AwakeCount);
+            Assert.AreEqual(0, observer.AwakeCount);
+
+            AttributeEffect effect = CreateEffect("BeforeActivation");
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.effectTags.Add(SharedTag);
+            effect.behaviors.Add(Track(ScriptableObject.CreateInstance<ReentrantEffectBehavior>()));
+            CosmeticEffectData shared = CreateCosmetic(false);
+            effect.cosmeticEffects.Add(shared);
+            ReentrantCosmeticComponent presenter =
+                shared.GetComponent<ReentrantCosmeticComponent>();
+            presenter.OnApplyEffect(control);
+            Attribute retained = null;
+            int notifications = 0;
+            if (destroyTarget)
+            {
+                // Adding a stats component also requires the handler to remain attached.
+                TestAttributesComponent stats = target.AddComponent<TestAttributesComponent>();
+                retained = stats.health;
+                stats.OnAttributeModified += (_, _, _) => ++notifications;
+                effect.modifications.Add(
+                    new AttributeModification(
+                        nameof(TestAttributesComponent.health),
+                        ModificationAction.Addition,
+                        7f
+                    )
+                );
+            }
+
+            EffectHandle replacement = default;
+            int removed = 0;
+            handler.OnEffectRemoved += _ => ++removed;
+            bool maintenance = GlobalPoolRegistry.AutomaticMaintenanceEnabled;
+            ReentrantEffectBehavior.ResetForTests();
+            ReentrantCosmeticComponent.ResetForTests();
+            try
+            {
+                GlobalPoolRegistry.AutomaticMaintenanceEnabled = false;
+                GameObject behaviorTarget = null;
+                GameObject cosmeticTarget = null;
+                ReentrantEffectBehavior.RemoveHook = context => behaviorTarget = context.Target;
+                ReentrantCosmeticComponent.RemoveHook = value => cosmeticTarget = value;
+                EffectHandle handle = handler.ApplyEffect(effect).Value;
+                EffectBehavior clone = Track(ReentrantEffectBehavior.Clones[0]);
+                Assert.IsTrue(handle.IsActive);
+                Assert.IsTrue(clone != null);
+                AssertCount(tags, 2);
+                Assert.AreEqual(2, presenter.AppliedTargetCount);
+                if (destroyTarget)
+                {
+                    Assert.AreEqual(107f, retained.CurrentValue);
+                    Assert.AreEqual(1, notifications);
+                }
+
+                Object victim = destroyTarget ? (Object)target : handler;
+                if (removeTags)
+                {
+                    Object.DestroyImmediate(handler); // UNH-SUPPRESS UNH001: remove both before polling
+                    Object.DestroyImmediate(tags); // UNH-SUPPRESS UNH001: leave the original target alive
+                    Assert.IsTrue(handler == null);
+                    Assert.IsTrue(tags == null);
+                    if (replace)
+                    {
+                        tags = target.AddComponent<TagHandler>();
+                        EffectHandler next = target.AddComponent<EffectHandler>();
+                        AttributeEffect other = CreateEffect("Replacement");
+                        other.effectTags.Add(SharedTag);
+                        replacement = next.ApplyEffect(other).Value;
+                        AssertCount(tags, 1);
+                    }
+                }
+                else if (activate)
+                {
+                    Object.DestroyImmediate(victim); // UNH-SUPPRESS UNH001: activate before the next player update
+                    target.SetActive(true);
+                    Assert.AreEqual(1, observer.AwakeCount);
+                    AssertCount(tags, 1);
+                    Assert.AreEqual(1, removed);
+                }
+                else
+                {
+                    Object.Destroy(victim); // UNH-SUPPRESS UNH001: exercise deferred destruction before Awake
+                    yield return WaitUntilDestroyed(victim);
+                }
+
+                Assert.IsFalse(handle.IsActive);
+                yield return WaitUntilDestroyed(clone);
+                Assert.IsTrue(clone == null);
+                Assert.AreEqual(1, presenter.AppliedTargetCount);
+                Assert.AreEqual(destroyTarget ? 0 : 1, ReentrantEffectBehavior.RemoveCount);
+                Assert.AreEqual(destroyTarget ? 0 : 1, ReentrantCosmeticComponent.RemovedCount);
+                Assert.AreEqual(destroyTarget ? 0 : 1, removed);
+                if (destroyTarget)
+                {
+                    Assert.AreEqual(0, observer.AwakeCount);
+                    Assert.AreEqual(0, observer.DestroyCount);
+                    Assert.AreEqual(100f, retained.CurrentValue);
+                    Assert.AreEqual(1, notifications);
+                }
+                else
+                {
+                    Assert.IsTrue(target != null);
+                    Assert.IsTrue(effect.behaviors[0] != null);
+                    Assert.AreSame(target, behaviorTarget);
+                    Assert.AreSame(target, cosmeticTarget);
+                    Assert.AreEqual(activate, target.activeSelf);
+                    if (replace)
+                    {
+                        Assert.IsTrue(replacement.IsActive);
+                        AssertCount(tags, 1);
+                        CollectionAssert.AreEqual(
+                            new[] { replacement },
+                            tags.GetHandlesWithTag(SharedTag)
+                        );
+                        replacement.Remove();
+                        AssertCount(tags, 0);
+                    }
+                    else if (!removeTags)
+                    {
+                        AssertCount(tags, 1);
+                        Assert.AreEqual(0, tags.GetHandlesWithTag(SharedTag).Count);
+                    }
+                }
+
+                handler.RemoveAllEffects();
+                handle.Remove();
+                Assert.AreEqual(destroyTarget ? 0 : 1, removed);
+                presenter.OnRemoveEffect(control);
+                Assert.AreEqual(0, presenter.AppliedTargetCount);
+                Object.Destroy(control); // UNH-SUPPRESS UNH001: confirm OnDestroy on the active control
+                yield return WaitUntilDestroyed(control);
+                Assert.AreEqual(1, active.DestroyCount);
+            }
+            finally
+            {
+                GlobalPoolRegistry.AutomaticMaintenanceEnabled = maintenance;
+                ReentrantEffectBehavior.ResetForTests();
+                ReentrantCosmeticComponent.ResetForTests();
+                EffectLifecycleLog.ResetForTests();
+                replacement.Remove();
+            }
+        }
+
         private IEnumerator CleanUpInactiveApplications(bool destroyTarget)
         {
             EffectHandler handler = CreateInactiveHandler();
@@ -1568,6 +2555,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 ReentrantCosmeticComponent.ResetForTests();
                 EffectLifecycleLog.ResetForTests();
             }
+        }
+
+        private AttributeEffect CreateInstantHealthChange()
+        {
+            AttributeEffect instant = CreateEffect("Instant");
+            instant.durationType = ModifierDurationType.Instant;
+            instant.modifications.Add(
+                new AttributeModification(
+                    nameof(TestAttributesComponent.health),
+                    ModificationAction.Addition,
+                    7f
+                )
+            );
+            return instant;
         }
 
         private EffectHandler CreateInactiveHandler()

@@ -3,11 +3,15 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Tags
 {
+    using System;
+    using System.Collections;
     using System.Collections.Generic;
     using NUnit.Framework;
     using UnityEngine;
+    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Tags.Helpers;
+    using Object = UnityEngine.Object;
 
     [TestFixture]
     [Category("Fast")]
@@ -15,6 +19,195 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
     {
         private const string OwnedTag = "Owned";
         private const string OtherTag = "Other";
+        private const string InnerTag = "Inner";
+
+        [TestCase(false, false, TestName = "LaterTag.Removal.KeepsDirectReplacement")]
+        [TestCase(true, false, TestName = "LaterTag.Removal.KeepsTrackedReplacement")]
+        [TestCase(false, true, TestName = "LaterTag.NestedFailure.KeepsDirectReplacement")]
+        [TestCase(true, true, TestName = "LaterTag.NestedFailure.KeepsTrackedReplacement")]
+        public void RemovingOneTagCannotConsumeTheReplacementForALaterTag(bool tracked, bool nested)
+        {
+            TagHandler tags = CreateTrackedGameObject(
+                    nameof(TagOwnershipSnapshotTests),
+                    typeof(TagHandler)
+                )
+                .GetComponent<TagHandler>();
+            AttributeEffect effect = CreateEffect(OwnedTag);
+            effect.effectTags.Add(OwnedTag);
+            effect.effectTags.Add(OtherTag);
+            EffectHandle first = EffectHandle.CreateInstance(effect);
+            tags.ForceApplyTags(first);
+            AttributeEffect inner = CreateEffect(InnerTag);
+            inner.effectTags.Add(InnerTag);
+            inner.effectTags.Add(OtherTag);
+            EffectHandle second = EffectHandle.CreateInstance(inner);
+            if (nested)
+            {
+                tags.ForceApplyTags(second);
+                tags.ApplyTag(OtherTag);
+            }
+            System.InvalidOperationException failure = new("Nested removal failed");
+            int renewals = 0;
+            tags.OnTagRemoved += tag =>
+            {
+                if (nested && string.Equals(tag, OwnedTag, StringComparison.Ordinal))
+                {
+                    Assert.IsTrue(tags.ForceRemoveTags(second));
+                    return;
+                }
+                if (!string.Equals(tag, nested ? InnerTag : OwnedTag, StringComparison.Ordinal))
+                {
+                    return;
+                }
+                ++renewals;
+                Assert.IsEmpty(tags.GetHandlesWithTag(OtherTag));
+                Assert.IsEmpty(tags.RemoveTag(OtherTag));
+                if (tracked)
+                {
+                    effect.effectTags.Clear();
+                    effect.effectTags.Add(OtherTag);
+                    tags.ForceApplyTags(first);
+                }
+                else
+                {
+                    tags.ApplyTag(OtherTag);
+                }
+                if (nested)
+                {
+                    throw failure;
+                }
+            };
+
+            if (nested)
+            {
+                Assert.AreSame(
+                    failure,
+                    Assert.Throws<System.InvalidOperationException>(() =>
+                        tags.ForceRemoveTags(first)
+                    )
+                );
+            }
+            else
+            {
+                Assert.IsTrue(tags.ForceRemoveTags(first));
+            }
+
+            Assert.AreEqual(1, renewals);
+            Assert.IsTrue(tags.TryGetTagCount(OtherTag, out int current));
+            Assert.AreEqual(1, current);
+            List<EffectHandle> owners = tags.GetHandlesWithTag(OtherTag);
+            Assert.AreEqual(tracked ? 1 : 0, owners.Count);
+            if (tracked)
+            {
+                Assert.IsTrue(first.Equals(owners[0]));
+            }
+            Assert.AreEqual(tracked, tags.ForceRemoveTags(first));
+            Assert.AreEqual(!tracked, tags.HasTag(OtherTag));
+            Assert.IsEmpty(tags.RemoveTag(OtherTag));
+            Assert.IsEmpty(tags.GetActiveTags());
+        }
+
+        [Test]
+        public void AReplacementEffectKeepsTheTagItAcquiredDuringRemoval()
+        {
+            GameObject entity = CreateTrackedGameObject(
+                nameof(TagOwnershipSnapshotTests),
+                typeof(EffectHandler)
+            );
+            EffectHandler handler = entity.GetComponent<EffectHandler>();
+            TagHandler tags = entity.GetComponent<TagHandler>();
+            AttributeEffect initial = CreateEffect(OwnedTag);
+            initial.effectTags.Add(OwnedTag);
+            initial.effectTags.Add(OtherTag);
+            AttributeEffect replacement = CreateEffect(OtherTag);
+            replacement.effectTags.Add(OtherTag);
+            EffectHandle first = handler.ApplyEffect(initial).Value;
+            EffectHandle second = default;
+            tags.OnTagRemoved += tag =>
+            {
+                if (string.Equals(tag, OwnedTag, StringComparison.Ordinal))
+                {
+                    Assert.IsFalse(first.IsActive);
+                    Assert.IsEmpty(tags.RemoveTag(OtherTag));
+                    second = handler.ApplyEffect(replacement).Value;
+                }
+            };
+
+            first.Remove();
+            Assert.IsTrue(second.IsActive);
+            CollectionAssert.AreEqual(new[] { second }, handler.GetActiveEffects());
+            CollectionAssert.AreEqual(new[] { second }, tags.GetHandlesWithTag(OtherTag));
+            Assert.IsTrue(tags.TryGetTagCount(OtherTag, out int count));
+            Assert.AreEqual(1, count);
+            second.Remove();
+            Assert.IsEmpty(tags.GetActiveTags());
+            Assert.IsEmpty(tags.GetHandlesWithTag(OtherTag));
+            Assert.IsEmpty(handler.GetActiveEffects());
+        }
+
+        [Test]
+        public void DuplicateTagRemovalPreservesTheNewCountDuringANotification()
+        {
+            TagHandler tags = CreateTrackedGameObject(
+                    nameof(TagOwnershipSnapshotTests),
+                    typeof(TagHandler)
+                )
+                .GetComponent<TagHandler>();
+            AttributeEffect effect = CreateEffect(OwnedTag);
+            effect.effectTags.Add(OwnedTag);
+            effect.effectTags.Add(OwnedTag);
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            tags.ForceApplyTags(handle);
+            List<uint> observed = new();
+            tags.OnTagCountChanged += (tag, count) =>
+            {
+                Assert.IsTrue(tags.TryGetTagCount(tag, out int actual));
+                Assert.AreEqual((int)count, actual);
+                observed.Add(count);
+                if (observed.Count == 1)
+                {
+                    Assert.IsEmpty(tags.RemoveTag(tag));
+                    tags.ForceApplyTags(handle);
+                }
+            };
+
+            Assert.IsTrue(tags.ForceRemoveTags(handle));
+            CollectionAssert.AreEqual(new uint[] { 1, 2, 3, 2 }, observed);
+            Assert.IsTrue(tags.TryGetTagCount(OwnedTag, out int remaining));
+            Assert.AreEqual(2, remaining);
+            Assert.AreEqual(1, tags.GetHandlesWithTag(OwnedTag).Count);
+            Assert.IsTrue(tags.ForceRemoveTags(handle));
+            Assert.IsEmpty(tags.GetActiveTags());
+        }
+
+        [Test]
+        public void DestructionDuringRemovalClearsPendingAndRenewedTags()
+        {
+            TagHandler tags = CreateTrackedGameObject(
+                    nameof(TagOwnershipSnapshotTests),
+                    typeof(TagHandler)
+                )
+                .GetComponent<TagHandler>();
+            AttributeEffect effect = CreateEffect(OwnedTag);
+            effect.effectTags.Add(OwnedTag);
+            effect.effectTags.Add(OtherTag);
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            tags.ForceApplyTags(handle);
+            int notifications = 0;
+            tags.OnTagRemoved += tag =>
+            {
+                ++notifications;
+                Assert.AreEqual(OwnedTag, tag);
+                tags.ForceApplyTags(handle);
+                Object.DestroyImmediate(tags); // UNH-SUPPRESS: exercise destruction during removal.
+            };
+
+            Assert.IsTrue(tags.ForceRemoveTags(handle));
+            Assert.AreEqual(1, notifications);
+            Assert.IsFalse(tags.ForceRemoveTags(handle));
+            Assert.IsEmpty(tags.GetHandlesWithTag(OtherTag));
+            Assert.IsEmpty(tags.GetActiveTags());
+        }
 
         [TestCase(false, false)]
         [TestCase(true, false)]
@@ -323,6 +516,147 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             }
             Assert.AreEqual(1, notifications);
             Assert.IsEmpty(tags.GetActiveTags());
+            tags.ApplyTag(InnerTag);
+            Assert.AreEqual(1, notifications);
+            Assert.IsEmpty(tags.GetActiveTags());
+        }
+
+        [UnityTest]
+        public IEnumerator DirectApplicationReleasesTagsWhenTheTargetNeverAwakens()
+        {
+            TagHandler tags = CreateInactiveTags();
+            TagHandler survivor = CreateInactiveTags();
+            AttributeEffect effect = CreateEffect(OwnedTag, authored =>
+                authored.effectTags.Add(OwnedTag)
+            );
+            EffectHandle first = EffectHandle.CreateInstance(effect);
+            EffectHandle second = EffectHandle.CreateInstance(effect);
+            tags.ForceApplyTags(first);
+            tags.ForceApplyTags(second);
+            survivor.ForceApplyTags(first);
+            Assert.IsTrue(tags.ForceRemoveTags(first));
+            Assert.IsTrue(tags.HasTag(OwnedTag));
+
+            Object.Destroy(tags.gameObject); // UNH-SUPPRESS UNH001: confirm cleanup before teardown on an unawakened target
+            yield return WaitUntilDestroyed(tags);
+            for (int frame = 0; frame < 30 && tags.HasTag(OwnedTag); ++frame)
+            {
+                yield return null;
+            }
+
+            Assert.IsTrue(tags == null);
+            Assert.IsFalse(tags.HasTag(OwnedTag));
+            Assert.IsEmpty(tags.GetHandlesWithTag(OwnedTag));
+            Assert.IsFalse(tags.ForceRemoveTags(second));
+            Assert.IsTrue(survivor.HasTag(OwnedTag));
+            survivor.gameObject.SetActive(true);
+            Assert.IsTrue(survivor.ForceRemoveTags(first));
+            Assert.IsFalse(survivor.HasTag(OwnedTag));
+        }
+
+        [TestCase(true, false, false, TestName = "InactiveTag.Tracked.Component")]
+        [TestCase(true, false, true, TestName = "InactiveTag.Tracked.Target")]
+        [TestCase(false, false, false, TestName = "InactiveTag.Loose.Component")]
+        [TestCase(false, false, true, TestName = "InactiveTag.Loose.Target")]
+        [TestCase(true, true, false, TestName = "InactiveTag.Count.Component")]
+        [TestCase(true, true, true, TestName = "InactiveTag.Count.Target")]
+        public void InactiveTagApplicationStopsWhenASubscriberDestroysItsOwner(
+            bool tracked,
+            bool increaseCount,
+            bool destroyTarget
+        )
+        {
+            TagHandler tags = CreateInactiveTags();
+            AttributeEffect effect = CreateEffect(OwnedTag, authored =>
+            {
+                authored.effectTags.Add(OwnedTag);
+                authored.effectTags.Add(OtherTag);
+            });
+            if (increaseCount)
+            {
+                tags.ApplyTag(OwnedTag);
+            }
+
+            int notifications = 0;
+            void OnChange(string tag)
+            {
+                if (++notifications == 1)
+                {
+                    Assert.AreEqual(OwnedTag, tag);
+                    Object owner = destroyTarget ? (Object)tags.gameObject : tags;
+                    Object.DestroyImmediate(owner); // UNH-SUPPRESS: exercise destruction before Awake.
+                }
+            }
+
+            tags.OnTagAdded += OnChange;
+            tags.OnTagCountChanged += (tag, count) => OnChange(tag);
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            if (tracked)
+            {
+                tags.ForceApplyTags(handle);
+            }
+            else
+            {
+                tags.ForceApplyEffect(effect);
+            }
+
+            Assert.AreEqual(1, notifications);
+            Assert.IsEmpty(tags.GetActiveTags());
+            Assert.IsFalse(tags.ForceRemoveTags(handle));
+            tags.ApplyTag(InnerTag);
+            tags.ForceApplyTags(handle);
+            tags.ForceApplyEffect(effect);
+            Assert.AreEqual(1, notifications);
+            Assert.IsEmpty(tags.GetActiveTags());
+        }
+
+        [TestCase(false, false, TestName = "InactiveTag.Removal.Component")]
+        [TestCase(true, false, TestName = "InactiveTag.Removal.Target")]
+        [TestCase(false, true, TestName = "InactiveTag.Removal.FailingComponent")]
+        [TestCase(true, true, TestName = "InactiveTag.Removal.FailingTarget")]
+        public void InactiveTagRemovalReleasesDetachedOwnershipAfterDestruction(
+            bool destroyTarget,
+            bool fail
+        )
+        {
+            TagHandler tags = CreateInactiveTags();
+            AttributeEffect effect = CreateEffect(OwnedTag, authored =>
+            {
+                authored.effectTags.Add(OwnedTag);
+                authored.effectTags.Add(OtherTag);
+            });
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            tags.ForceApplyTags(handle);
+            InvalidOperationException subscriberFailure = new("Removal interrupted");
+            int notifications = 0;
+            tags.OnTagRemoved += removed =>
+            {
+                if (++notifications == 1)
+                {
+                    Assert.AreEqual(OwnedTag, removed);
+                    Object owner = destroyTarget ? (Object)tags.gameObject : tags;
+                    Object.DestroyImmediate(owner); // UNH-SUPPRESS: destroy while the detached lease is in use.
+                    if (fail)
+                    {
+                        throw subscriberFailure;
+                    }
+                }
+            };
+            if (fail)
+            {
+                Assert.AreSame(
+                    subscriberFailure,
+                    Assert.Throws<InvalidOperationException>(() => tags.ForceRemoveTags(handle))
+                );
+            }
+            else
+            {
+                Assert.IsTrue(tags.ForceRemoveTags(handle));
+            }
+
+            Assert.AreEqual(1, notifications);
+            Assert.IsEmpty(tags.GetActiveTags());
+            Assert.IsFalse(tags.ForceRemoveTags(handle));
         }
 
         [Test]
@@ -409,6 +743,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.IsTrue(tags.HasTag(OtherTag));
             Assert.IsTrue(tags.ForceRemoveTags(handle));
             Assert.IsEmpty(tags.GetActiveTags());
+        }
+
+        private TagHandler CreateInactiveTags()
+        {
+            GameObject template = CreateTrackedGameObject(nameof(TagOwnershipSnapshotTests));
+            template.SetActive(false);
+            GameObject target = Track(Object.Instantiate(template));
+            Assert.IsFalse(target.activeInHierarchy);
+            return target.AddComponent<TagHandler>();
         }
     }
 }
