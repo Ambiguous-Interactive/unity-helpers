@@ -324,6 +324,8 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// started. The application then stops with a warning to keep the stack within its cap.
         /// If a callback fills the same group during <see cref="EffectStackingMode.Replace"/>,
         /// the callback's application survives and the interrupted request returns null.
+        /// If an eviction callback changes the definition to Instant, eviction stops.
+        /// The interrupted request creates no handle and applies no permanent changes.
         /// </para>
         /// <para>
         /// Application invokes user code -- <see cref="EffectBehavior.OnApply"/>,
@@ -1173,7 +1175,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                         foreach (EffectHandle replaced in handleBuffer)
                         {
                             RemoveEffect(replaced);
-                            if (_retired || this == null || !CanApply(effect, durationSeconds))
+                            if (!CanContinueEviction(effect, durationSeconds))
                             {
                                 handle = default;
                                 return false;
@@ -1246,7 +1248,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 foreach (AttributesComponent recipient in _attributes)
                 {
-                    if (recipient == null && recipient is not null)
+                    if (recipient == null && !ReferenceEquals(recipient, null))
                     {
                         recipient.ReleaseDestroyedGrants();
                     }
@@ -1288,6 +1290,15 @@ namespace WallstopStudios.UnityHelpers.Tags
             handles.Add(handle);
         }
 
+        private bool CanContinueEviction(AttributeEffect effect, float? durationSeconds)
+        {
+            // A removal callback can change the definition after the instant branch ran.
+            return !_retired
+                && this != null
+                && CanApply(effect, durationSeconds)
+                && effect.durationType != ModifierDurationType.Instant;
+        }
+
         private bool TryEvictToStackCap(
             AttributeEffect effect,
             EffectStackKey stackKey,
@@ -1301,7 +1312,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 int handlesBeforeEviction = stackHandles.Count;
                 RemoveEffect(stackHandles[0]);
-                if (_retired || this == null || !CanApply(effect, durationSeconds))
+                if (!CanContinueEviction(effect, durationSeconds))
                 {
                     return false;
                 }
@@ -1527,7 +1538,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 if (attributesComponent == null)
                 {
                     // A never-active component can miss OnDestroy. Touch only managed state.
-                    if (attributesComponent is not null)
+                    if (!ReferenceEquals(attributesComponent, null))
                     {
                         attributesComponent.ReleaseDestroyedGrants();
                     }
@@ -1581,7 +1592,7 @@ namespace WallstopStudios.UnityHelpers.Tags
 
             if (_tagHandler == null)
             {
-                if (_tagHandler is not null)
+                if (!ReferenceEquals(_tagHandler, null))
                 {
                     _tagHandler.ReleaseDestroyedTags();
                 }
@@ -1773,11 +1784,10 @@ namespace WallstopStudios.UnityHelpers.Tags
                 }
                 finally
                 {
-                    // A callback can destroy a never-active recipient and rebind the siblings.
-                    // The live set can no longer find that recipient, even during rollback.
+                    // Rebinding during a callback can hide a destroyed recipient from rollback.
                     foreach (AttributesComponent recipient in attributes)
                     {
-                        if (recipient is not null)
+                        if (!ReferenceEquals(recipient, null))
                         {
                             recipient.CheckForDestruction();
                         }

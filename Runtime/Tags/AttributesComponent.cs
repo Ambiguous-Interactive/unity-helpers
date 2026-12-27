@@ -98,7 +98,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 if (component == null)
                 {
-                    if (component is not null)
+                    if (!ReferenceEquals(component, null))
                     {
                         component.ReleaseDestroyedGrants();
                     }
@@ -366,6 +366,14 @@ namespace WallstopStudios.UnityHelpers.Tags
             InternalApplyAttributeModifications(attributeModifications, sourceHandle);
         }
 
+        internal void CheckForDestruction()
+        {
+            if (!_awakened && this == null)
+            {
+                ReleaseDestroyedGrants();
+            }
+        }
+
         private AttributeGrant RentGrant(int count)
         {
             _grantPool ??= new LocalPool<AttributeGrant>(
@@ -380,14 +388,6 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
 
             return _grantPool.Rent();
-        }
-
-        internal void CheckForDestruction()
-        {
-            if (!_awakened && this == null)
-            {
-                ReleaseDestroyedGrants();
-            }
         }
 
         private void ReturnGrant(AttributeGrant grant)

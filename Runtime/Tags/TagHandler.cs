@@ -598,6 +598,8 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// removal callback. Each of its tags keeps its count until its turn to be removed.
         /// A callback can renew a different tag without losing the replacement. Untracked
         /// instances of the requested tag are cleared after the tracked applications.
+        /// If a callback reuses the same result buffer, the outer call restores its own
+        /// handles after the last notification, including an empty result or a failed call.
         /// </remarks>
         /// <param name="effectTag">The tag to remove.</param>
         /// <param name="buffer">
@@ -629,78 +631,49 @@ namespace WallstopStudios.UnityHelpers.Tags
                 return new List<EffectHandle>(0);
             }
 
-            List<EffectHandle> target = buffer;
-            if (target != null)
-            {
-                target.Clear();
-            }
-
+            List<EffectHandle> target = GetHandlesWithTag(effectTag, buffer);
             Exception firstFailure = null;
-            int handleCount = _effectHandles.Count;
-            if (0 < handleCount)
+            List<(EffectHandle handle, PooledResource<List<string>> owner)> scratch = null;
+            using PooledResource<
+                List<(EffectHandle handle, PooledResource<List<string>> owner)>
+            > scratchLease =
+                0 < target.Count
+                    ? Buffers<(EffectHandle handle, PooledResource<List<string>> owner)>.List.Get(
+                        out scratch
+                    )
+                    : default;
+
+            if (scratch != null)
             {
-                int estimatedCapacity = Math.Min(handleCount, 8);
-                foreach (EffectHandle handle in _effectHandles.Values)
+                foreach (EffectHandle handle in target)
                 {
-                    if (HasAppliedTag(handle.id, effectTag))
+                    if (
+                        _appliedTagsByHandle.TryGetValue(
+                            handle.id,
+                            out PooledResource<List<string>> owner
+                        )
+                    )
                     {
-                        target ??= new List<EffectHandle>(estimatedCapacity);
-                        target.Add(handle);
+                        scratch.Add((handle, owner));
                     }
                 }
-
-                if (target != null && 0 < target.Count)
+                foreach ((EffectHandle handle, PooledResource<List<string>> owner) entry in scratch)
                 {
-                    // Snapshot the buffer before callbacks can reenter and replace its contents.
-                    using PooledResource<
-                        List<(EffectHandle handle, PooledResource<List<string>> owner)>
-                    > scratchLease = Buffers<(
-                        EffectHandle handle,
-                        PooledResource<List<string>> owner
-                    )>.List.Get(
-                        out List<(EffectHandle handle, PooledResource<List<string>> owner)> scratch
-                    );
-                    foreach (EffectHandle handle in target)
+                    if (!entry.owner.IsHeld)
                     {
-                        if (
-                            _appliedTagsByHandle.TryGetValue(
-                                handle.id,
-                                out PooledResource<List<string>> owner
-                            )
-                        )
-                        {
-                            scratch.Add((handle, owner));
-                        }
+                        continue;
                     }
-                    foreach (
-                        (EffectHandle handle, PooledResource<List<string>> owner) entry in scratch
-                    )
+                    try
                     {
-                        if (!entry.owner.IsHeld)
-                        {
-                            continue;
-                        }
-                        try
-                        {
-                            _ = ForceRemoveTags(entry.handle);
-                        }
-                        catch (Exception handleFailure)
-                        {
-                            firstFailure = TeardownFailures.KeepFirst(
-                                this,
-                                firstFailure,
-                                handleFailure
-                            );
-                        }
+                        _ = ForceRemoveTags(entry.handle);
                     }
-
-                    // Restore this call's results after reentrant calls reuse the caller buffer.
-                    target.Clear();
-                    foreach (
-                        (EffectHandle handle, PooledResource<List<string>> owner) entry in scratch
-                    )
+                    catch (Exception handleFailure)
                     {
-                        target.Add(entry.handle);
+                        firstFailure = TeardownFailures.KeepFirst(
+                            this,
+                            firstFailure,
+                            handleFailure
+                        );
                     }
                 }
             }
@@ -713,13 +686,27 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 firstFailure = TeardownFailures.KeepFirst(this, firstFailure, tagFailure);
             }
+            finally
+            {
+                // The last removal callback can reuse the buffer even for an empty result.
+                target.Clear();
+                if (scratch != null)
+                {
+                    foreach (
+                        (EffectHandle handle, PooledResource<List<string>> owner) entry in scratch
+                    )
+                    {
+                        target.Add(entry.handle);
+                    }
+                }
+            }
 
             if (firstFailure != null)
             {
                 ExceptionDispatchInfo.Capture(firstFailure).Throw();
             }
 
-            return target ?? new List<EffectHandle>(0);
+            return target;
         }
 
         /// <summary>

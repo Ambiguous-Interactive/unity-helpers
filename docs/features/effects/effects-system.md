@@ -195,6 +195,9 @@ without an override. A shared custom stack key can reuse a handle from another d
 handle keeps its original definition and owner. `Replace` ends the prior applications first.
 If a removal callback leaves a new application in that group, the outer replacement is refused.
 An application in a different group does not interrupt the replacement.
+If a removal callback changes the incoming definition to `Instant` during replacement or
+stack eviction, eviction stops immediately. The request creates no handle and makes no
+permanent changes. A later direct application uses the new instant definition.
 
 You can apply an authored effect before the target's first `Awake`. Its changes take effect
 immediately. Instant changes, tracked applications and refreshes include stat components
@@ -281,6 +284,9 @@ callback. Each tag keeps its count until its turn. For example, when an effect g
 remaining cleanup removes only the old `Marked` count, even if the effect granted it twice.
 When calling `RemoveTag`, any untracked copies of the requested tag are cleared after tracked
 removals. Use a tracked application to renew that same tag from a removal callback.
+If a callback calls `RemoveTag` with the same result list, each call restores its own handles
+before returning or rethrowing a callback error. The outer result is empty if only untracked
+copies matched. Copy the nested result inside the callback if you need it afterward.
 Destroying the tag component during application or removal stops notifications for subsequent
 tags and releases recorded ownership, even if the object has never been active.
 

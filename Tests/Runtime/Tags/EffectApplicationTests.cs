@@ -761,6 +761,169 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.IsEmpty(target.GetActiveEffects());
         }
 
+        [TestCase(EffectStackingMode.Replace, true, false, TestName = "Eviction.Replace.ToInstant")]
+        [TestCase(
+            EffectStackingMode.Stack,
+            true,
+            false,
+            TestName = "Eviction.CappedStack.ToInstant"
+        )]
+        [TestCase(
+            EffectStackingMode.Replace,
+            true,
+            true,
+            TestName = "Eviction.Replace.ToInstantWithOverride"
+        )]
+        [TestCase(
+            EffectStackingMode.Stack,
+            true,
+            true,
+            TestName = "Eviction.CappedStack.ToInstantWithOverride"
+        )]
+        [TestCase(EffectStackingMode.Replace, false, false, TestName = "Eviction.Replace.Timed")]
+        [TestCase(EffectStackingMode.Stack, false, false, TestName = "Eviction.CappedStack.Timed")]
+        [TestCase(
+            EffectStackingMode.Replace,
+            false,
+            true,
+            TestName = "Eviction.Replace.TimedWithOverride"
+        )]
+        [TestCase(
+            EffectStackingMode.Stack,
+            false,
+            true,
+            TestName = "Eviction.CappedStack.TimedWithOverride"
+        )]
+        public void EvictionRefusesARequestThatBecameInstant(
+            EffectStackingMode mode,
+            bool change,
+            bool useOverride
+        )
+        {
+            EffectHandler handler = CreateHandler();
+            TagHandler tags = handler.GetComponent<TagHandler>();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            AttributeEffect effect = CreateEffect("ChangedDuringRemoval");
+            effect.duration = 5f;
+            effect.stackingMode = mode;
+            effect.maximumStacks = 1;
+            effect.effectTags.Add(SharedTag);
+            effect.modifications.Add(
+                new AttributeModification(
+                    nameof(TestAttributesComponent.health),
+                    ModificationAction.Addition,
+                    7f
+                )
+            );
+            EffectHandle prior = handler.ApplyEffect(effect).Value;
+            AssertCount(tags, 1);
+            Assert.AreEqual(107f, stats.health.CurrentValue);
+            int removals = 0;
+            void UpdateDefinition(EffectHandle removed)
+            {
+                ++removals;
+                Assert.AreEqual(prior, removed);
+                if (change)
+                {
+                    effect.durationType = ModifierDurationType.Instant;
+                }
+            }
+            EffectHandle next;
+            bool accepted;
+            handler.OnEffectRemoved += UpdateDefinition;
+            try
+            {
+                accepted = useOverride
+                    ? handler.TryApplyEffect(effect, 6f, out next)
+                    : handler.TryApplyEffect(effect, out next);
+            }
+            finally
+            {
+                handler.OnEffectRemoved -= UpdateDefinition;
+            }
+
+            Assert.IsFalse(prior.IsActive);
+            Assert.AreEqual(1, removals);
+            Assert.AreEqual(100f, stats.health.BaseValue);
+            Assert.AreEqual(!change, accepted);
+            Assert.AreEqual(!change, next.IsActive);
+            Assert.AreEqual(!change, handler.TryGetRemainingDuration(next, out float remaining));
+            AssertCount(tags, change ? 0 : 1);
+            Assert.AreEqual(change ? 100f : 107f, stats.health.CurrentValue);
+            if (change)
+            {
+                Assert.AreEqual(default(EffectHandle), next);
+                Assert.IsEmpty(handler.GetActiveEffects());
+            }
+            else
+            {
+                Assert.AreEqual(useOverride ? 6f : 5f, remaining);
+                CollectionAssert.AreEqual(new[] { next }, handler.GetActiveEffects());
+            }
+
+            handler.ProcessEffectExpirations(Time.time + 10f);
+            Assert.IsFalse(next.IsActive);
+            Assert.IsEmpty(handler.GetActiveEffects());
+            AssertCount(tags, 0);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+
+            effect.durationType = ModifierDurationType.Instant;
+            Assert.IsFalse(handler.TryApplyEffect(effect, 6f, out _));
+            Assert.IsTrue(handler.TryApplyEffect(effect, out EffectHandle direct));
+            Assert.AreEqual(default(EffectHandle), direct);
+            Assert.AreEqual(107f, stats.health.BaseValue);
+            Assert.IsEmpty(handler.GetActiveEffects());
+            AssertCount(tags, 1);
+        }
+
+        [TestCase(EffectStackingMode.Replace, TestName = "Eviction.Replace.StopsAtFirstMutation")]
+        [TestCase(EffectStackingMode.Stack, TestName = "Eviction.CappedStack.StopsAtFirstMutation")]
+        public void BecomingInstantStopsEvictionBeforeTheNextInactiveHold(EffectStackingMode mode)
+        {
+            EffectHandler handler = CreateInactiveHandler();
+            TagHandler tags = handler.GetComponent<TagHandler>();
+            AttributeEffect effect = CreateEffect("TwoTimedHolds");
+            effect.stackingMode = EffectStackingMode.Stack;
+            effect.maximumStacks = 0;
+            effect.effectTags.Add(SharedTag);
+            EffectHandle first = handler.ApplyEffect(effect).Value;
+            EffectHandle second = handler.ApplyEffect(effect).Value;
+            AssertCount(tags, 2);
+            effect.stackingMode = mode;
+            effect.maximumStacks = 1;
+            List<EffectHandle> removed = new();
+            void MakeInstant(EffectHandle prior)
+            {
+                removed.Add(prior);
+                effect.durationType = ModifierDurationType.Instant;
+            }
+
+            handler.OnEffectRemoved += MakeInstant;
+            try
+            {
+                Assert.IsFalse(handler.ApplyEffect(effect).HasValue);
+            }
+            finally
+            {
+                handler.OnEffectRemoved -= MakeInstant;
+            }
+            CollectionAssert.AreEqual(new[] { first }, removed);
+            Assert.IsFalse(first.IsActive);
+            Assert.IsTrue(second.IsActive);
+            CollectionAssert.AreEqual(new[] { second }, handler.GetActiveEffects());
+            CollectionAssert.AreEqual(new[] { second }, tags.GetHandlesWithTag(SharedTag));
+            AssertCount(tags, 1);
+            Assert.IsTrue(handler.TryGetRemainingDuration(second, out float remaining));
+            Assert.AreEqual(1f, remaining);
+
+            handler.gameObject.SetActive(true);
+            handler.ProcessEffectExpirations(Time.time + 2f);
+            Assert.IsFalse(second.IsActive);
+            Assert.IsEmpty(handler.GetActiveEffects());
+            AssertCount(tags, 0);
+        }
+
         [Test]
         public void OwnerDestroyedDuringRefreshReleasesTheHandleExactlyOnce()
         {
@@ -1810,7 +1973,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             {
                 Assert.AreSame(
                     failure,
-                    Assert.Throws<InvalidOperationException>(() => handler.ApplyEffect(effect))
+                    Assert.Throws<InvalidOperationException>(() =>
+                        handler.TryApplyEffect(effect, out _)
+                    )
                 );
             }
             finally
@@ -1877,7 +2042,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             Assert.AreSame(
                 failure,
-                Assert.Throws<InvalidOperationException>(() => handler.ApplyEffect(effect))
+                Assert.Throws<InvalidOperationException>(() =>
+                    handler.TryApplyEffect(effect, out _)
+                )
             );
             Assert.IsTrue(stats == null);
             Assert.AreEqual(1, notices);
