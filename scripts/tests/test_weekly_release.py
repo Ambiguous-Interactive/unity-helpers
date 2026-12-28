@@ -11,9 +11,11 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from email.message import Message
 from pathlib import Path
 from typing import cast
@@ -197,6 +199,10 @@ class Service(release.GitHubApi):
         self.ancestor = SOURCE
         self.landed_tree = TREE
         self.target: Service | None = None
+        self.strict: object = True
+        self.preview = False
+        self.dispatchers: dict[str, list[object]] = {}
+        self.deferred: list[str] = []
 
     def request(
         self, endpoint: str, method: str = "GET", body: release.Record | None = None
@@ -228,6 +234,14 @@ class Service(release.GitHubApi):
                 }
             if endpoint == f"compare/{SOURCE}...{self.main}":
                 return {"merge_base_commit": {"sha": self.ancestor}}
+            if endpoint == "pulls/47/merge-async/12345678-1234-1234-1234-123456789abc":
+                status = self.deferred.pop(0)
+                assert self.target
+                if status == "merged":
+                    self.target.pulls[0].update(
+                        merged=True, state="closed", merge_commit_sha=LANDED
+                    )
+                return {"status": status}
             if endpoint.startswith("pulls/"):
                 return next(pull for pull in self.pulls if endpoint == f"pulls/{pull['number']}")
             if endpoint in (f"git/commits/{HEAD}", f"git/commits/{LANDED}"):
@@ -249,6 +263,8 @@ class Service(release.GitHubApi):
                 return None
             if method == "PUT" and endpoint == "pulls/47/merge-async":
                 assert self.target
+                if self.deferred:
+                    return {"status": "pending", "uuid": "12345678-1234-1234-1234-123456789abc"}
                 self.target.pulls[0].update(merged=True, state="closed", merge_commit_sha=LANDED)
                 return {"status": "pending"}
             if method == "PATCH" and endpoint.startswith("pulls/"):
@@ -256,6 +272,26 @@ class Service(release.GitHubApi):
         raise AssertionError((method, endpoint))
 
     def pages(self, endpoint: str, key: str | None = None) -> list[object]:
+        if endpoint == "actions/runs/82/jobs?filter=latest":
+            assert key == "jobs"
+            return [
+                {
+                    "name": "Resume publication of the exact release commit",
+                    "conclusion": "skipped" if self.preview else "success",
+                }
+            ]
+        if endpoint == "rules/branches/main":
+            return [
+                {"type": "deletion"},
+                {
+                    "type": "required_status_checks",
+                    "parameters": {"strict_required_status_checks_policy": self.strict},
+                },
+            ]
+        for name in ("release-weekly.yml", "release-auto-publish.yml"):
+            if endpoint.startswith(f"actions/workflows/{name}/runs?status=completed&created="):
+                assert key == "workflow_runs"
+                return self.dispatchers.get(name, [])
         if endpoint == "pulls?state=open&base=main":
             return list(self.pulls)
         if endpoint.startswith("pulls?state=closed"):
@@ -648,6 +684,47 @@ def test_new_main_requires_fresh_preparation_and_checks(service: Service) -> Non
     assert not service.writes
 
 
+@pytest.mark.parametrize("strict", [False, None, "true"])
+def test_merge_requires_server_enforced_up_to_date_main(service: Service, strict: object) -> None:
+    service.strict = strict
+    service.pulls = [pull_record()]
+    app = Service()
+    app.target = service
+    with pytest.raises(ValueError, match="up to date"):
+        delivery.merge(service, app, REPO, PULL, BASE)
+    assert not app.writes
+
+
+@pytest.mark.parametrize("outcome", ["merged", "failed", "timed out", "moved"])
+def test_async_receipt_is_polled_without_resubmission(
+    service: Service, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    service.pulls = [pull_record()]
+    app = Service()
+    app.target = service
+    app.deferred = (
+        ["pending"] * 60
+        if outcome == "timed out"
+        else ["pending", "merged" if outcome == "moved" else outcome]
+    )
+    calls: list[float] = []
+
+    def delay(seconds: float) -> None:
+        calls.append(seconds)
+        if outcome == "moved":
+            service.main = MOVED
+
+    monkeypatch.setattr(time, "sleep", delay)
+    if outcome == "merged":
+        assert delivery.merge(service, app, REPO, PULL, BASE) == LANDED
+    else:
+        with pytest.raises(ValueError, match=r"refused|did not confirm|differs from"):
+            delivery.merge(service, app, REPO, PULL, BASE)
+    assert len(calls) == (60 if outcome == "timed out" else 2)
+    assert len(app.writes) == 1
+    assert not service.writes
+
+
 def test_expected_head_squash_and_landed_tree(service: Service) -> None:
     app = Service()
     service.pulls = [pull_record()]
@@ -737,6 +814,64 @@ def test_publication_retry_at_each_checkpoint(service: Service, partial: str) ->
     with pytest.raises(ValueError, match="already running"):
         delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
     assert sum(endpoint.endswith("dispatches") for _, endpoint, _ in service.writes) == 1
+
+
+@pytest.mark.parametrize("dispatcher", ["release-auto-publish.yml", "release-weekly.yml"])
+def test_prior_dispatcher_reserves_retry_before_queued_run_is_visible(
+    service: Service, dispatcher: str
+) -> None:
+    service.release = None
+    service.refs[f"tags/release-publish-claims/{CURRENT}"] = ref_object(SOURCE)
+    now = datetime.now(UTC)
+    service.dispatchers[dispatcher] = [
+        {"id": 82, "updated_at": now.isoformat(), "status": "completed"}
+    ]
+    with pytest.raises(ValueError, match="recent dispatcher"):
+        delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
+    assert not service.writes
+    assert weekly.decide(service, REPO).action == "blocked"
+    if dispatcher == "release-weekly.yml":
+        service.preview = True
+        assert weekly.decide(service, REPO).action == "retry"
+    # Even after the reservation expires, a visible publisher still excludes retries.
+    service.dispatchers[dispatcher] = [
+        {"updated_at": (now - timedelta(minutes=30)).isoformat(), "status": "completed"}
+    ]
+    service.published = [{"status": "queued"}]
+    with pytest.raises(ValueError, match="already running"):
+        delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
+    assert not service.writes
+    service.published = [{"status": "completed", "conclusion": "failure"}]
+    delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
+    assert len(service.writes) == 1
+
+
+def test_claim_appearing_during_the_final_plan_cannot_dispatch_twice(
+    service: Service, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service.release = None
+    decide = weekly.decide
+
+    def race(api: release.Api, repo: str) -> weekly.Decision:
+        plan = decide(api, repo)
+        ref = f"refs/tags/release-publish-claims/{CURRENT}"
+        service.refs[ref.removeprefix("refs/")] = {"ref": ref, **ref_object(SOURCE)}
+        return plan
+
+    monkeypatch.setattr(weekly, "decide", race)
+    with pytest.raises(ValueError, match=r"claimed|claim changed"):
+        delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
+    assert all(not endpoint.endswith("/dispatches") for _, endpoint, _ in service.writes)
+
+
+def test_refresh_report_prefers_recomputed_action() -> None:
+    jobs = field(workflow(), "jobs")
+    assert field(jobs, "wait", "outputs", "action") == "${{ steps.wait.outputs.action }}"
+    steps = cast("list[object]", field(jobs, "report", "steps"))
+    assert (
+        field(steps[0], "env", "DECISION")
+        == "${{ needs.wait.outputs.action || needs.decide.outputs.action }}"
+    )
 
 
 def test_two_retry_workers_cannot_both_acquire_the_first_claim(

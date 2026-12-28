@@ -248,6 +248,14 @@ def merge(api: release.Api, app: release.GitHubApi, repo: str, pull: Pull, base:
         or field(cast("list[object]", parents)[0], "sha") != base
     ):
         raise ValueError("The release PR was not prepared from the verified main commit.")
+    # The merge endpoint locks the head. GitHub must also reject a stale base if main
+    # advances between the final read and the server applying the squash.
+    if not any(
+        field(rule, "type") == "required_status_checks"
+        and field(rule, "parameters", "strict_required_status_checks_policy") is True
+        for rule in api.pages("rules/branches/main")
+    ):
+        raise ValueError("Main must require branches to be up to date before a weekly merge.")
     if not ready(api, repo, pull, base) or weekly.main_head(api) != base:
         raise ValueError("The release PR is no longer ready. Refresh it before merging.")
     receipt = app.request(
@@ -299,12 +307,12 @@ def retry(api: release.Api, repo: str, base: str, version: str, source: str) -> 
     if weekly.main_head(api) != base:
         raise ValueError("Main changed before the publication retry.")
     claim = weekly.optional(api, f"git/ref/tags/release-publish-claims/{version}")
+    if (field(claim, "object", "sha") if claim is not None else "") != plan.claim:
+        raise ValueError("The publication claim changed.")
     if claim is None:
         owner = release.claim_publication(api, version, source)
         if owner is not None:
             raise ValueError("Another run claimed this publication.")
-    elif field(claim, "object", "sha") != source:
-        raise ValueError("The publication claim changed.")
     release.dispatch_publication(api, version, source, "main")
 
 

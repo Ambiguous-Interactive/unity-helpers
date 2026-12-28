@@ -9,6 +9,7 @@ import re
 import urllib.error
 import urllib.request
 from dataclasses import asdict, dataclass, replace
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -36,6 +37,7 @@ class Decision:
     base: str = ""
     source: str = ""
     pull: str = ""
+    claim: str = ""
 
 
 @dataclass(frozen=True)
@@ -251,9 +253,46 @@ def validation(api: release.Api, repo: str, commit: str) -> tuple[str, str]:
     return state, f"Validation {state} on {commit[:12]}."
 
 
+def check_recent_dispatchers(api: release.Api) -> None:
+    """Keep a claim reserved across the gap between dispatch and a visible publisher."""
+    # Both senders share the same source concurrency group. A previous sender can
+    # finish before its dispatch appears in Release Publish. Count its completed
+    # workflow as a temporary reservation, even on cancellation or a lost response.
+    now = datetime.now(UTC)
+    cutoff = now - timedelta(minutes=15)
+    since = (now - timedelta(days=1)).date().isoformat()
+    for workflow in ("release-auto-publish.yml", "release-weekly.yml"):
+        completed = api.pages(
+            f"actions/workflows/{workflow}/runs?status=completed&created=%3E%3D{since}",
+            "workflow_runs",
+        )
+        if len(completed) >= 1000:
+            raise ValueError("Too many recent workflows to confirm the retry reservation.")
+        for run in completed:
+            stamp = datetime.fromisoformat(str(field(run, "updated_at")))
+            if stamp.tzinfo is None:
+                raise ValueError("Missing time zone on a previous release dispatcher.")
+            if stamp >= cutoff:
+                if workflow == "release-weekly.yml":
+                    run_id = field(run, "id")
+                    if not safe_integer(run_id):
+                        raise ValueError("Invalid previous weekly workflow ID.")
+                    jobs = api.pages(f"actions/runs/{run_id}/jobs?filter=latest", "jobs")
+                    if any(
+                        field(job, "name") == "Resume publication of the exact release commit"
+                        and field(job, "conclusion") == "skipped"
+                        for job in jobs
+                    ):
+                        continue
+                raise ValueError(
+                    f"A recent dispatcher ({workflow}) reserves this claim for 15 minutes. "
+                    "Check Release Publish before retrying."
+                )
+
+
 def release_source(
     api: release.Api, repo: str, base: str, version: str, *, has_publication: bool
-) -> tuple[str, str]:
+) -> tuple[str, str, str]:
     owner = repo.split("/")[0]
     rows = api.pages(f"pulls?state=closed&base=main&head={owner}:release/{version}")
     candidates = release.release_pulls(rows, version, "main", repo)
@@ -280,7 +319,9 @@ def release_source(
     claim = optional(api, f"git/ref/tags/release-publish-claims/{version}")
     if claim is not None and field(claim, "object", "sha") != source:
         raise ValueError("The publication claim is for a different source.")
-    return source, str(field(candidates[0], "number"))
+    if claim is not None:
+        check_recent_dispatchers(api)
+    return source, str(field(candidates[0], "number")), source if claim is not None else ""
 
 
 def decide(api: release.Api, repo: str) -> Decision:
@@ -301,10 +342,10 @@ def decide(api: release.Api, repo: str) -> Decision:
         if any(field(run, "status") != "completed" for run in publish_runs):
             return replace(plan, action="skip", reason="Release Publish is already running.")
         if plan.action == "retry":
-            source, original = release_source(
+            source, original, claim = release_source(
                 api, repo, base, current, has_publication=npm or github is not None
             )
-            plan = replace(plan, source=source, pull=original)
+            plan = replace(plan, source=source, pull=original, claim=claim)
         elif plan.action == "prepare":
             if optional(api, f"git/ref/tags/{plan.version}") is not None:
                 raise ValueError("The proposed version already has a tag.")

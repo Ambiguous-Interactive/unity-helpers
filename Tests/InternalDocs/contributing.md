@@ -1327,8 +1327,11 @@ Automatic publication never moves an existing tag.
 
 Before dispatch, automation atomically creates a `release-publish-claims/X.Y.Z` tag at the validated
 commit. Duplicate completion events cannot start a second publication even before GitHub lists the
-first run. A lost response or interrupted publisher leaves the claim in place. Check the publication
-history before choosing a weekly retry or using **Release Publish** manually at the claimed commit.
+first run. A lost response or interrupted publisher leaves the claim in place. A retry on an existing
+claim is blocked for 15 minutes after an automatic dispatcher or a weekly retry finishes. This gives a
+queued publication time to appear in Actions. A preview skips the retry job. Check the publication history
+before requesting a retry or using **Release Publish** manually at the claimed commit. Weekly merges
+also require a main branch rule that keeps PRs up to date through the server's final merge check.
 
 Each pushed commit gets its own validation runs. Unity Compatibility shares a group for ordinary
 merges with at most one active run and one pending run. Release commits and dispatches keep their own

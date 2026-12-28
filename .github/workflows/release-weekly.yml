@@ -115,6 +115,7 @@ jobs:
       base: ${{ steps.wait.outputs.base }}
       version: ${{ steps.wait.outputs.version }}
       bump: ${{ steps.wait.outputs.bump }}
+      action: ${{ steps.wait.outputs.action }}
       reason: ${{ steps.wait.outputs.reason }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -209,7 +210,7 @@ jobs:
       - name: Record the decision and fail visibly if blocked
         env:
           EXECUTE: ${{ needs.decide.outputs.execute }}
-          DECISION: ${{ needs.decide.outputs.action }}
+          DECISION: ${{ needs.wait.outputs.action || needs.decide.outputs.action }}
           REASON: ${{ needs.wait.outputs.reason || needs.decide.outputs.reason }}
           VERSION: ${{ needs.wait.outputs.version || needs.decide.outputs.version }}
           BUMP: ${{ needs.wait.outputs.bump || needs.decide.outputs.bump }}
