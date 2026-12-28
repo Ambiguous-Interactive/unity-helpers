@@ -5862,8 +5862,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>
-        /// Evicts a single entry by destroying its preview textures and its detected grid.
+        /// Evicts a single entry by destroying its preview textures.
         /// The sprites stay, because extraction reads them and a rebuild would reset the user's choices.
+        /// Their detected grid stays too, because nothing detects it again while the sheet is not stale.
         /// </summary>
         /// <param name="entry">The entry to evict.</param>
         private void EvictEntry(SpriteSheetEntry entry)
@@ -5877,9 +5878,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 DestroyPreviews(entry._sprites);
             }
-
-            entry._cachedAlgorithmResult = null;
-            entry._lastAlgorithmDisplayText = null;
         }
 
         private void GeneratePreviewTextures(SpriteSheetEntry entry)

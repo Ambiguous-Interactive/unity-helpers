@@ -781,6 +781,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             entry._sprites[0]._customPivotOverride = new Vector2(0.25f, 0.75f);
             entry._sprites[1]._isSelected = false;
             entry._lastAccessTime = 0;
+            entry.RememberGrid(
+                window,
+                new SpriteSheetAlgorithms.AlgorithmResult(
+                    24,
+                    20,
+                    1f,
+                    AutoDetectionAlgorithm.BoundaryScoring
+                ),
+                "Detected"
+            );
+            entry._lastAlgorithmDisplayText = "Detected";
 
             // The rebuild leaves 51 sheets with previews. The window keeps 50, so the oldest one loses its own.
             for (int i = 0; i < 51; ++i)
@@ -797,6 +808,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
             window.CheckAndRegenerateIfNeeded(window._discoveredSheets[1]);
             Assert.That(preview == null, Is.True);
+            Assert.IsTrue(
+                entry.TryGetGrid(
+                    window,
+                    out SpriteSheetAlgorithms.AlgorithmResult grid,
+                    out string displayText
+                )
+            );
+            Assert.That(new[] { grid.CellWidth, grid.CellHeight }, Is.EqualTo(new[] { 24, 20 }));
+            Assert.That(displayText, Is.EqualTo("Detected"));
+            Assert.That(entry._lastAlgorithmDisplayText, Is.EqualTo("Detected"));
 
             window.ExtractSelectedSprites();
 
