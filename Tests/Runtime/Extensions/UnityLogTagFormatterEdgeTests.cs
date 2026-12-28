@@ -391,16 +391,40 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         public void EditorOnlyTagKeepsTheFormattingOfTheValueInPlayers()
         {
             UnityLogTagFormatter formatter = new();
-            FormattableString nested = $"{new List<int> { 1, 2 }:json}";
+            List<int> values = new() { 1, 2 };
+            FormattableString nested = $"{values:json}";
 
             Assert.AreEqual(
                 Application.isEditor ? "<b>readable</b>" : "readable",
                 formatter.Format("b", new FormatOnlyValue(), formatter)
             );
-            Assert.AreEqual(
-                Application.isEditor ? $"<b>{nested}</b>" : "[1,2]",
-                formatter.Format("b", nested, formatter)
-            );
+            string expected = Application.isEditor ? $"<b>{nested}</b>" : "[1,2]";
+            if (!Application.isEditor)
+            {
+                try
+                {
+                    Assert.AreEqual(expected, values.ToJson());
+                }
+                catch (System.Reflection.TargetInvocationException)
+                {
+                    // Unity 2021.3 IL2CPP can lack the constructor for the list converter.
+                    expected = values.ToString();
+                }
+            }
+            Assert.AreEqual(expected, formatter.Format("b", nested, formatter));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UnavailableJsonKeepsTheRestOfTheMessage(bool textFails)
+        {
+            UnityLogTagFormatter formatter = new();
+            UnreadableValue value = new(textFails);
+            FormattableString message = $"start {value:json} end {42:json}";
+            string fallback = textFails ? "<unavailable>" : "readable";
+            Assert.AreEqual($"start {fallback} end 42", message.ToString(formatter));
+            Assert.AreEqual("{}", formatter.Format("json", null, formatter));
+            Assert.AreEqual("\"next\"", formatter.Format("json", "next", formatter));
         }
 
         [Test]
@@ -701,6 +725,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 {
                     worker.Join();
                 }
+            }
+        }
+
+        private sealed class UnreadableValue : System.Collections.IEnumerable
+        {
+            private readonly bool _textFails;
+
+            internal UnreadableValue(bool textFails)
+            {
+                _textFails = textFails;
+            }
+
+            public System.Collections.IEnumerator GetEnumerator()
+            {
+                throw new InvalidOperationException("Cannot enumerate.");
+            }
+
+            public override string ToString()
+            {
+                return _textFails ? throw new InvalidOperationException("No text.") : "readable";
             }
         }
 

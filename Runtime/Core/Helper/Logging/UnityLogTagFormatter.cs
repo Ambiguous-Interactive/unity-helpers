@@ -77,7 +77,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
     ///     i -> Italic text
     ///     italic -> Italic text
     ///     _ -> Italic text
-    ///     json -> format as JSON
+    ///     json -> format as JSON, or plain text if serialization fails
     ///     #color-hex -> Colored text
     ///     #color-name -> Colored text
     ///     color=value -> Colored text
@@ -167,7 +167,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
 
             AddDecoration(
                 match: "json",
-                format: value => value?.ToJson() ?? "{}",
+                format: FormatJson,
                 tag: "JSON",
                 editorOnly: false,
                 force: true
@@ -240,6 +240,26 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             }
 
             return colors;
+        }
+
+        private static string FormatJson(object value)
+        {
+            try
+            {
+                return value?.ToJson() ?? "{}";
+            }
+            catch (Exception)
+            {
+                // A missing AOT converter or a failing getter must not erase the log message.
+                try
+                {
+                    return ToSafeString(value);
+                }
+                catch (Exception)
+                {
+                    return "<unavailable>";
+                }
+            }
         }
 
         private static bool MatchesSkippedTag(in DecorationEntry entry, string key)
