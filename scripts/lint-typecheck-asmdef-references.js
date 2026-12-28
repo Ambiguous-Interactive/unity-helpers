@@ -80,7 +80,7 @@ const UNDECLARED_BY_DESIGN = new Map([
   ],
   [
     "WallstopStudios.UnityHelpers.TestCheck::Microsoft.Bcl.AsyncInterfaces",
-    "Runtime/**: Serializer.cs binds IAsyncDisposable"
+    "Runtime/**: Utf8JsonWriter needs the IAsyncDisposable type forwarder"
   ],
   [
     "WallstopStudios.UnityHelpers.TestCheck::protobuf-net",
@@ -116,7 +116,7 @@ const UNDECLARED_BY_DESIGN = new Map([
   ],
   [
     "WallstopStudios.UnityHelpers.EditorTestCheck::Microsoft.Bcl.AsyncInterfaces",
-    "Runtime/**: Serializer.cs binds IAsyncDisposable"
+    "Runtime/**: Utf8JsonWriter needs the IAsyncDisposable type forwarder"
   ]
 ]);
 

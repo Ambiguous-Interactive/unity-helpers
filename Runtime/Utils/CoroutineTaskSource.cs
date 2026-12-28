@@ -18,9 +18,6 @@ namespace WallstopStudios.UnityHelpers.Utils
         Runs a coroutine with all its nested ones on the main thread, and is the source of the ValueTask for it.
         Awaited sources are used again, so no nested coroutine or wait needs a task of its own. A source that nobody
         awaits is left to the garbage collector.
-
-        ManualResetValueTaskSourceCore cannot be used here: before Unity 6000.5, both Unity and the
-        Microsoft.Bcl.AsyncInterfaces.dll of this package define it.
     */
     internal sealed class CoroutineTaskSource : IValueTaskSource, IEnumerator
     {
