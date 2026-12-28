@@ -1375,21 +1375,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return pixels;
         }
 
-        // The list is the only owner of its previews, so clearing it alone would leak them.
-        private static void ClearSprites(List<SpriteEntryData> sprites)
-        {
-            foreach (SpriteEntryData sprite in sprites)
-            {
-                if (sprite != null && sprite._previewTexture != null)
-                {
-                    DestroyImmediate(sprite._previewTexture);
-                    sprite._previewTexture = null;
-                }
-            }
-
-            sprites.Clear();
-        }
-
         /// <summary>Reads a texture in any format, or returns null when Unity cannot unpack that format.</summary>
         private static Color32[] GetPixelsOrNull(Texture2D texture)
         {
@@ -1990,6 +1975,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             RepopulateSpritesForEntryIntoList(entry, entry._sprites);
+            // A repaint during a reimport can sort the list before it is complete.
+            _lastSpritesSource = null;
         }
 
         /// <summary>
@@ -5813,6 +5800,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     $"RegenerateEntriesUsingGlobalSettings: END, regenerated {regeneratedCount} entries"
                 );
             }
+        }
+
+        // The list is the only owner of its previews, so clearing it alone would leak them.
+        private void ClearSprites(List<SpriteEntryData> sprites)
+        {
+            foreach (SpriteEntryData sprite in sprites)
+            {
+                if (sprite != null && sprite._previewTexture != null)
+                {
+                    DestroyImmediate(sprite._previewTexture);
+                    sprite._previewTexture = null;
+                }
+            }
+
+            sprites.Clear();
+            // The sorted copy is keyed by the list instance, which stays the same.
+            _lastSpritesSource = null;
         }
 
         /// <summary>

@@ -711,6 +711,50 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             );
         }
 
+        [TestCase(true, TestName = "RebuiltSheet.AllSheets.ExtractsNewRectangles")]
+        [TestCase(false, TestName = "RebuiltSheet.OverlayDraw.ExtractsNewRectangles")]
+        public void RebuiltSheetIsExtractedWithItsNewRectangles(bool rebuildAll)
+        {
+            string folder =
+                $"{Root}/{nameof(RebuiltSheetIsExtractedWithItsNewRectangles)}{rebuildAll}";
+            string sheet = CreatePattern($"{folder}/A/Sheet.png", 64, 64, out _);
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.SaveAndReimport();
+            SpriteSheetExtractor window = CreateWindow(folder);
+            window._inputDirectories = new List<UnityEngine.Object>
+            {
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Object>($"{folder}/A"),
+            };
+            window._extractionMode = SpriteSheetExtractor.ExtractionMode.GridBased;
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Manual;
+            window._gridColumns = 2;
+            window._gridRows = 2;
+            window.DiscoverSpriteSheets(generatePreviews: false);
+
+            // A dry run reads the sprites in the order that the window lists them, but writes no file.
+            window._dryRun = true;
+            window.ExtractSelectedSprites();
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Is.Empty);
+            window._dryRun = false;
+
+            window._gridColumns = 4;
+            if (rebuildAll)
+            {
+                window.RegenerateAllPreviewTextures();
+            }
+            else
+            {
+                window.CheckAndRegenerateIfNeeded(window._discoveredSheets[0]);
+            }
+            Assert.That(FoundRects(window), Has.Length.EqualTo(8));
+            window.ExtractSelectedSprites();
+
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(8));
+            _ = ReadPixels($"{folder}/Sheet_000.png", out int width, out int height);
+            Assert.That(new[] { width, height }, Is.EqualTo(new[] { 16, 32 }));
+        }
+
         [Test]
         public void CorrectedAutomaticGridIsUsedAgain()
         {
