@@ -128,6 +128,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     {
         private const int InitialCapacity = 4;
         private const int MaxReplacedNeighbors = 8;
+        private const int MaxExtraPasses = 8;
         private const int NoSlot = -1;
 
         private readonly Func<T> _read;
@@ -161,7 +162,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private int _slotsCreated;
         private int _freeHead = NoSlot;
         private int _newest = NoSlot;
-        private bool _comparingAfterFailedRestore;
+        private bool _ignoreFailedRestores;
 
         /// <summary>
         /// Creates an owner over the global that <paramref name="read"/> and
@@ -393,9 +394,31 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private void ReleaseAllCore()
         {
-            while (0 <= _newest)
+            /*
+                Recovery from a setter that throws runs the caller's code, which can take another borrow each
+                time. Stop recovering when the passes outnumber the borrows held at the start, so this ends.
+            */
+            bool previous = _ignoreFailedRestores;
+            int recoveringPasses = DepthCore() + MaxExtraPasses;
+            try
             {
-                ReleaseCore(_newest, _entries[_newest].identifier);
+                while (0 <= _newest)
+                {
+                    if (0 < recoveringPasses)
+                    {
+                        --recoveringPasses;
+                    }
+                    else
+                    {
+                        _ignoreFailedRestores = true;
+                    }
+
+                    ReleaseCore(_newest, _entries[_newest].identifier);
+                }
+            }
+            finally
+            {
+                _ignoreFailedRestores = previous;
             }
         }
 
@@ -483,7 +506,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 so an outside write can be lost when the setter assigns such a copy and then throws.
             */
             if (
-                TryReadForNewest(slot, identifier, out T current)
+                !_ignoreFailedRestores
+                && TryReadForNewest(slot, identifier, out T current)
                 && !IsSameAfterFailedRestore(current, restore)
                 && HoldsCore(slot, identifier)
             )
@@ -498,22 +522,16 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             /*
                 Default equality can run the value's own Equals. If that borrows while the setter keeps
-                throwing, its release comes back here. Do not ask again: different records the value that
-                the global holds.
+                throwing, its release must not ask again, and must not change the borrow compared here.
             */
-            if (_comparingAfterFailedRestore)
-            {
-                return false;
-            }
-
-            _comparingAfterFailedRestore = true;
+            _ignoreFailedRestores = true;
             try
             {
                 return IsSameByDefault(current, restore);
             }
             finally
             {
-                _comparingAfterFailedRestore = false;
+                _ignoreFailedRestores = false;
             }
         }
 

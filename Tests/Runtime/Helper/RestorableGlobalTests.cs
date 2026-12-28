@@ -1006,66 +1006,109 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreEqual(releasesAll ? 22 : 7, cell.value);
         }
 
-        [TestCase(false, TestName = "FailedRestore.Equality.BorrowsAndDisposes")]
-        [TestCase(true, TestName = "FailedRestore.Equality.BorrowsAndKeeps")]
-        public void AFailedRestoreAsksTheEqualityOfTheValueOnce(bool equalityKeeps)
+        [TestCase(false, false, TestName = "FailedRestore.Dispose.EqualityBorrowsAndDisposes")]
+        [TestCase(false, true, TestName = "FailedRestore.Dispose.EqualityBorrowsAndKeeps")]
+        [TestCase(true, false, TestName = "FailedRestore.ReleaseAll.EqualityBorrowsAndDisposes")]
+        [TestCase(true, true, TestName = "FailedRestore.ReleaseAll.EqualityBorrowsAndKeeps")]
+        public void AFailedRestoreEndsWhenTheEqualityOfTheValueBorrows(
+            bool releasesAll,
+            bool equalityKeeps
+        )
         {
-            const int MaxCalls = 8;
-            int calls = 0;
-            bool refuse = false;
-            RestorableGlobal<ReentrantValue> owner = null;
+            EqualityCell cell = new(7);
+            RestorableGlobal<ReentrantValue>.Scope first = cell.owner.Borrow(cell.Create(11));
+            RestorableGlobal<ReentrantValue>.Scope second = cell.owner.Borrow(cell.Create(22));
             RestorableGlobal<ReentrantValue>.Scope nested = default;
-            // The calls stop after MaxCalls, so an owner that keeps asking fails instead of overflowing.
-            void BorrowDuringEquality()
+            using WarningRecorder recorder = new();
+            cell.refuseEveryWrite = true;
+            cell.duringEquality = () =>
             {
-                if (!refuse || MaxCalls < ++calls)
-                {
-                    return;
-                }
-
-                nested = owner.Borrow(new ReentrantValue(33, BorrowDuringEquality));
+                nested = cell.owner.Borrow(cell.Create(33));
                 if (!equalityKeeps)
                 {
                     nested.Dispose();
                 }
+            };
+
+            if (releasesAll)
+            {
+                cell.owner.ReleaseAll();
+            }
+            else
+            {
+                second.Dispose();
             }
 
-            ReentrantValue value = new(7, BorrowDuringEquality);
-            owner = new RestorableGlobal<ReentrantValue>(
-                () => value,
-                next =>
-                {
-                    if (refuse)
-                    {
-                        throw new InvalidOperationException(
-                            "the setter refused before it assigned"
-                        );
-                    }
+            bool keeps = equalityKeeps && !releasesAll;
+            Assert.Less(cell.equalityCalls, releasesAll ? EqualityCell.MaxCallbacks : 2);
+            Assert.AreEqual(22, cell.value.content);
+            Assert.AreEqual(keeps, nested.IsHeld);
+            Assert.AreEqual((releasesAll ? 0 : 1) + (keeps ? 1 : 0), cell.owner.Depth);
 
-                    value = next;
-                }
-            );
-            RestorableGlobal<ReentrantValue>.Scope first = owner.Borrow(
-                new ReentrantValue(11, BorrowDuringEquality)
-            );
-            RestorableGlobal<ReentrantValue>.Scope second = owner.Borrow(
-                new ReentrantValue(22, BorrowDuringEquality)
-            );
+            cell.duringEquality = null;
+            cell.refuseEveryWrite = false;
+            first.Dispose();
+            nested.Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(releasesAll ? 22 : 7, cell.value.content);
+        }
+
+        [TestCase(false, TestName = "FailedRestore.OutsideWrite.EqualityBorrowsOnce")]
+        [TestCase(true, TestName = "FailedRestore.OutsideWrite.EqualityBorrowsAlways")]
+        public void AnEqualityThatBorrowsKeepsAnOutsideWrite(bool always)
+        {
+            EqualityCell cell = new(7);
+            RestorableGlobal<ReentrantValue>.Scope first = cell.owner.Borrow(cell.Create(11));
+            cell.value = cell.Create(44);
+            RestorableGlobal<ReentrantValue>.Scope second = cell.owner.Borrow(cell.Create(22));
             using WarningRecorder recorder = new();
-            refuse = true;
+            cell.throwAfterEveryWrite = true;
+            cell.duringEquality = () =>
+            {
+                Action again = cell.duringEquality;
+                cell.duringEquality = always ? again : null;
+                cell.owner.Borrow(cell.Create(33)).Dispose();
+            };
 
             second.Dispose();
 
-            Assert.AreEqual(1, calls);
-            Assert.AreEqual(22, value.content);
-            Assert.AreEqual(equalityKeeps ? 2 : 1, owner.Depth);
-            Assert.AreEqual(equalityKeeps, nested.IsHeld);
-
-            refuse = false;
+            Assert.AreEqual(1, cell.equalityCalls);
+            Assert.AreEqual(44, cell.value.content);
+            cell.duringEquality = null;
+            cell.throwAfterEveryWrite = false;
+            RestorableGlobal<ReentrantValue>.Scope third = cell.owner.Borrow(cell.Create(55));
             first.Dispose();
-            nested.Dispose();
-            Assert.AreEqual(0, owner.Depth);
-            Assert.AreEqual(7, value.content);
+            third.Dispose();
+
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(44, cell.value.content);
+        }
+
+        [Test]
+        public void ReleaseAllEndsWhenTheGetterKeepsBorrowingAndTheSetterRefuses()
+        {
+            const int MaxCallbacks = 64;
+            ReentrantCell cell = new(7);
+            cell.owner.Borrow(11);
+            cell.owner.Borrow(22);
+            using WarningRecorder recorder = new();
+            cell.refuseEveryWrite = true;
+            int callbacks = 0;
+            void BorrowDuringRead()
+            {
+                // The borrow below reads too. That read must not borrow, or it would overflow the stack.
+                cell.duringRead = null;
+                ++callbacks;
+                cell.owner.Borrow(33);
+                cell.duringRead = callbacks < MaxCallbacks ? BorrowDuringRead : null;
+            }
+
+            cell.duringRead = BorrowDuringRead;
+
+            cell.owner.ReleaseAll();
+
+            Assert.Less(callbacks, MaxCallbacks);
+            Assert.AreEqual(0, cell.owner.Depth);
         }
 
         [TestCase(false, TestName = "FailedRestore.OutOfOrder.ComparerBorrowsAndDisposes")]
@@ -1477,6 +1520,54 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             public int GetHashCode(T value)
             {
                 return _inner.GetHashCode(value);
+            }
+        }
+
+        private sealed class EqualityCell
+        {
+            internal const int MaxCallbacks = 64;
+
+            internal readonly RestorableGlobal<ReentrantValue> owner;
+            internal ReentrantValue value;
+            internal bool refuseEveryWrite;
+            internal bool throwAfterEveryWrite;
+            internal Action duringEquality;
+            internal int equalityCalls;
+
+            internal EqualityCell(int initial)
+            {
+                value = Create(initial);
+                owner = new RestorableGlobal<ReentrantValue>(() => value, Write);
+            }
+
+            internal ReentrantValue Create(int content)
+            {
+                return new ReentrantValue(content, OnEquality);
+            }
+
+            private void OnEquality()
+            {
+                // The callback stops after MaxCallbacks, so an owner that keeps asking fails instead of hanging.
+                if (duringEquality == null || MaxCallbacks < ++equalityCalls)
+                {
+                    return;
+                }
+
+                duringEquality();
+            }
+
+            private void Write(ReentrantValue next)
+            {
+                if (refuseEveryWrite)
+                {
+                    throw new InvalidOperationException("the setter refused before it assigned");
+                }
+
+                value = next;
+                if (throwAfterEveryWrite)
+                {
+                    throw new InvalidOperationException("the setter failed after it assigned");
+                }
             }
         }
 

@@ -399,9 +399,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                 }
             }
 
+            bool decorated = 0 < appliedTags.Count;
             _cachedDecorators = decorators;
             _cachedAppliedTags = appliedTags;
-            if (0 < appliedTags.Count)
+            if (decorated)
             {
                 return formatted.ToString();
             }
