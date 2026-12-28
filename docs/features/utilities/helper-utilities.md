@@ -2137,10 +2137,63 @@ restores the value it found.
 Do not change an array after you borrow with it, and compare devices by identity, not by name. A global
 that holds one object, such as `RenderTexture.active`, needs neither a copy nor a comparer.
 
+**Callbacks can use the same owner.** The getter, the setter and the comparer can borrow, release and
+read `Depth`. Every borrow they see is complete. Two rules keep the value correct:
+
+- **The setter must finish its own write first.** Its borrow is already held when it runs, so a
+  listener can borrow from inside it. An assignment after that call would overwrite the newer value.
+- **The getter must read the global last.** If it borrows or releases first, it must return the value
+  that the global holds after that.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public static class GameSpeed
+{
+    public static event Action<int> OnChanged;
+
+    private static int _speed = 1;
+
+    private static readonly RestorableGlobal<int> Speed = new RestorableGlobal<int>(
+        () => _speed,
+        Apply
+    );
+
+    public static RestorableGlobal<int>.Scope Hold(int speed)
+    {
+        return Speed.Borrow(speed);
+    }
+
+    private static void Apply(int speed)
+    {
+        // Assign first. A listener can call Hold, and its value must stay.
+        _speed = speed;
+        OnChanged?.Invoke(speed);
+    }
+}
+```
+
+- A borrow stays held, and `Depth` counts it, until the comparer that decides its release returns.
+  Disposing a copy of that scope inside the comparer never releases it twice.
+- `ReleaseAll()` also releases borrows that the setter takes while it restores values. If the setter
+  borrows on every write, `ReleaseAll()` never returns.
+- `TryBorrow` returns `true` when the getter and the setter finished. If your setter can call
+  `ReleaseAll()`, check `IsHeld` on the scope too.
+
 **Nothing throws.** Disposing a `default` scope, disposing twice, disposing after `ReleaseAll()`, and
-a getter or setter that throws are all handled — the failure is logged and the bookkeeping stays
-consistent. `TryBorrow` reports whether the value actually took; `IsHeld` answers for every copy at
-once; `Depth` is how many borrows are live.
+a getter, setter or comparer that throws are all handled — the failure is logged and the bookkeeping
+stays consistent. `TryBorrow` reports whether the value actually took; `IsHeld` answers for every copy
+at once; `Depth` is how many borrows are live.
+
+If the comparer throws, the owner logs one warning and does not call it again for that release. Two
+values then count as the same if they are the same reference or are equal by
+`EqualityComparer<T>.Default`. If that comparison throws too, they count as different, and the newer
+borrow restores the value it captured. For copies of a collection that value can be the older borrow's,
+so do not let the comparer throw. A comparer that releases the newer borrow each of the first eight
+times it runs is treated the same way, so one release always finishes.
 
 **Cost.** A borrow allocates nothing once the slot table has grown to the deepest nesting reached:
 the scope is a `readonly struct`, so `using` calls `Dispose` directly rather than through a boxed
@@ -2148,10 +2201,10 @@ interface. Construction allocates the owner, its table and the two delegates, on
 a collection allocates that copy on every borrow.
 
 **Threading.** A per-instance monitor guards the table, so concurrent borrows cannot corrupt it — and
-the getter and setter run under that monitor, which makes a borrow atomic against another thread's. A
-process-wide cell still has one value, so two threads borrowing at once last-writer-wins on the thing
-itself, and most globals worth borrowing (Unity's among them) are main-thread only regardless. Under
-`SINGLE_THREADED` the monitor is compiled out.
+the getter, setter and comparer run under that monitor, which makes a borrow atomic against another
+thread's. A process-wide cell still has one value, so two threads borrowing at once last-writer-wins on
+the thing itself, and most globals worth borrowing (Unity's among them) are main-thread only
+regardless. Under `SINGLE_THREADED` the monitor is compiled out.
 
 ---
 

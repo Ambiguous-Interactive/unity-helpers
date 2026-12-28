@@ -72,10 +72,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// </para>
     /// <para>
     /// <b>Nothing here throws.</b> Disposing a <c>default</c> scope, disposing twice, disposing
-    /// after <see cref="ReleaseAll"/>, and a getter or setter that throws are all handled: the
-    /// failure is logged and the bookkeeping stays consistent. <see cref="Scope.Dispose"/> in
+    /// after <see cref="ReleaseAll"/>, and a getter, setter or comparer that throws are all handled:
+    /// the failure is logged and the bookkeeping stays consistent. <see cref="Scope.Dispose"/> in
     /// particular runs from a <c>finally</c>, so a throw there would replace whatever exception the
     /// caller was already unwinding with.
+    /// </para>
+    /// <para>
+    /// <b>The delegates and the comparer can use this owner.</b> Every borrow they see is complete, so
+    /// <see cref="Depth"/> and <see cref="Scope.IsHeld"/> agree. The setter must finish its own write
+    /// before it borrows, releases or notifies code that might, because a later assignment would
+    /// overwrite the newer value. The getter must read the global after any such call. A borrow stays
+    /// held until the comparer that is deciding its release has returned.
+    /// </para>
+    /// <para>
+    /// <b>A comparer that throws is not trusted for the rest of that release.</b> The same reference,
+    /// or <see cref="EqualityComparer{T}.Default"/>, decides instead. If that fails too, the newer
+    /// borrow keeps the value it captured, because other code may have written it.
     /// </para>
     /// <para>
     /// <b>Cost.</b> A borrow allocates nothing once the slot table has grown to the deepest nesting
@@ -89,10 +101,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// borrows and releases cannot corrupt the table. That guarantee is about this type's own
     /// bookkeeping, not about the global: a process-wide cell has one value, so two threads
     /// borrowing at once still last-writer-wins on the thing itself, and most globals worth
-    /// borrowing (Unity's among them) are main-thread only regardless. The getter and setter are
-    /// invoked while the monitor is held, which makes a borrow atomic against another thread's; a
-    /// monitor is reentrant, so a delegate that borrows again on the same thread is safe. Under
-    /// <c>SINGLE_THREADED</c> the monitor is compiled out entirely.
+    /// borrowing (Unity's among them) are main-thread only regardless. The getter, setter and
+    /// comparer are invoked while the monitor is held, which makes a borrow atomic against another
+    /// thread's; a monitor is reentrant, so a delegate that borrows again on the same thread is safe.
+    /// Under <c>SINGLE_THREADED</c> the monitor is compiled out entirely.
     /// </para>
     /// </remarks>
     /// <example>
@@ -115,6 +127,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     public sealed class RestorableGlobal<T>
     {
         private const int InitialCapacity = 4;
+        private const int MaxReplacedNeighbors = 8;
         private const int NoSlot = -1;
 
         private readonly Func<T> _read;
@@ -157,7 +170,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// Reads the global's current value. The result must keep its contents until it is restored, so
         /// return a copy when the global exposes a view of its own storage.
         /// </param>
-        /// <param name="write">Writes the global's value.</param>
+        /// <param name="write">
+        /// Writes the global's value. It must finish that write before it uses this owner again.
+        /// </param>
         public RestorableGlobal(Func<T> read, Action<T> write)
             : this(read, write, null) { }
 
@@ -169,7 +184,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// Reads the global's current value. The result must keep its contents until it is restored, so
         /// return a copy when the global exposes a view of its own storage.
         /// </param>
-        /// <param name="write">Writes the global's value.</param>
+        /// <param name="write">
+        /// Writes the global's value. It must finish that write before it uses this owner again.
+        /// </param>
         /// <param name="comparer">
         /// Compares two values of the global. Null selects <see cref="EqualityComparer{T}.Default"/>.
         /// Compare contents when <paramref name="read"/> returns a new copy each time.
@@ -195,6 +212,33 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         + $"{(read == null ? nameof(read) : nameof(write))} delegate, so every borrow "
                         + "will be a no-op that changes nothing."
                 );
+            }
+        }
+
+        private static void LogFailure(string what, Exception failure)
+        {
+            string details;
+            try
+            {
+                details = failure.ToString();
+            }
+            catch (Exception)
+            {
+                details = failure.GetType().FullName;
+            }
+
+            LogProblem($"{what}: {details}");
+        }
+
+        private static void LogProblem(string problem)
+        {
+            try
+            {
+                Debug.LogWarning($"[{nameof(RestorableGlobal<T>)}] {problem}");
+            }
+            catch (Exception)
+            {
+                // A log handler that throws must not replace the exception a caller is unwinding with.
             }
         }
 
@@ -227,7 +271,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <param name="scope">
         /// The scope to dispose. Always safe to dispose, including when this returns false.
         /// </param>
-        /// <returns>True when the global was read and written without a delegate failing.</returns>
+        /// <returns>
+        /// True when the global was read and written without a delegate failing. A setter that calls
+        /// <see cref="ReleaseAll"/> can still leave the returned scope released, so check
+        /// <see cref="Scope.IsHeld"/> when yours does.
+        /// </returns>
         public bool TryBorrow(T value, out Scope scope)
         {
 #if SINGLE_THREADED
@@ -246,7 +294,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// </summary>
         /// <remarks>
         /// Every scope already handed out becomes stale, and disposing one afterwards is a no-op
-        /// rather than a re-imposition, because identifiers are never reused.
+        /// rather than a re-imposition, because identifiers are never reused. A borrow that the setter
+        /// takes while this runs is released too, so a setter that borrows on every write never lets
+        /// this return.
         /// </remarks>
         public void ReleaseAll()
         {
@@ -286,15 +336,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             catch (Exception readFailure)
             {
-                Debug.LogWarning(
-                    $"[{nameof(RestorableGlobal<T>)}] The getter threw, so nothing was borrowed and "
-                        + $"the global was left alone: {readFailure}"
+                LogFailure(
+                    "The getter threw, so nothing was borrowed and the global was left alone",
+                    readFailure
                 );
                 scope = default;
                 return false;
             }
-
-            bool applied = TryWrite(value, "The setter threw while taking a borrow");
 
             int slot = TakeSlot();
             long identifier = ++_nextIdentifier;
@@ -312,6 +360,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             _newest = slot;
+
+            // Link before writing: a borrow taken inside the setter has to land above this one.
+            bool applied = TryWrite(value, "The setter threw while taking a borrow");
             scope = new Scope(this, slot, identifier);
             return applied;
         }
@@ -364,8 +415,118 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return;
             }
 
-            int older = _entries[slot].older;
-            int newer = _entries[slot].newer;
+            if (_newest != slot && !TryPassRestoreToNewer(slot, identifier))
+            {
+                return;
+            }
+
+            bool wasNewest = _newest == slot;
+            T restore = Retire(slot);
+            if (wasNewest)
+            {
+                TryWrite(restore, "The setter threw while giving a borrow back");
+            }
+        }
+
+        /// <summary>
+        /// Lets the borrow above inherit the restore value. The borrow stays held and linked while
+        /// the comparer runs, so a comparer that uses this owner always sees a complete table.
+        /// </summary>
+        /// <returns>False when another call has released, or is releasing, this borrow.</returns>
+        private bool TryPassRestoreToNewer(int slot, long identifier)
+        {
+            if (_entries[slot].releasing)
+            {
+                return false;
+            }
+
+            _entries[slot].releasing = true;
+            T applied = _entries[slot].applied;
+            bool comparerFailed = false;
+            int replacedNeighbors = 0;
+            while (HoldsCore(slot, identifier))
+            {
+                int newer = _entries[slot].newer;
+                if (newer < 0)
+                {
+                    return true;
+                }
+
+                long newerIdentifier = _entries[newer].identifier;
+                T captured = _entries[newer].restore;
+                bool inherits =
+                    replacedNeighbors <= MaxReplacedNeighbors
+                    && IsSameValue(captured, applied, ref comparerFailed);
+
+                // User code just ran. Only identifiers prove that the slots still mean the same borrows.
+                if (
+                    HoldsCore(slot, identifier)
+                    && _entries[slot].newer == newer
+                    && _entries[newer].identifier == newerIdentifier
+                )
+                {
+                    if (inherits)
+                    {
+                        _entries[newer].restore = _entries[slot].restore;
+                    }
+
+                    return true;
+                }
+
+                ++replacedNeighbors;
+                if (replacedNeighbors == MaxReplacedNeighbors && !comparerFailed)
+                {
+                    comparerFailed = true;
+                    LogProblem(
+                        "The comparer released the newer borrow every time it ran, so default "
+                            + "equality decides instead"
+                    );
+                }
+            }
+
+            return false;
+        }
+
+        private bool IsSameValue(T captured, T applied, ref bool comparerFailed)
+        {
+            if (!comparerFailed)
+            {
+                try
+                {
+                    return _comparer.Equals(captured, applied);
+                }
+                catch (Exception comparisonFailure)
+                {
+                    comparerFailed = true;
+                    LogFailure(
+                        "The comparer threw while giving a borrow back, so default equality "
+                            + "decides instead",
+                        comparisonFailure
+                    );
+                }
+            }
+
+            if (!typeof(T).IsValueType && ReferenceEquals(captured, applied))
+            {
+                return true;
+            }
+
+            try
+            {
+                return EqualityComparer<T>.Default.Equals(captured, applied);
+            }
+            catch (Exception)
+            {
+                // Unknown counts as different, which keeps a value that other code may have written.
+                return false;
+            }
+        }
+
+        private T Retire(int slot)
+        {
+            ref Entry released = ref _entries[slot];
+            int older = released.older;
+            int newer = released.newer;
             if (0 <= older)
             {
                 _entries[older].newer = newer;
@@ -374,31 +535,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             if (0 <= newer)
             {
                 _entries[newer].older = older;
-                if (_comparer.Equals(_entries[newer].restore, _entries[slot].applied))
-                {
-                    _entries[newer].restore = _entries[slot].restore;
-                }
             }
-
-            bool wasNewest = _newest == slot;
-            if (wasNewest)
+            else
             {
                 _newest = older;
             }
 
-            // The caller comparer can reenter and resize the array; take the reference afterward.
-            ref Entry released = ref _entries[slot];
             T restore = released.restore;
             released = default;
             released.older = NoSlot;
             released.newer = NoSlot;
             released.freeNext = _freeHead;
             _freeHead = slot;
-
-            if (wasNewest)
-            {
-                TryWrite(restore, "The setter threw while giving a borrow back");
-            }
+            return restore;
         }
 
         private bool TryWrite(T value, string what)
@@ -410,7 +559,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             catch (Exception writeFailure)
             {
-                Debug.LogWarning($"[{nameof(RestorableGlobal<T>)}] {what}: {writeFailure}");
+                LogFailure(what, writeFailure);
                 return false;
             }
         }
@@ -456,6 +605,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             public int newer;
             public int freeNext;
             public bool live;
+            public bool releasing;
         }
 
         /// <summary>

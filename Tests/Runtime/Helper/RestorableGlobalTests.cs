@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using System;
     using System.Collections.Generic;
     using NUnit.Framework;
+    using UnityEngine;
     using UnityEngine.TestTools.Constraints;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Tests.Core;
@@ -19,6 +20,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         private bool _readThrows;
         private bool _writeThrows;
         private int _writesAttempted;
+
+        /*
+            Checks each scope before Depth. A slot that was released twice links to itself, and then
+            Depth and ReleaseAll never return.
+        */
+        private static void AssertOnlyHeld<T>(
+            RestorableGlobal<T> owner,
+            params RestorableGlobal<T>.Scope[] scopes
+        )
+        {
+            foreach (RestorableGlobal<T>.Scope scope in scopes)
+            {
+                Assert.IsTrue(scope.IsHeld);
+            }
+
+            Assert.AreEqual(scopes.Length, owner.Depth);
+        }
 
         [Test]
         public void ABorrowAppliesTheValueAndDisposalRestoresWhatWasThere()
@@ -430,6 +448,585 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.That(filter, Is.Null, "there was no filter before the borrow");
         }
 
+        [TestCase(false, TestName = "CopyDisposal.Once")]
+        [TestCase(true, TestName = "CopyDisposal.EveryComparison")]
+        public void AComparerThatDisposesACopyReleasesTheSlotOnce(bool everyComparison)
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            RestorableGlobal<int>.Scope copy = first;
+            Action disposeCopy = () =>
+            {
+                cell.Observe(first, second);
+                copy.Dispose();
+            };
+            if (everyComparison)
+            {
+                cell.comparer.always = disposeCopy;
+            }
+            else
+            {
+                cell.comparer.once = disposeCopy;
+            }
+
+            first.Dispose();
+            RestorableGlobal<int>.Scope third = cell.owner.Borrow(33);
+            RestorableGlobal<int>.Scope fourth = cell.owner.Borrow(44);
+
+            Assert.IsTrue(third.IsHeld, "a slot released twice is handed to two borrows");
+            AssertOnlyHeld(cell.owner, second, third, fourth);
+            Assert.IsFalse(first.IsHeld);
+            Assert.AreEqual(44, cell.value);
+            Assert.AreEqual(1, cell.comparer.calls);
+
+            fourth.Dispose();
+            third.Dispose();
+            second.Dispose();
+
+            Assert.AreEqual(0, cell.owner.Depth);
+            CollectionAssert.AreEqual(new[] { 11, 22, 33, 44, 33, 22, 7 }, cell.writes);
+            cell.AssertObserved(2);
+        }
+
+        [TestCase(true, 55, TestName = "Replacement.OutsideWrite")]
+        [TestCase(false, 7, TestName = "Replacement.NoOutsideWrite")]
+        public void ABorrowThatReplacesTheNewerOneDuringComparisonRestoresWhatItShould(
+            bool outsideWrite,
+            int expected
+        )
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            RestorableGlobal<int>.Scope replacement = default;
+            cell.comparer.once = () =>
+            {
+                cell.Observe(first, second);
+                second.Dispose();
+                if (outsideWrite)
+                {
+                    cell.value = 55;
+                }
+
+                replacement = cell.owner.Borrow(33);
+            };
+
+            first.Dispose();
+
+            AssertOnlyHeld(cell.owner, replacement);
+            Assert.IsFalse(first.IsHeld);
+            Assert.IsFalse(second.IsHeld);
+
+            first.Dispose();
+            second.Dispose();
+            Assert.AreEqual(33, cell.value);
+
+            replacement.Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            CollectionAssert.AreEqual(new[] { 11, 22, 11, 33, expected }, cell.writes);
+            cell.AssertObserved(2);
+        }
+
+        [Test]
+        public void AReleaseAllDuringComparisonReachesEveryBorrow()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            int valueAfterReleaseAll = 0;
+            cell.comparer.once = () =>
+            {
+                cell.Observe(first, second);
+                cell.owner.ReleaseAll();
+                valueAfterReleaseAll = cell.value;
+            };
+
+            first.Dispose();
+
+            Assert.AreEqual(7, valueAfterReleaseAll);
+            Assert.IsFalse(first.IsHeld);
+            Assert.IsFalse(second.IsHeld);
+            Assert.AreEqual(0, cell.owner.Depth);
+            CollectionAssert.AreEqual(new[] { 11, 22, 11, 7 }, cell.writes);
+            cell.AssertObserved(2);
+        }
+
+        [Test]
+        public void ABorrowTakenAfterANestedReleaseAllRestoresWhatItCaptured()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            RestorableGlobal<int>.Scope replacement = default;
+            cell.comparer.once = () =>
+            {
+                cell.owner.ReleaseAll();
+                cell.value = 55;
+                replacement = cell.owner.Borrow(33);
+            };
+
+            first.Dispose();
+
+            AssertOnlyHeld(cell.owner, replacement);
+            Assert.IsFalse(first.IsHeld);
+            Assert.IsFalse(second.IsHeld);
+            Assert.AreEqual(33, cell.value);
+
+            replacement.Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            CollectionAssert.AreEqual(new[] { 11, 22, 11, 7, 33, 55 }, cell.writes);
+        }
+
+        [Test]
+        public void AnOlderBorrowReleasedDuringComparisonStillPassesItsRestoreValueOn()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            RestorableGlobal<int>.Scope third = cell.owner.Borrow(33);
+            cell.comparer.once = () =>
+            {
+                cell.Observe(first, second, third);
+                first.Dispose();
+            };
+
+            second.Dispose();
+
+            AssertOnlyHeld(cell.owner, third);
+            Assert.IsFalse(first.IsHeld);
+            Assert.IsFalse(second.IsHeld);
+            Assert.AreEqual(33, cell.value);
+
+            third.Dispose();
+            CollectionAssert.AreEqual(new[] { 11, 22, 33, 7 }, cell.writes);
+            cell.AssertObserved(3);
+        }
+
+        [TestCase(false, 7, TestName = "FailingComparer.NoOutsideWrite")]
+        [TestCase(true, 55, TestName = "FailingComparer.OutsideWrite")]
+        public void AFailingComparerKeepsTheExceptionThatIsUnwinding(
+            bool outsideWrite,
+            int expected
+        )
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            if (outsideWrite)
+            {
+                cell.value = 55;
+            }
+
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            cell.comparer.once = () => throw new InvalidOperationException("the comparer refused");
+            InvalidOperationException unwinding = new("the caller failed");
+            Exception caught = null;
+            using WarningRecorder recorder = new();
+
+            try
+            {
+                try
+                {
+                    throw unwinding;
+                }
+                finally
+                {
+                    first.Dispose();
+                }
+            }
+            catch (Exception failure)
+            {
+                caught = failure;
+            }
+
+            Assert.AreSame(unwinding, caught);
+            Assert.AreEqual(1, recorder.warnings.Count);
+            Assert.IsFalse(first.IsHeld);
+            AssertOnlyHeld(cell.owner, second);
+            Assert.AreEqual(22, cell.value);
+
+            second.Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(expected, cell.value);
+        }
+
+        [TestCase(false, false, 7, TestName = "ThrowingEquality.SameReference.DefaultComparer")]
+        [TestCase(false, true, 7, TestName = "ThrowingEquality.SameReference.CustomComparer")]
+        [TestCase(true, false, 11, TestName = "ThrowingEquality.Copies.DefaultComparer")]
+        [TestCase(true, true, 11, TestName = "ThrowingEquality.Copies.CustomComparer")]
+        public void AValueThatCannotBeComparedKeepsWhatTheNewerBorrowCaptured(
+            bool readsCopies,
+            bool customComparer,
+            int expected
+        )
+        {
+            Incomparable global = new(7);
+            ReentrantComparer<Incomparable> comparer = new(EqualityComparer<Incomparable>.Default);
+            RestorableGlobal<Incomparable> owner = new(
+                () => readsCopies ? new Incomparable(global.content) : global,
+                value => global = value,
+                customComparer ? comparer : null
+            );
+            RestorableGlobal<Incomparable>.Scope first = owner.Borrow(new Incomparable(11));
+            RestorableGlobal<Incomparable>.Scope second = owner.Borrow(new Incomparable(22));
+            using WarningRecorder recorder = new();
+
+            Assert.DoesNotThrow(() => first.Dispose());
+
+            Assert.AreEqual(1, recorder.warnings.Count);
+            Assert.IsFalse(first.IsHeld);
+            AssertOnlyHeld(owner, second);
+
+            second.Dispose();
+            Assert.AreEqual(0, owner.Depth);
+            Assert.AreEqual(expected, global.content);
+        }
+
+        [Test]
+        public void AComparerThatAlwaysReplacesTheNewerBorrowCannotKeepARelease()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope newest = cell.owner.Borrow(22);
+            cell.comparer.always = () =>
+            {
+                newest.Dispose();
+                newest = cell.owner.Borrow(33);
+            };
+            using WarningRecorder recorder = new();
+
+            first.Dispose();
+
+            Assert.Less(cell.comparer.calls, ReentrantComparer<int>.MaxCallbacks);
+            Assert.AreEqual(1, recorder.warnings.Count);
+            Assert.IsFalse(first.IsHeld);
+            AssertOnlyHeld(cell.owner, newest);
+
+            newest.Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(7, cell.value);
+        }
+
+        [TestCase(false, TestName = "Diagnostics.ExceptionText.Throws")]
+        [TestCase(true, TestName = "Diagnostics.LogHandler.Throws")]
+        public void AFailureThatCannotBeLoggedStaysInsideTheOwner(bool handlerThrows)
+        {
+            ReentrantCell cell = new(7);
+            Action fail = () =>
+                throw (
+                    handlerThrows
+                        ? new InvalidOperationException("the delegate refused")
+                        : new UnprintableException()
+                );
+            using WarningRecorder recorder = new();
+            recorder.throws = handlerThrows;
+
+            cell.duringRead = fail;
+            Assert.IsFalse(cell.owner.TryBorrow(5, out RestorableGlobal<int>.Scope refused));
+            Assert.IsFalse(refused.IsHeld);
+
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            cell.AfterWriting(22, fail);
+            Assert.IsFalse(cell.owner.TryBorrow(22, out RestorableGlobal<int>.Scope second));
+            AssertOnlyHeld(cell.owner, first, second);
+
+            cell.comparer.once = fail;
+            Assert.DoesNotThrow(() => first.Dispose());
+            Assert.IsFalse(first.IsHeld);
+            AssertOnlyHeld(cell.owner, second);
+
+            cell.AfterWriting(7, fail);
+            Assert.DoesNotThrow(() => second.Dispose());
+            Assert.IsFalse(second.IsHeld);
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(7, cell.value);
+            Assert.AreEqual(4, recorder.warnings.Count);
+        }
+
+        [Test]
+        public void AWarningHandlerCanUseTheOwnerDuringARelease()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            RestorableGlobal<int>.Scope replacement = default;
+            cell.comparer.once = () => throw new InvalidOperationException("the comparer refused");
+            using WarningRecorder recorder = new();
+            recorder.once = () =>
+            {
+                cell.Observe(first, second);
+                second.Dispose();
+                replacement = cell.owner.Borrow(33);
+            };
+
+            first.Dispose();
+
+            Assert.IsFalse(first.IsHeld);
+            Assert.IsFalse(second.IsHeld);
+            AssertOnlyHeld(cell.owner, replacement);
+            Assert.AreEqual(1, recorder.warnings.Count);
+
+            replacement.Dispose();
+            CollectionAssert.AreEqual(new[] { 11, 22, 11, 33, 7 }, cell.writes);
+            cell.AssertObserved(2);
+        }
+
+        [TestCase(true, 22, new[] { 11, 22, 7 }, TestName = "SetterBorrow.OuterFirst")]
+        [TestCase(false, 22, new[] { 11, 22, 11, 7 }, TestName = "SetterBorrow.InnerFirst")]
+        [TestCase(true, 11, new[] { 11, 11, 7 }, TestName = "SetterBorrow.SameValue.OuterFirst")]
+        [TestCase(
+            false,
+            11,
+            new[] { 11, 11, 11, 7 },
+            TestName = "SetterBorrow.SameValue.InnerFirst"
+        )]
+        public void ABorrowTakenInsideTheSetterLandsAboveTheOuterBorrow(
+            bool outerFirst,
+            int innerValue,
+            int[] expectedWrites
+        )
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope inner = default;
+            int depthInsideSetter = 0;
+            cell.AfterWriting(11, () =>
+            {
+                depthInsideSetter = cell.owner.Depth;
+                inner = cell.owner.Borrow(innerValue);
+            });
+
+            RestorableGlobal<int>.Scope outer = cell.owner.Borrow(11);
+
+            AssertOnlyHeld(cell.owner, outer, inner);
+            Assert.AreEqual(innerValue, cell.value);
+
+            (outerFirst ? outer : inner).Dispose();
+            AssertOnlyHeld(cell.owner, outerFirst ? inner : outer);
+            Assert.AreEqual(outerFirst ? innerValue : 11, cell.value);
+
+            (outerFirst ? inner : outer).Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            CollectionAssert.AreEqual(expectedWrites, cell.writes);
+            Assert.AreEqual(1, depthInsideSetter, "the outer borrow is held when its setter runs");
+        }
+
+        [Test]
+        public void ASetterThatReleasesEverythingLeavesItsOwnBorrowReleased()
+        {
+            ReentrantCell cell = new(7);
+            cell.AfterWriting(11, cell.owner.ReleaseAll);
+
+            bool applied = cell.owner.TryBorrow(11, out RestorableGlobal<int>.Scope scope);
+
+            Assert.IsTrue(applied, "both delegates finished");
+            Assert.IsFalse(scope.IsHeld);
+            Assert.AreEqual(0, cell.owner.Depth);
+
+            scope.Dispose();
+            CollectionAssert.AreEqual(new[] { 11, 7 }, cell.writes);
+        }
+
+        [TestCase(true, new[] { 11, 22, 7 }, TestName = "SetterBorrowThenThrow.OuterFirst")]
+        [TestCase(false, new[] { 11, 22, 11, 7 }, TestName = "SetterBorrowThenThrow.InnerFirst")]
+        public void ASetterThatBorrowsAndThenThrowsKeepsBothBorrows(
+            bool outerFirst,
+            int[] expectedWrites
+        )
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope inner = default;
+            cell.AfterWriting(11, () =>
+            {
+                inner = cell.owner.Borrow(22);
+                throw new InvalidOperationException("the setter refused");
+            });
+            using WarningRecorder recorder = new();
+
+            bool applied = cell.owner.TryBorrow(11, out RestorableGlobal<int>.Scope outer);
+
+            Assert.IsFalse(applied);
+            Assert.AreEqual(1, recorder.warnings.Count);
+            AssertOnlyHeld(cell.owner, outer, inner);
+
+            (outerFirst ? outer : inner).Dispose();
+            (outerFirst ? inner : outer).Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            CollectionAssert.AreEqual(expectedWrites, cell.writes);
+        }
+
+        [TestCase(true, new[] { 22, 11, 22, 7 }, TestName = "GetterBorrow.OuterFirst")]
+        [TestCase(false, new[] { 22, 11, 7 }, TestName = "GetterBorrow.InnerFirst")]
+        public void ABorrowTakenInsideTheGetterLandsBelowTheOuterBorrow(
+            bool outerFirst,
+            int[] expectedWrites
+        )
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope inner = default;
+            cell.duringRead = () => inner = cell.owner.Borrow(22);
+
+            RestorableGlobal<int>.Scope outer = cell.owner.Borrow(11);
+
+            AssertOnlyHeld(cell.owner, inner, outer);
+            Assert.AreEqual(11, cell.value);
+
+            (outerFirst ? outer : inner).Dispose();
+            (outerFirst ? inner : outer).Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            CollectionAssert.AreEqual(expectedWrites, cell.writes);
+        }
+
+        [Test]
+        public void ARestoringSetterCanTakeABorrowThatOutlivesTheRelease()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope released = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope next = default;
+            cell.AfterWriting(7, () =>
+            {
+                cell.Observe(released);
+                next = cell.owner.Borrow(33);
+            });
+
+            released.Dispose();
+
+            Assert.IsFalse(released.IsHeld);
+            AssertOnlyHeld(cell.owner, next);
+            Assert.AreEqual(33, cell.value);
+
+            next.Dispose();
+            CollectionAssert.AreEqual(new[] { 11, 7, 33, 7 }, cell.writes);
+            cell.AssertObserved(0);
+        }
+
+        [Test]
+        public void ReleaseAllAlsoReleasesABorrowThatItsSetterTakes()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope next = default;
+            cell.AfterWriting(7, () => next = cell.owner.Borrow(33));
+
+            cell.owner.ReleaseAll();
+
+            Assert.IsFalse(first.IsHeld);
+            Assert.IsFalse(next.IsHeld);
+            Assert.AreEqual(0, cell.owner.Depth);
+            CollectionAssert.AreEqual(new[] { 11, 7, 33, 7 }, cell.writes);
+        }
+
+        [Test]
+        public void TheTableCanGrowDuringAComparison()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            RestorableGlobal<int>.Scope[] added = new RestorableGlobal<int>.Scope[6];
+            cell.comparer.once = () =>
+            {
+                for (int index = 0; index < added.Length; ++index)
+                {
+                    added[index] = cell.owner.Borrow(101 + index);
+                }
+            };
+
+            first.Dispose();
+
+            Assert.IsFalse(first.IsHeld);
+            Assert.IsTrue(second.IsHeld);
+            foreach (RestorableGlobal<int>.Scope scope in added)
+            {
+                Assert.IsTrue(scope.IsHeld);
+            }
+
+            Assert.AreEqual(1 + added.Length, cell.owner.Depth);
+            Assert.AreEqual(106, cell.value);
+
+            for (int index = added.Length - 1; 0 <= index; --index)
+            {
+                added[index].Dispose();
+            }
+
+            Assert.AreEqual(22, cell.value);
+            second.Dispose();
+            Assert.AreEqual(7, cell.value);
+            Assert.AreEqual(0, cell.owner.Depth);
+        }
+
+        [Test]
+        public void TheTableCanGrowDuringAContentComparisonOfCopies()
+        {
+            int[] storage = { 7 };
+            ReentrantComparer<ReadOnlyMemory<int>?> comparer = new(new SameContents());
+            RestorableGlobal<ReadOnlyMemory<int>?> owner = new(
+                () => (int[])storage.Clone(),
+                value => storage = value.Value.ToArray(),
+                comparer
+            );
+            RestorableGlobal<ReadOnlyMemory<int>?>.Scope first = owner.Borrow(new[] { 11 });
+            RestorableGlobal<ReadOnlyMemory<int>?>.Scope second = owner.Borrow(new[] { 22 });
+            RestorableGlobal<ReadOnlyMemory<int>?>.Scope[] added =
+                new RestorableGlobal<ReadOnlyMemory<int>?>.Scope[6];
+            comparer.once = () =>
+            {
+                for (int index = 0; index < added.Length; ++index)
+                {
+                    added[index] = owner.Borrow(new[] { 101 + index });
+                }
+            };
+
+            first.Dispose();
+
+            Assert.IsTrue(second.IsHeld);
+            foreach (RestorableGlobal<ReadOnlyMemory<int>?>.Scope scope in added)
+            {
+                Assert.IsTrue(scope.IsHeld);
+            }
+
+            Assert.AreEqual(1 + added.Length, owner.Depth);
+            for (int index = added.Length - 1; 0 <= index; --index)
+            {
+                added[index].Dispose();
+            }
+
+            CollectionAssert.AreEqual(new[] { 22 }, storage);
+            second.Dispose();
+            CollectionAssert.AreEqual(new[] { 7 }, storage);
+            Assert.AreEqual(0, owner.Depth);
+        }
+
+        [Test]
+        public void AnOutOfOrderReleaseAllocatesNothingOnceTheTableHasWarmed()
+        {
+            _cell = 7;
+            ReentrantComparer<int> comparer = new(EqualityComparer<int>.Default)
+            {
+                maxCallbacks = int.MaxValue,
+            };
+            RestorableGlobal<int> owner = new(ReadCell, WriteCell, comparer);
+            comparer.always = () => owner.Borrow(3).Dispose();
+            Action releaseOutOfOrder = () =>
+            {
+                for (int index = 0; index < AllocationProbe.Iterations; ++index)
+                {
+                    RestorableGlobal<int>.Scope older = owner.Borrow(11);
+                    RestorableGlobal<int>.Scope newer = owner.Borrow(22);
+                    older.Dispose();
+                    newer.Dispose();
+                    if (_cell != 7)
+                    {
+                        throw new InvalidOperationException("the original value was not restored");
+                    }
+                }
+            };
+            releaseOutOfOrder();
+
+            AllocationProbe.IgnoreWhenUnmeasurable();
+
+            Assert.That(() => releaseOutOfOrder(), Is.Not.AllocatingGCMemory());
+            Assert.AreEqual(2 * AllocationProbe.Iterations, comparer.calls);
+        }
+
         private RestorableGlobal<int> NewOwner(int initial)
         {
             _cell = initial;
@@ -475,6 +1072,189 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             public int GetHashCode(ReadOnlyMemory<int>? value)
             {
                 return value.HasValue ? value.Value.Length : -1;
+            }
+        }
+
+        private sealed class ReentrantCell
+        {
+            internal readonly List<int> writes = new();
+            internal readonly ReentrantComparer<int> comparer = new(EqualityComparer<int>.Default);
+            internal readonly RestorableGlobal<int> owner;
+            internal int value;
+            internal Action duringRead;
+
+            private Action _afterWrite;
+            private int _afterWriteValue;
+            private int _observedDepth = -1;
+            private int _observedHeld = -1;
+
+            internal ReentrantCell(int initial)
+            {
+                value = initial;
+                owner = new RestorableGlobal<int>(Read, Write, comparer);
+            }
+
+            internal void AfterWriting(int trigger, Action action)
+            {
+                _afterWriteValue = trigger;
+                _afterWrite = action;
+            }
+
+            internal void Observe(params RestorableGlobal<int>.Scope[] scopes)
+            {
+                _observedDepth = owner.Depth;
+                _observedHeld = 0;
+                foreach (RestorableGlobal<int>.Scope scope in scopes)
+                {
+                    if (scope.IsHeld)
+                    {
+                        ++_observedHeld;
+                    }
+                }
+            }
+
+            internal void AssertObserved(int expected)
+            {
+                Assert.AreEqual(expected, _observedDepth, "Depth inside the callback");
+                Assert.AreEqual(expected, _observedHeld, "held scopes inside the callback");
+            }
+
+            private int Read()
+            {
+                Action callback = duringRead;
+                duringRead = null;
+                callback?.Invoke();
+                return value;
+            }
+
+            private void Write(int next)
+            {
+                value = next;
+                writes.Add(next);
+                if (next != _afterWriteValue)
+                {
+                    return;
+                }
+
+                Action callback = _afterWrite;
+                _afterWrite = null;
+                callback?.Invoke();
+            }
+        }
+
+        private sealed class ReentrantComparer<T> : IEqualityComparer<T>
+        {
+            /// <summary>Keeps a comparer that always reenters from hanging a broken owner.</summary>
+            internal const int MaxCallbacks = 64;
+
+            internal Action once;
+            internal Action always;
+            internal int calls;
+            internal int maxCallbacks = MaxCallbacks;
+
+            private readonly IEqualityComparer<T> _inner;
+
+            internal ReentrantComparer(IEqualityComparer<T> inner)
+            {
+                _inner = inner;
+            }
+
+            public bool Equals(T left, T right)
+            {
+                ++calls;
+                Action callback = once;
+                once = null;
+                callback?.Invoke();
+                if (calls <= maxCallbacks)
+                {
+                    always?.Invoke();
+                }
+
+                return _inner.Equals(left, right);
+            }
+
+            public int GetHashCode(T value)
+            {
+                return _inner.GetHashCode(value);
+            }
+        }
+
+        private sealed class Incomparable
+        {
+            internal readonly int content;
+
+            internal Incomparable(int content)
+            {
+                this.content = content;
+            }
+
+            public override bool Equals(object other)
+            {
+                throw new InvalidOperationException("the value refused to be compared");
+            }
+
+            public override int GetHashCode()
+            {
+                return content;
+            }
+        }
+
+        private sealed class UnprintableException : Exception
+        {
+            public override string ToString()
+            {
+                throw new InvalidOperationException("the exception refused to be printed");
+            }
+        }
+
+        private sealed class WarningRecorder : ILogHandler, IDisposable
+        {
+            internal readonly List<string> warnings = new();
+            internal Action once;
+            internal bool throws;
+
+            private readonly ILogHandler _inner = Debug.unityLogger.logHandler;
+
+            internal WarningRecorder()
+            {
+                Debug.unityLogger.logHandler = this;
+            }
+
+            public void LogFormat(
+                LogType logType,
+                UnityEngine.Object context,
+                string format,
+                params object[] args
+            )
+            {
+                string message = string.Format(format, args);
+                if (
+                    logType != LogType.Warning
+                    || !message.Contains(nameof(RestorableGlobal<int>), StringComparison.Ordinal)
+                )
+                {
+                    _inner.LogFormat(logType, context, format, args);
+                    return;
+                }
+
+                warnings.Add(message);
+                Action callback = once;
+                once = null;
+                callback?.Invoke();
+                if (throws)
+                {
+                    throw new InvalidOperationException("the log handler refused");
+                }
+            }
+
+            public void LogException(Exception exception, UnityEngine.Object context)
+            {
+                _inner.LogException(exception, context);
+            }
+
+            public void Dispose()
+            {
+                Debug.unityLogger.logHandler = _inner;
             }
         }
     }
