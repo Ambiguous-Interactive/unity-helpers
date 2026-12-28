@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
 {
 #if UNITY_EDITOR
+    using System;
     using System.Collections;
     using System.Collections.Generic;
     using NUnit.Framework;
@@ -175,6 +176,49 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                 actionRan,
                 "TestIMGUIExecutor.Run should invoke the action and complete on a repainting editor."
             );
+        }
+
+        [TestCase(EventType.Layout)]
+        [TestCase(EventType.MouseDown)]
+        [TestCase(EventType.MouseDrag)]
+        [TestCase(EventType.MouseUp)]
+        [TestCase(EventType.Repaint)]
+        public void ThrowingActionLeavesTheNextDrawClean(EventType failurePass)
+        {
+            Event incoming = Event.current;
+            InvalidOperationException failure = new("Draw failed");
+            bool failed = false;
+            bool ranAgain = false;
+
+            void Draw()
+            {
+                ranAgain |= failed;
+                GUILayout.Label("First draw");
+                if (Event.current.type == failurePass)
+                {
+                    failed = true;
+                    throw failure;
+                }
+            }
+
+            IEnumerator runner = TestIMGUIExecutor.RunMouseDrag(Draw, Vector2.zero, Vector2.one);
+            InvalidOperationException caught = Assert.Throws<InvalidOperationException>(() =>
+                DrainEnumerator(runner)
+            );
+
+            Assert.That(caught, Is.SameAs(failure));
+            Assert.That(ranAgain, Is.False);
+            Assert.That(Event.current, Is.SameAs(incoming));
+            bool repainted = false;
+            DrainEnumerator(
+                TestIMGUIExecutor.Run(() =>
+                {
+                    GUILayout.Label("Next draw");
+                    repainted |= Event.current.type == EventType.Repaint;
+                })
+            );
+            Assert.That(repainted, Is.True);
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]

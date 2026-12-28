@@ -607,12 +607,24 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             string previous = null;
             for (float x = row.x + 2f; x < row.xMax; x += 8f)
             {
-                string text;
+                string text = null;
+                void ReadOnPress()
+                {
+                    bool pressed = Event.current.type == EventType.MouseDown;
+                    draw();
+                    if (pressed)
+                    {
+                        text = TestIMGUIExecutor.GetEditedText();
+                        // Unity 2021.3 and 2022.3 need a window to repaint a focused text field.
+                        GUIUtility.keyboardControl = 0;
+                        EditorGUIUtility.editingTextField = false;
+                    }
+                }
+
                 try
                 {
                     Vector2 position = new(x, row.center.y);
-                    Drain(TestIMGUIExecutor.RunMouseDrag(draw, position, position));
-                    text = TestIMGUIExecutor.GetEditedText();
+                    Drain(TestIMGUIExecutor.RunMouseDrag(ReadOnPress, position, position));
                 }
                 finally
                 {
