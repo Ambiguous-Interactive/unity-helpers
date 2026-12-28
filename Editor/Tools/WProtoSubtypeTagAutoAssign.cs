@@ -156,6 +156,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 return;
             }
 
+            bool wasRunning = _running;
             _running = true;
             try
             {
@@ -175,8 +176,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
             }
             finally
             {
-                // Always clear the running flag so one failure cannot disable future assignment.
-                _running = false;
+                // Restore the running flag so one failure cannot disable future assignment.
+                _running = wasRunning;
             }
         }
     }

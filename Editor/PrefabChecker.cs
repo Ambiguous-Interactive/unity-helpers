@@ -1226,12 +1226,19 @@ namespace WallstopStudios.UnityHelpers.Editor
                 }
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    GUI.enabled = _offerAutoFixes;
-                    if (GUILayout.Button("Fix Missing Scripts"))
+                    bool wasEnabled = GUI.enabled;
+                    GUI.enabled = wasEnabled && _offerAutoFixes;
+                    try
                     {
-                        FixMissingScripts();
+                        if (GUILayout.Button("Fix Missing Scripts"))
+                        {
+                            FixMissingScripts();
+                        }
                     }
-                    GUI.enabled = true;
+                    finally
+                    {
+                        GUI.enabled = wasEnabled;
+                    }
                     if (GUILayout.Button("Export Report (JSON)"))
                     {
                         ExportLastReport();

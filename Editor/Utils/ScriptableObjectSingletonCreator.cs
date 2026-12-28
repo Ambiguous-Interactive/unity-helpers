@@ -130,6 +130,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             {
                 return;
             }
+            bool wasEnsuring = _isEnsuring;
             _isEnsuring = true;
             bool anyChanges = false;
             bool retryRequested = false;
@@ -365,7 +366,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             }
             finally
             {
-                _isEnsuring = false;
+                _isEnsuring = wasEnsuring;
             }
 
             bool foldersDeleted = false;

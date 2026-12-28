@@ -287,6 +287,167 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
         /// The documented usage hands RemoveTag a cached buffer, so an OnTagRemoved subscriber
         /// that dispels a second condition re-enters with the very list the outer call is walking.
         /// </summary>
+        [TestCase(true, true, true, null, false, TestName = "RemoveTag.Mixed.Shared")]
+        [TestCase(true, false, true, null, false, TestName = "RemoveTag.Loose.Shared")]
+        [TestCase(false, true, true, null, false, TestName = "RemoveTag.Tracked.Shared")]
+        [TestCase(true, true, false, null, false, TestName = "RemoveTag.Mixed.Independent")]
+        [TestCase(true, false, false, null, false, TestName = "RemoveTag.Loose.Independent")]
+        [TestCase(true, true, true, StunnedTag, false, TestName = "RemoveTag.Mixed.OuterFailure")]
+        [TestCase(true, false, true, RootedTag, false, TestName = "RemoveTag.Loose.NestedFailure")]
+        [TestCase(true, true, true, null, true, TestName = "RemoveTag.Mixed.InactiveDestruction")]
+        public void RemovalRestoresTheOuterResultAfterTheFinalNotification(
+            bool loose,
+            bool tracked,
+            bool shared,
+            string throwingTag,
+            bool destroy
+        )
+        {
+            GameObject owner = CreateTrackedGameObject("Tags");
+            if (destroy)
+            {
+                owner.SetActive(false);
+                owner = Track(Object.Instantiate(owner));
+            }
+            TagHandler handler = owner.AddComponent<TagHandler>();
+            AttributeEffect stun = CreateEffect("Stun", e => e.effectTags.Add(StunnedTag));
+            AttributeEffect root = CreateEffect("Root", e => e.effectTags.Add(RootedTag));
+            EffectHandle first = EffectHandle.CreateInstance(stun);
+            EffectHandle second = EffectHandle.CreateInstance(root);
+            if (loose)
+            {
+                handler.ApplyTag(StunnedTag);
+            }
+            if (tracked)
+            {
+                handler.ForceApplyTags(first);
+            }
+            handler.ForceApplyTags(second);
+            Assert.IsTrue(handler.TryGetTagCount(StunnedTag, out int initial));
+            Assert.AreEqual(loose && tracked ? 2 : 1, initial);
+
+            List<EffectHandle> outer = new() { second };
+            List<EffectHandle> nested = shared ? outer : new List<EffectHandle>();
+            List<string> order = new();
+            System.InvalidOperationException failure = new("Interrupted dispel");
+            bool nestedResult = false;
+            void OnRemoved(string key)
+            {
+                order.Add(key);
+                if (string.Equals(key, StunnedTag, System.StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        Assert.AreSame(nested, handler.RemoveTag(RootedTag, nested));
+                    }
+                    finally
+                    {
+                        nestedResult = nested.Count == 1 && nested[0].Equals(second);
+                    }
+                }
+                else if (destroy)
+                {
+                    Object.DestroyImmediate(owner); // UNH-SUPPRESS UNH001: retire the owner before the outer callback returns
+                }
+                if (string.Equals(key, throwingTag, System.StringComparison.Ordinal))
+                {
+                    throw failure;
+                }
+            }
+
+            handler.OnTagRemoved += OnRemoved;
+            try
+            {
+                if (throwingTag == null)
+                {
+                    Assert.AreSame(outer, handler.RemoveTag(StunnedTag, outer));
+                }
+                else
+                {
+                    Assert.AreSame(
+                        failure,
+                        Assert.Throws<System.InvalidOperationException>(() =>
+                            handler.RemoveTag(StunnedTag, outer)
+                        )
+                    );
+                }
+            }
+            finally
+            {
+                handler.OnTagRemoved -= OnRemoved;
+            }
+
+            Assert.IsTrue(nestedResult);
+            CollectionAssert.AreEqual(new[] { StunnedTag, RootedTag }, order);
+            if (destroy)
+            {
+                Assert.IsTrue(handler == null);
+            }
+            Assert.IsFalse(handler.HasTag(StunnedTag));
+            Assert.IsFalse(handler.HasTag(RootedTag));
+            Assert.IsEmpty(handler.GetHandlesWithTag(StunnedTag));
+            Assert.IsEmpty(handler.GetHandlesWithTag(RootedTag));
+            Assert.IsFalse(handler.ForceRemoveTags(first));
+            Assert.IsFalse(handler.ForceRemoveTags(second));
+            CollectionAssert.AreEqual(
+                tracked ? new[] { first } : System.Array.Empty<EffectHandle>(),
+                outer
+            );
+        }
+
+        [Test]
+        public void RemovalPreservesTheFirstFailureAndRestoresItsBufferAfterASecondFailure()
+        {
+            TagHandler handler = CreateTrackedGameObject("Tags", typeof(TagHandler))
+                .GetComponent<TagHandler>();
+            AttributeEffect stun = CreateEffect("Stun", e => e.effectTags.Add(StunnedTag));
+            AttributeEffect root = CreateEffect("Root", e => e.effectTags.Add(RootedTag));
+            EffectHandle first = EffectHandle.CreateInstance(stun);
+            EffectHandle second = EffectHandle.CreateInstance(root);
+            handler.ApplyTag(StunnedTag);
+            handler.ForceApplyTags(first);
+            handler.ForceApplyTags(second);
+            List<EffectHandle> buffer = new();
+            System.InvalidOperationException failure = new("Failed on the tracked tag");
+            void FailOnCount(string tag, uint count)
+            {
+                throw failure;
+            }
+            void FailAfterNestedRemoval(string tag)
+            {
+                if (string.Equals(tag, StunnedTag, System.StringComparison.Ordinal))
+                {
+                    handler.RemoveTag(RootedTag, buffer);
+                    throw new System.ArgumentException("Failed on the last removal");
+                }
+            }
+
+            handler.OnTagCountChanged += FailOnCount;
+            handler.OnTagRemoved += FailAfterNestedRemoval;
+            try
+            {
+                ExpectWallstopLog(
+                    LogType.Error,
+                    new System.Text.RegularExpressions.Regex(
+                        "Effect teardown raised a second exception"
+                    )
+                );
+                Assert.AreSame(
+                    failure,
+                    Assert.Throws<System.InvalidOperationException>(() =>
+                        handler.RemoveTag(StunnedTag, buffer)
+                    )
+                );
+            }
+            finally
+            {
+                handler.OnTagRemoved -= FailAfterNestedRemoval;
+                handler.OnTagCountChanged -= FailOnCount;
+            }
+            Assert.IsEmpty(handler.GetActiveTags());
+            CollectionAssert.AreEqual(new[] { first }, buffer);
+        }
+
         [UnityTest]
         public IEnumerator RemoveTagSurvivesAReentrantCallSharingTheBuffer()
         {

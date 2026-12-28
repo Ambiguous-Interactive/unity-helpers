@@ -764,24 +764,31 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.UnityMethodAnalyzer
                 padding = new RectOffset(12, 12, 4, 4),
             };
 
-            GUI.enabled = analyzeEnabled;
-
-            string buttonText = isNarrowLayout ? "Refresh" : "Refresh Report";
-            float buttonWidth = isNarrowLayout ? 95f : 130f;
-
-            if (GUILayout.Button(buttonText, analyzeButtonStyle, GUILayout.Width(buttonWidth)))
+            bool wasEnabled = GUI.enabled;
+            try
             {
-                StartAnalysis();
-            }
+                GUI.enabled = wasEnabled && analyzeEnabled;
 
-            GUI.enabled = !EditorApplication.isCompiling;
-            if (GUILayout.Button("Recompile Scripts", GUILayout.Width(120)))
-            {
-                UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation();
-                _statusMessage =
-                    "Compilation requested. Refresh the report after compilation finishes.";
+                string buttonText = isNarrowLayout ? "Refresh" : "Refresh Report";
+                float buttonWidth = isNarrowLayout ? 95f : 130f;
+
+                if (GUILayout.Button(buttonText, analyzeButtonStyle, GUILayout.Width(buttonWidth)))
+                {
+                    StartAnalysis();
+                }
+
+                GUI.enabled = wasEnabled && !EditorApplication.isCompiling;
+                if (GUILayout.Button("Recompile Scripts", GUILayout.Width(120)))
+                {
+                    UnityEditor.Compilation.CompilationPipeline.RequestScriptCompilation();
+                    _statusMessage =
+                        "Compilation requested. Refresh the report after compilation finishes.";
+                }
             }
-            GUI.enabled = true;
+            finally
+            {
+                GUI.enabled = wasEnabled;
+            }
 
             if (_isAnalyzing)
             {

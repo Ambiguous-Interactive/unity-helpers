@@ -1069,16 +1069,17 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             WInLineEditorAttribute inlineAttribute = (WInLineEditorAttribute)attribute;
 
             float height;
+            bool wasCalculatingHeight = _isCalculatingHeight;
+            _isCalculatingHeight = true;
             try
             {
-                _isCalculatingHeight = true;
                 height = inlineAttribute.DrawObjectField
                     ? EditorGUI.GetPropertyHeight(property, label, false)
                     : EditorGUIUtility.singleLineHeight;
             }
             finally
             {
-                _isCalculatingHeight = false;
+                _isCalculatingHeight = wasCalculatingHeight;
             }
 
             Object value = property.hasMultipleDifferentValues

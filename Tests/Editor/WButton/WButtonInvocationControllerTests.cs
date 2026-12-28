@@ -21,6 +21,66 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
     [NUnit.Framework.Category("Integration")]
     public sealed class WButtonInvocationControllerTests : CommonTestBase
     {
+        private static IEnumerable<TestCaseData> UntouchedArgumentCases()
+        {
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveInt),
+                0
+            ).SetName("Untouched.Int.PassesZero");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveBool),
+                false
+            ).SetName("Untouched.Bool.PassesFalse");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveFloat),
+                0f
+            ).SetName("Untouched.Float.PassesZero");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveDay),
+                DayOfWeek.Sunday
+            ).SetName("Untouched.Enum.PassesTheZeroMember");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveVector),
+                Vector3.zero
+            ).SetName("Untouched.Vector3.PassesZero");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveColor),
+                Color.white
+            ).SetName("Untouched.Color.PassesWhite");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveRotation),
+                Quaternion.identity
+            ).SetName("Untouched.Quaternion.PassesIdentity");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveGuid),
+                Guid.Empty
+            ).SetName("Untouched.Guid.PassesEmpty");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveRange),
+                new RangeInt()
+            ).SetName("Untouched.Struct.PassesItsDefault");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveNullable),
+                null
+            ).SetName("Untouched.Nullable.PassesNull");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveCurve),
+                0.5f
+            ).SetName("Untouched.Curve.PassesTheShownLine");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveDefaultVector),
+                Vector3.zero
+            ).SetName("Untouched.Vector3DeclaredDefault.PassesZero");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveDefaultRange),
+                new RangeInt()
+            ).SetName("Untouched.StructDeclaredDefault.PassesItsDefault");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveOptionalCurve),
+                null
+            ).SetName("Untouched.OptionalCurve.PassesNull");
+        }
+
         private static IEnumerator WaitUntil(Func<bool> condition, float timeoutSeconds)
         {
             float endTime = Time.realtimeSinceStartup + timeoutSeconds;
@@ -32,6 +92,34 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 }
                 yield return null;
             }
+        }
+
+        [TestCaseSource(nameof(UntouchedArgumentCases))]
+        public void UntouchedArgumentReceivesTheShownValue(string methodName, object expected)
+        {
+            WButtonUntouchedArgumentsTarget target =
+                CreateScriptableObject<WButtonUntouchedArgumentsTarget>();
+            WButtonMethodMetadata metadata = WButtonMetadataCache
+                .GetMetadata(typeof(WButtonUntouchedArgumentsTarget))
+                .First(candidate =>
+                    string.Equals(candidate.Method.Name, methodName, StringComparison.Ordinal)
+                );
+            WButtonMethodState methodState = WButtonStateRepository
+                .GetOrCreate(target)
+                .GetOrCreateMethodState(metadata);
+            WButtonMethodContext context = new(
+                metadata,
+                new[] { methodState },
+                new UnityEngine.Object[] { target }
+            );
+
+            context.MarkTriggered();
+            WButtonInvocationController.ProcessTriggeredMethods(
+                new List<WButtonMethodContext> { context }
+            );
+
+            Assert.That(target.calls, Is.EqualTo(1));
+            Assert.That(target.received, Is.EqualTo(expected));
         }
 
         [UnityTest]

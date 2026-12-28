@@ -13,6 +13,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using System.Text.Json.Serialization;
     using System.Text.Json.Serialization.Metadata;
     using NUnit.Framework;
+    using UnityEngine;
+    using UnityEngine.Serialization;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
@@ -121,6 +123,53 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 );
                 Assert.AreEqual(default(WJsonSampleSave), generated);
             }
+        }
+
+        [TestCase("Normal", true, TestName = "UnityFields.Normal")]
+        [TestCase("Pretty", true, TestName = "UnityFields.Pretty")]
+        [TestCase("Fast", false, TestName = "UnityFields.Fast")]
+        [TestCase("FastPoco", false, TestName = "UnityFields.FastPoco")]
+        public void NonPublicUnityFieldsRequireJsonInclude(string preset, bool includesPublicFields)
+        {
+            JsonSerializerOptions options = preset switch
+            {
+                "Normal" => Serializer.CreateNormalJsonOptions(),
+                "Pretty" => Serializer.CreatePrettyJsonOptions(),
+                "Fast" => Serializer.CreateFastJsonOptions(),
+                "FastPoco" => Serializer.CreateFastPocoJsonOptions(),
+                _ => throw new ArgumentOutOfRangeException(nameof(preset)),
+            };
+            const string Released =
+                "{\"level\":95,\"wins\":7,\"score\":21,\"_coins\":12,\"lives\":3}";
+            PlayerSave save = Serializer.JsonDeserialize<PlayerSave>(Released, options: options);
+            Assert.AreEqual(95, save.Level);
+            Assert.AreEqual(7, save.wins);
+            Assert.AreEqual(0, save.score);
+            Assert.AreEqual(0, save.Coins);
+            Assert.AreEqual(includesPublicFields ? 3 : 0, save.lives);
+
+            PlayerSave next = new()
+            {
+                Level = save.Level + 1,
+                wins = save.wins + 1,
+                score = 13,
+                Coins = 11,
+                lives = 4,
+            };
+            string text = Serializer.JsonStringify(next, options);
+            using JsonDocument file = JsonDocument.Parse(text);
+            JsonElement root = file.RootElement;
+            Assert.AreEqual(96, root.GetProperty("level").GetInt32());
+            Assert.AreEqual(8, root.GetProperty("wins").GetInt32());
+            Assert.IsFalse(root.TryGetProperty("_currentLevel", out _));
+            Assert.IsFalse(root.TryGetProperty("score", out _));
+            Assert.IsFalse(root.TryGetProperty("_coins", out _));
+            Assert.AreEqual(includesPublicFields, root.TryGetProperty("lives", out _));
+
+            PlayerSave restored = Serializer.JsonDeserialize<PlayerSave>(text, options: options);
+            Assert.AreEqual(96, restored.Level);
+            Assert.AreEqual(8, restored.wins);
+            Assert.AreEqual(includesPublicFields ? 4 : 0, restored.lives);
         }
 
         [Test]
@@ -475,6 +524,37 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 #endif
+
+        [Serializable]
+        private sealed class PlayerSave
+        {
+            internal int Level
+            {
+                get => _currentLevel;
+                set => _currentLevel = value;
+            }
+
+            internal int Coins
+            {
+                get => _coins;
+                set => _coins = value;
+            }
+
+            public int lives;
+
+            [SerializeField]
+            internal int score;
+
+            [SerializeField, JsonInclude]
+            internal int wins;
+
+            [SerializeField]
+            private int _coins;
+
+            [FormerlySerializedAs("level")]
+            [SerializeField, JsonInclude, JsonPropertyName("level")]
+            private int _currentLevel;
+        }
 
         private sealed class PayloadFactory : JsonConverterFactory
         {

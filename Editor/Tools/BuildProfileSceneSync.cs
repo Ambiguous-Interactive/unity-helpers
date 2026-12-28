@@ -66,6 +66,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
             }
 
             int updated = 0;
+            bool wasSynchronizing = _synchronizing;
             _synchronizing = true;
             try
             {
@@ -150,7 +151,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
             }
             finally
             {
-                _synchronizing = false;
+                _synchronizing = wasSynchronizing;
             }
         }
 

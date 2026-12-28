@@ -139,6 +139,53 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual((Health, 105f, 100f), stats.notifications[1]);
         }
 
+        [TestCase(true, false, TestName = "DestroyedStats.HandleRemoval")]
+        [TestCase(false, false, TestName = "DestroyedStats.InstantEffect")]
+        [TestCase(false, true, TestName = "DestroyedStats.ModificationList")]
+        public void FieldChangesStopWhenTheirRecipientIsDestroyed(bool tracked, bool useList)
+        {
+            TestAttributesComponent stats = CreateStats();
+            Attribute health = stats.health;
+            Attribute armor = stats.armor;
+            AttributeEffect effect = CreateHealthGrant();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 7f)
+            );
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            if (tracked)
+            {
+                stats.ForceApplyAttributeModifications(handle);
+                Assert.AreEqual(105f, health.CurrentValue);
+                Assert.AreEqual(57f, armor.CurrentValue);
+            }
+
+            int notifications = 0;
+            stats.OnAttributeModified += (_, _, _) =>
+            {
+                if (++notifications == 1)
+                {
+                    Object.DestroyImmediate(stats); // UNH-SUPPRESS UNH001: exercise destruction during the first field callback
+                }
+            };
+            if (tracked)
+            {
+                stats.ForceRemoveAttributeModifications(handle);
+            }
+            else if (useList)
+            {
+                stats.ApplyAttributeModifications(effect.modifications, null);
+            }
+            else
+            {
+                stats.ForceApplyAttributeModifications(effect);
+            }
+
+            Assert.IsTrue(stats == null);
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(tracked ? 100f : 105f, health.CurrentValue);
+            Assert.AreEqual(50f, armor.CurrentValue);
+        }
+
         [Test]
         public void RemovalRestoresTheGrantEvenAfterTheDefinitionIsDestroyed()
         {
@@ -1037,6 +1084,61 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.IsFalse(tags.HasTag(tag));
             Assert.AreEqual(100f, stats.health.CurrentValue);
             Assert.AreEqual(4, stats.notifications.Count);
+        }
+
+        [TestCase(Health, 100f, 0, TestName = "PeriodicLookup.CancelFirst")]
+        [TestCase(Armor, 95f, 1, TestName = "PeriodicLookup.CancelSecond")]
+        public void CancellingDuringLookupStopsTheCurrentAndLaterChanges(
+            string field,
+            float expectedHealth,
+            int expectedNotifications
+        )
+        {
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            AttributeEffect effect = CreateEffect(
+                nameof(CancellingDuringLookupStopsTheCurrentAndLaterChanges)
+            );
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.periodicEffects.Add(
+                new PeriodicEffectDefinition
+                {
+                    interval = 1f,
+                    modifications = new List<AttributeModification>
+                    {
+                        new(Health, ModificationAction.Addition, -5f),
+                        new(Armor, ModificationAction.Addition, -7f),
+                    },
+                }
+            );
+            Assert.IsTrue(handler.TryApplyEffect(effect, out EffectHandle handle));
+            Dictionary<string, Func<object, Attribute>> getters =
+                AttributeUtilities.GetOptimizedAttributeFields(typeof(TestAttributesComponent));
+            Assert.IsTrue(getters.TryGetValue(field, out Func<object, Attribute> original));
+            try
+            {
+                getters[field] = owner =>
+                {
+                    getters[field] = original;
+                    handle.Remove();
+                    return original(owner);
+                };
+                Assert.AreEqual(1, handler.ProcessPeriodicEffects(Time.time, 0f));
+            }
+            finally
+            {
+                getters[field] = original;
+            }
+
+            Assert.IsFalse(handler.IsHandleActive(handle));
+            Assert.AreEqual(0, handler.ProcessPeriodicEffects(Time.time + 1f, 1f));
+            Assert.AreEqual(expectedHealth, stats.health.CurrentValue);
+            Assert.AreEqual(50f, stats.armor.CurrentValue);
+            Assert.AreEqual(expectedNotifications, stats.notifications.Count);
+            if (0 < expectedNotifications)
+            {
+                Assert.AreEqual((Health, 100f, expectedHealth), stats.notifications[0]);
+            }
         }
 
         [Test]

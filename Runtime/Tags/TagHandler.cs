@@ -9,6 +9,10 @@ namespace WallstopStudios.UnityHelpers.Tags
     using Core.Extension;
     using UnityEngine;
     using Utils;
+    using TagCounts = System.Collections.Generic.Dictionary<
+        string,
+        WallstopStudios.UnityHelpers.Tags.TagCount
+    >;
 
     /// <summary>
     /// Tag system for gameplay state: applies, counts, and queries string-based tags on a GameObject.
@@ -82,6 +86,8 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </summary>
         public event Action<string, uint> OnTagCountChanged;
 
+        internal event Action OnActivating;
+
         /// <summary>
         /// Gets a read-only collection of all currently active tags (tags with count > 0).
         /// </summary>
@@ -90,8 +96,10 @@ namespace WallstopStudios.UnityHelpers.Tags
         [SerializeField]
         private List<string> _initialEffectTags = new();
 
-        private readonly Dictionary<string, uint> _tagCount = new(StringComparer.Ordinal);
+        private readonly TagCounts _tagCount = new(StringComparer.Ordinal);
         private readonly Dictionary<long, EffectHandle> _effectHandles = new();
+        private LinkedListNode<Action> _pendingTags;
+        private bool _awakened;
         private bool _retired;
 
         private readonly Dictionary<long, PooledResource<List<string>>> _appliedTagsByHandle =
@@ -460,9 +468,9 @@ namespace WallstopStudios.UnityHelpers.Tags
                 return false;
             }
 
-            if (_tagCount.TryGetValue(effectTag, out uint uintCount))
+            if (_tagCount.TryGetValue(effectTag, out TagCount counts))
             {
-                count = unchecked((int)uintCount);
+                count = unchecked((int)counts.total);
                 return true;
             }
 
@@ -509,9 +517,9 @@ namespace WallstopStudios.UnityHelpers.Tags
                 target.Capacity = tagCount;
             }
 
-            foreach (KeyValuePair<string, uint> entry in _tagCount)
+            foreach (KeyValuePair<string, TagCount> entry in _tagCount)
             {
-                if (entry.Value == 0)
+                if (entry.Value.total == 0)
                 {
                     continue;
                 }
@@ -575,13 +583,24 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <param name="effectTag">The literal tag key to apply. Null and empty values are ignored.</param>
         public void ApplyTag(string effectTag)
         {
-            InternalApplyTag(effectTag);
+            if (!RetireIfDestroyed())
+            {
+                InternalApplyTag(effectTag);
+            }
         }
 
         /// <summary>
         /// Removes current contributing effect applications and untracked instances of the specified tag.
         /// </summary>
-        /// <remarks>Tracked applications created during removal callbacks remain active, including reapplications of the same handle.</remarks>
+        /// <remarks>
+        /// Tracked applications created during removal callbacks remain active, including
+        /// reapplications of the same handle. A handle leaves tag queries before its first
+        /// removal callback. Each of its tags keeps its count until its turn to be removed.
+        /// A callback can renew a different tag without losing the replacement. Untracked
+        /// instances of the requested tag are cleared after the tracked applications.
+        /// If a callback reuses the same result buffer, the outer call restores its own
+        /// handles after the last notification, including an empty result or a failed call.
+        /// </remarks>
         /// <param name="effectTag">The tag to remove.</param>
         /// <param name="buffer">
         /// Optional list that receives the handles whose effects applied <paramref name="effectTag"/>.
@@ -601,7 +620,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </example>
         public List<EffectHandle> RemoveTag(string effectTag, List<EffectHandle> buffer = null)
         {
-            if (string.IsNullOrEmpty(effectTag))
+            if (RetireIfDestroyed() || string.IsNullOrEmpty(effectTag))
             {
                 if (buffer != null)
                 {
@@ -612,78 +631,49 @@ namespace WallstopStudios.UnityHelpers.Tags
                 return new List<EffectHandle>(0);
             }
 
-            List<EffectHandle> target = buffer;
-            if (target != null)
-            {
-                target.Clear();
-            }
-
+            List<EffectHandle> target = GetHandlesWithTag(effectTag, buffer);
             Exception firstFailure = null;
-            int handleCount = _effectHandles.Count;
-            if (0 < handleCount)
+            List<(EffectHandle handle, PooledResource<List<string>> owner)> scratch = null;
+            using PooledResource<
+                List<(EffectHandle handle, PooledResource<List<string>> owner)>
+            > scratchLease =
+                0 < target.Count
+                    ? Buffers<(EffectHandle handle, PooledResource<List<string>> owner)>.List.Get(
+                        out scratch
+                    )
+                    : default;
+
+            if (scratch != null)
             {
-                int estimatedCapacity = Math.Min(handleCount, 8);
-                foreach (EffectHandle handle in _effectHandles.Values)
+                foreach (EffectHandle handle in target)
                 {
-                    if (HasAppliedTag(handle.id, effectTag))
+                    if (
+                        _appliedTagsByHandle.TryGetValue(
+                            handle.id,
+                            out PooledResource<List<string>> owner
+                        )
+                    )
                     {
-                        target ??= new List<EffectHandle>(estimatedCapacity);
-                        target.Add(handle);
+                        scratch.Add((handle, owner));
                     }
                 }
-
-                if (target != null && 0 < target.Count)
+                foreach ((EffectHandle handle, PooledResource<List<string>> owner) entry in scratch)
                 {
-                    // Snapshot the buffer before callbacks can reenter and replace its contents.
-                    using PooledResource<
-                        List<(EffectHandle handle, PooledResource<List<string>> owner)>
-                    > scratchLease = Buffers<(
-                        EffectHandle handle,
-                        PooledResource<List<string>> owner
-                    )>.List.Get(
-                        out List<(EffectHandle handle, PooledResource<List<string>> owner)> scratch
-                    );
-                    foreach (EffectHandle handle in target)
+                    if (!entry.owner.IsHeld)
                     {
-                        if (
-                            _appliedTagsByHandle.TryGetValue(
-                                handle.id,
-                                out PooledResource<List<string>> owner
-                            )
-                        )
-                        {
-                            scratch.Add((handle, owner));
-                        }
+                        continue;
                     }
-                    foreach (
-                        (EffectHandle handle, PooledResource<List<string>> owner) entry in scratch
-                    )
+                    try
                     {
-                        if (!entry.owner.IsHeld)
-                        {
-                            continue;
-                        }
-                        try
-                        {
-                            _ = ForceRemoveTags(entry.handle);
-                        }
-                        catch (Exception handleFailure)
-                        {
-                            firstFailure = TeardownFailures.KeepFirst(
-                                this,
-                                firstFailure,
-                                handleFailure
-                            );
-                        }
+                        _ = ForceRemoveTags(entry.handle);
                     }
-
-                    // Restore this call's results after reentrant calls reuse the caller buffer.
-                    target.Clear();
-                    foreach (
-                        (EffectHandle handle, PooledResource<List<string>> owner) entry in scratch
-                    )
+                    catch (Exception handleFailure)
                     {
-                        target.Add(entry.handle);
+                        firstFailure = TeardownFailures.KeepFirst(
+                            this,
+                            firstFailure,
+                            handleFailure
+                        );
                     }
                 }
             }
@@ -696,13 +686,27 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 firstFailure = TeardownFailures.KeepFirst(this, firstFailure, tagFailure);
             }
+            finally
+            {
+                // The last removal callback can reuse the buffer even for an empty result.
+                target.Clear();
+                if (scratch != null)
+                {
+                    foreach (
+                        (EffectHandle handle, PooledResource<List<string>> owner) entry in scratch
+                    )
+                    {
+                        target.Add(entry.handle);
+                    }
+                }
+            }
 
             if (firstFailure != null)
             {
                 ExceptionDispatchInfo.Capture(firstFailure).Throw();
             }
 
-            return target ?? new List<EffectHandle>(0);
+            return target;
         }
 
         /// <summary>
@@ -734,35 +738,12 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <param name="handle">The effect handle containing tags to apply.</param>
         public void ForceApplyTags(EffectHandle handle)
         {
-            long id = handle.id;
-            if (_retired || !_effectHandles.TryAdd(id, handle))
+            PooledResource<List<string>> applied = ApplyHandleTags(handle);
+            // Direct calls can hold a lease without an EffectHandler watching the target.
+            if (!_awakened && applied.IsHeld)
             {
-                return;
-            }
-
-            PooledResource<List<string>> appliedLease = Buffers<string>.List.Get(out _);
-            _appliedTagsByHandle[id] = appliedLease;
-            try
-            {
-                ApplyTrackedEffectTags(handle.effect, appliedLease);
-            }
-            catch (Exception applyFailure)
-            {
-                // Undo only tags this call raised; reentrant teardown may already have unwound them.
-                if (appliedLease.IsHeld && _effectHandles.Remove(id))
-                {
-                    try
-                    {
-                        RemoveTrackedTags(id);
-                    }
-                    catch (Exception unwindFailure)
-                    {
-                        // Preserve the application failure while logging secondary teardown failures.
-                        _ = TeardownFailures.KeepFirst(this, applyFailure, unwindFailure);
-                    }
-                }
-
-                throw;
+                _pendingTags ??= new LinkedListNode<Action>(CheckForDestruction);
+                PendingEffectCleanup.Watch(_pendingTags);
             }
         }
 
@@ -788,13 +769,13 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </remarks>
         public bool ForceRemoveTags(EffectHandle handle)
         {
-            long id = handle.id;
-            if (!_effectHandles.Remove(id))
+            PooledResource<List<string>> lease = DetachTags(handle);
+            if (lease.resource == null)
             {
                 return false;
             }
 
-            RemoveTrackedTags(id);
+            RemoveTrackedTags(lease);
             return true;
         }
 
@@ -820,8 +801,119 @@ namespace WallstopStudios.UnityHelpers.Tags
             return new ActiveTagEnumerable(_tagCount);
         }
 
+        // The dictionary owns the lease. A copy identifies the grant even if a callback reuses the list.
+        internal PooledResource<List<string>> ApplyHandleTags(EffectHandle handle)
+        {
+            long id = handle.id;
+            if (RetireIfDestroyed() || !_effectHandles.TryAdd(id, handle))
+            {
+                return default;
+            }
+
+            PooledResource<List<string>> appliedLease = Buffers<string>.List.Get(out _);
+            _appliedTagsByHandle[id] = appliedLease;
+            try
+            {
+                ApplyTrackedEffectTags(handle.effect, appliedLease);
+            }
+            catch (Exception applyFailure)
+            {
+                // Undo only tags this call raised; reentrant teardown may already have unwound them.
+                if (appliedLease.IsHeld)
+                {
+                    try
+                    {
+                        _ = ForceRemoveTags(handle);
+                    }
+                    catch (Exception unwindFailure)
+                    {
+                        // Preserve the application failure while logging secondary teardown failures.
+                        _ = TeardownFailures.KeepFirst(this, applyFailure, unwindFailure);
+                    }
+                }
+
+                throw;
+            }
+            return appliedLease;
+        }
+
+        internal PooledResource<List<string>> DetachTags(EffectHandle handle)
+        {
+            if (
+                RetireIfDestroyed()
+                || !_effectHandles.Remove(handle.id)
+                || !_appliedTagsByHandle.Remove(handle.id, out PooledResource<List<string>> lease)
+            )
+            {
+                return default;
+            }
+
+            if (_pendingTags != null && _appliedTagsByHandle.Count == 0)
+            {
+                PendingEffectCleanup.Cancel(_pendingTags);
+            }
+            return lease;
+        }
+
+        internal void RemoveTrackedTags(PooledResource<List<string>> lease)
+        {
+            using (lease)
+            {
+                if (RetireIfDestroyed())
+                {
+                    return;
+                }
+
+                Exception firstFailure = null;
+                foreach (string effectTag in lease.resource)
+                {
+                    try
+                    {
+                        RemoveTrackedTag(effectTag);
+                    }
+                    catch (Exception tagFailure)
+                    {
+                        firstFailure = TeardownFailures.KeepFirst(this, firstFailure, tagFailure);
+                    }
+                }
+
+                if (firstFailure != null)
+                {
+                    ExceptionDispatchInfo.Capture(firstFailure).Throw();
+                }
+            }
+        }
+
+        internal void ReleaseDestroyedTags()
+        {
+            PendingEffectCleanup.Cancel(_pendingTags);
+            OnActivating = null;
+            _retired = true;
+            if (_appliedTagsByHandle.Count == 0)
+            {
+                _effectHandles.Clear();
+                _tagCount.Clear();
+                return;
+            }
+            using PooledResource<List<PooledResource<List<string>>>> lease = Buffers<
+                PooledResource<List<string>>
+            >.List.Get(out List<PooledResource<List<string>>> snapshots);
+            snapshots.AddRange(_appliedTagsByHandle.Values);
+            _appliedTagsByHandle.Clear();
+            _effectHandles.Clear();
+            _tagCount.Clear();
+            foreach (PooledResource<List<string>> snapshot in snapshots)
+            {
+                snapshot.Dispose();
+            }
+        }
+
         private void Awake()
         {
+            _awakened = true;
+            PendingEffectCleanup.Cancel(_pendingTags);
+            // The original handler can have been destroyed while this object was inactive.
+            OnActivating?.Invoke();
             if (_initialEffectTags is { Count: > 0 })
             {
                 foreach (string effectTag in _initialEffectTags)
@@ -831,70 +923,106 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
         }
 
-        private void InternalApplyTag(string effectTag)
+        private void CheckForDestruction()
         {
-            if (string.IsNullOrEmpty(effectTag))
+            _ = RetireIfDestroyed();
+        }
+
+        private bool RetireIfDestroyed()
+        {
+            // Unity can skip OnDestroy on never-active objects. Awake makes the usual path managed.
+            if (!_awakened && !_retired && this == null)
+            {
+                ReleaseDestroyedTags();
+            }
+
+            return _retired;
+        }
+
+        private void InternalApplyTag(string effectTag, List<string> applied = null)
+        {
+            if (_retired || string.IsNullOrEmpty(effectTag))
             {
                 return;
             }
-            NotifyTagApplied(effectTag, RaiseTagCount(effectTag));
-        }
 
-        private uint RaiseTagCount(string effectTag)
-        {
-            return _tagCount.AddOrUpdate(
-                effectTag,
-                static _ => 1U,
-                static (_, existing) => existing + 1
-            );
-        }
-
-        private void NotifyTagApplied(string effectTag, uint currentCount)
-        {
-            if (currentCount == 1)
+            if (!_tagCount.TryGetValue(effectTag, out TagCount counts))
             {
-                OnTagAdded?.Invoke(effectTag);
+                counts = default;
+            }
+
+            ++counts.total;
+            if (applied != null)
+            {
+                applied.Add(effectTag);
+                ++counts.tracked;
+            }
+
+            _tagCount[effectTag] = counts;
+            NotifyTagChange(effectTag, counts.total, added: counts.total == 1);
+        }
+
+        private void RemoveTrackedTag(string effectTag)
+        {
+            if (_tagCount.TryGetValue(effectTag, out TagCount counts) && 0 < counts.tracked)
+            {
+                SetRemainingCount(effectTag, counts.total - 1, counts.tracked - 1);
+            }
+        }
+
+        private void RemoveUntrackedTagInstances(string effectTag)
+        {
+            // A detached handle still owns each count until its removal loop reaches that tag.
+            if (
+                _tagCount.TryGetValue(effectTag, out TagCount counts)
+                && counts.tracked < counts.total
+            )
+            {
+                SetRemainingCount(effectTag, counts.tracked, counts.tracked);
+            }
+        }
+
+        private void SetRemainingCount(string effectTag, uint total, uint tracked)
+        {
+            if (total == 0)
+            {
+                _ = _tagCount.Remove(effectTag);
             }
             else
             {
-                OnTagCountChanged?.Invoke(effectTag, currentCount);
+                _tagCount[effectTag] = new TagCount(total, tracked);
             }
+
+            NotifyTagChange(effectTag, total, added: false);
         }
 
-        private void InternalRemoveTag(string effectTag, bool allInstances)
+        private void NotifyTagChange(string effectTag, uint total, bool added)
         {
-            if (!_tagCount.TryGetValue(effectTag, out uint count))
+            try
             {
-                return;
-            }
-
-            if (count != 0)
-            {
-                if (!allInstances)
+                if (added)
                 {
-                    --count;
+                    OnTagAdded?.Invoke(effectTag);
+                }
+                else if (total == 0)
+                {
+                    OnTagRemoved?.Invoke(effectTag);
                 }
                 else
                 {
-                    count = 0;
+                    OnTagCountChanged?.Invoke(effectTag, total);
                 }
             }
-
-            if (count == 0)
+            finally
             {
-                _ = _tagCount.Remove(effectTag);
-                OnTagRemoved?.Invoke(effectTag);
-            }
-            else
-            {
-                _tagCount[effectTag] = count;
-                OnTagCountChanged?.Invoke(effectTag, count);
+                // A subscriber may destroy this component and then throw or reenter.
+                _ = RetireIfDestroyed();
             }
         }
 
         private void ApplyEffectTags(AttributeEffect effect)
         {
-            if (_retired || effect == null)
+            if (RetireIfDestroyed() || effect == null)
             {
                 return;
             }
@@ -947,93 +1075,13 @@ namespace WallstopStudios.UnityHelpers.Tags
                     return;
                 }
 
-                if (string.IsNullOrEmpty(effectTag))
-                {
-                    continue;
-                }
-                uint currentCount = RaiseTagCount(effectTag);
-                applied.Add(effectTag);
-                NotifyTagApplied(effectTag, currentCount);
-            }
-        }
-
-        private void RemoveTrackedTags(long id)
-        {
-            if (!_appliedTagsByHandle.Remove(id, out PooledResource<List<string>> lease))
-            {
-                return;
-            }
-
-            using (lease)
-            {
-                Exception firstFailure = null;
-                foreach (string effectTag in lease.resource)
-                {
-                    try
-                    {
-                        InternalRemoveTag(effectTag, allInstances: false);
-                    }
-                    catch (Exception tagFailure)
-                    {
-                        firstFailure = TeardownFailures.KeepFirst(this, firstFailure, tagFailure);
-                    }
-                }
-
-                if (firstFailure != null)
-                {
-                    ExceptionDispatchInfo.Capture(firstFailure).Throw();
-                }
-            }
-        }
-
-        private void RemoveUntrackedTagInstances(string effectTag)
-        {
-            if (!_tagCount.TryGetValue(effectTag, out uint currentCount))
-            {
-                return;
-            }
-            uint trackedCount = 0;
-            foreach (PooledResource<List<string>> owner in _appliedTagsByHandle.Values)
-            {
-                foreach (string appliedTag in owner.resource)
-                {
-                    if (string.Equals(appliedTag, effectTag, StringComparison.Ordinal))
-                    {
-                        ++trackedCount;
-                    }
-                }
-            }
-            if (trackedCount == 0)
-            {
-                InternalRemoveTag(effectTag, allInstances: true);
-            }
-            else if (trackedCount < currentCount)
-            {
-                _tagCount[effectTag] = trackedCount;
-                OnTagCountChanged?.Invoke(effectTag, trackedCount);
+                InternalApplyTag(effectTag, applied);
             }
         }
 
         private void OnDestroy()
         {
-            _retired = true;
-            if (_appliedTagsByHandle.Count == 0)
-            {
-                _effectHandles.Clear();
-                _tagCount.Clear();
-                return;
-            }
-            using PooledResource<List<PooledResource<List<string>>>> lease = Buffers<
-                PooledResource<List<string>>
-            >.List.Get(out List<PooledResource<List<string>>> snapshots);
-            snapshots.AddRange(_appliedTagsByHandle.Values);
-            _appliedTagsByHandle.Clear();
-            _effectHandles.Clear();
-            _tagCount.Clear();
-            foreach (PooledResource<List<string>> snapshot in snapshots)
-            {
-                snapshot.Dispose();
-            }
+            ReleaseDestroyedTags();
         }
 
         /// <summary>
@@ -1043,9 +1091,9 @@ namespace WallstopStudios.UnityHelpers.Tags
         {
             public static ActiveTagEnumerable Empty => new ActiveTagEnumerable(null);
 
-            private readonly Dictionary<string, uint> _source;
+            private readonly TagCounts _source;
 
-            internal ActiveTagEnumerable(Dictionary<string, uint> source)
+            internal ActiveTagEnumerable(TagCounts source)
             {
                 _source = source;
             }
@@ -1063,10 +1111,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             /// <summary>Compares the stored fields with another value.</summary>
             public bool Equals(ActiveTagEnumerable other)
             {
-                return EqualityComparer<Dictionary<string, uint>>.Default.Equals(
-                    _source,
-                    other._source
-                );
+                return EqualityComparer<TagCounts>.Default.Equals(_source, other._source);
             }
 
             /// <inheritdoc />
@@ -1234,11 +1279,11 @@ namespace WallstopStudios.UnityHelpers.Tags
         {
             public readonly string Current => _current ?? string.Empty;
 
-            private Dictionary<string, uint>.Enumerator _enumerator;
+            private TagCounts.Enumerator _enumerator;
             private bool _hasEnumerator;
             private string _current;
 
-            internal ActiveTagEnumerator(Dictionary<string, uint>.Enumerator enumerator)
+            internal ActiveTagEnumerator(TagCounts.Enumerator enumerator)
             {
                 _enumerator = enumerator;
                 _hasEnumerator = true;
@@ -1254,8 +1299,8 @@ namespace WallstopStudios.UnityHelpers.Tags
 
                 while (_enumerator.MoveNext())
                 {
-                    KeyValuePair<string, uint> entry = _enumerator.Current;
-                    if (entry.Value == 0)
+                    KeyValuePair<string, TagCount> entry = _enumerator.Current;
+                    if (entry.Value.total == 0)
                     {
                         continue;
                     }
@@ -1272,7 +1317,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             /// <summary>Compares the stored fields with another value.</summary>
             public bool Equals(ActiveTagEnumerator other)
             {
-                return EqualityComparer<Dictionary<string, uint>.Enumerator>.Default.Equals(
+                return EqualityComparer<TagCounts.Enumerator>.Default.Equals(
                         _enumerator,
                         other._enumerator
                     )

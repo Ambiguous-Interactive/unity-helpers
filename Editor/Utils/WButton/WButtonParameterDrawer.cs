@@ -35,75 +35,221 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             bool anyChanged = false;
-            int primaryParametersLength = primaryParameters.Length;
-            for (int parameterIndex = 0; parameterIndex < primaryParametersLength; ++parameterIndex)
+            bool incomingMixedValue = EditorGUI.showMixedValue;
+            try
             {
-                WButtonParameterState primaryState = primaryParameters[parameterIndex];
-                WButtonParameterMetadata metadata = primaryState.Metadata;
-                if (metadata.IsCancellationToken)
+                int primaryParametersLength = primaryParameters.Length;
+                for (
+                    int parameterIndex = 0;
+                    parameterIndex < primaryParametersLength;
+                    ++parameterIndex
+                )
                 {
-                    continue;
+                    WButtonParameterMetadata metadata = primaryParameters[parameterIndex].Metadata;
+                    if (metadata.IsCancellationToken)
+                    {
+                        continue;
+                    }
+
+                    if (DrawParameter(metadata, states, parameterIndex))
+                    {
+                        anyChanged = true;
+                    }
                 }
-
-                GUIContent label = GetParameterLabel(metadata);
-                bool mixedValue = IsMixedValue(states, parameterIndex);
-
-                EditorGUI.showMixedValue = mixedValue;
-                EditorGUI.BeginChangeCheck();
-                object newValue = DrawParameterField(label, metadata, states, parameterIndex);
-                bool changed = EditorGUI.EndChangeCheck();
-                EditorGUI.showMixedValue = false;
-
-                if (changed)
-                {
-                    ApplyNewValue(states, parameterIndex, newValue);
-                    anyChanged = true;
-                }
+            }
+            finally
+            {
+                EditorGUI.showMixedValue = incomingMixedValue;
             }
 
             return anyChanged;
         }
 
-        private static object DrawParameterField(
-            GUIContent label,
+        internal static bool IsMixedValue(WButtonMethodState[] states, int parameterIndex)
+        {
+            WButtonParameterState baseline = states[0].Parameters[parameterIndex];
+            string baselineDraft = baseline.JsonFallback ?? string.Empty;
+            int statesLength = states.Length;
+            for (int index = 1; index < statesLength; ++index)
+            {
+                WButtonParameterState state = states[index].Parameters[parameterIndex];
+                string draft = state.JsonFallback ?? string.Empty;
+                if (
+                    !string.Equals(baselineDraft, draft, StringComparison.Ordinal)
+                    || !WButtonValueUtility.ValuesEqual(baseline.CurrentValue, state.CurrentValue)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        internal static void ApplyNewDraft(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            string newDraft
+        )
+        {
+            foreach (WButtonMethodState inputState in states)
+            {
+                inputState.Parameters[parameterIndex].JsonFallback = newDraft;
+            }
+        }
+
+        internal static void ResizeArrays(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            Type elementType,
+            int newLength
+        )
+        {
+            foreach (WButtonMethodState inputState in states)
+            {
+                WButtonParameterState state = inputState.Parameters[parameterIndex];
+                Array existing = state.CurrentValue as Array;
+                if (existing != null && existing.Length == newLength)
+                {
+                    continue;
+                }
+
+                Array resized = Array.CreateInstance(elementType, newLength);
+                if (existing != null)
+                {
+                    int keptLength = Math.Min(existing.Length, newLength);
+                    Array.Copy(existing, resized, keptLength);
+                }
+
+                state.CurrentValue = resized;
+            }
+        }
+
+        private static bool DrawParameter(
             WButtonParameterMetadata metadata,
             WButtonMethodState[] states,
             int parameterIndex
         )
         {
+            GUIContent label = GetParameterLabel(metadata);
             WButtonParameterState primaryState = states[0].Parameters[parameterIndex];
             object currentValue = primaryState.CurrentValue;
             Type parameterType = metadata.ParameterType;
             Type nullableUnderlying = Nullable.GetUnderlyingType(parameterType);
-            bool isNullable = nullableUnderlying != null;
             Type effectiveType = nullableUnderlying ?? parameterType;
+            bool nullableEnabled = false;
 
-            if (isNullable)
+            if (nullableUnderlying != null)
             {
                 bool isNull = currentValue == null;
-                string nullKey = label.text;
-                // Captured cache factories allocate on every repaint, including hits; plain main-thread lookup avoids that cost.
-                if (!NullableLabelCache.TryGetValue(nullKey, out GUIContent nullLabel))
+                bool mixedNull = IsMixedNull(states, parameterIndex);
+                if (DrawNullToggle(label, isNull, mixedNull, out bool nullRequested))
                 {
-                    nullLabel = new GUIContent($"{label.text} (Null)", label.tooltip);
-                    NullableLabelCache[nullKey] = nullLabel;
-                }
-                bool newIsNull = EditorGUILayout.Toggle(nullLabel, isNull);
-                if (newIsNull)
-                {
-                    SetNull(states, parameterIndex);
-                    return null;
-                }
+                    if (nullRequested)
+                    {
+                        ApplyNewValue(states, parameterIndex, null);
+                        return true;
+                    }
 
-                if (
-                    currentValue == null
-                    && WButtonValueUtility.TryCreateInstance(effectiveType, out object createdValue)
-                )
+                    nullableEnabled = true;
+                    currentValue = WButtonValueUtility.TryCreateInstance(
+                        effectiveType,
+                        out object createdValue
+                    )
+                        ? createdValue
+                        : null;
+                }
+                else if (isNull && !mixedNull)
                 {
-                    currentValue = createdValue;
+                    return false;
                 }
             }
 
+            if (effectiveType.IsArray)
+            {
+                return DrawArrayField(label, effectiveType, states, parameterIndex);
+            }
+
+            object newValue;
+            string newDraft = null;
+            bool changed;
+            EditorGUI.showMixedValue = IsMixedValue(states, parameterIndex);
+            EditorGUI.BeginChangeCheck();
+            try
+            {
+                newValue = DrawValueField(
+                    label,
+                    effectiveType,
+                    currentValue,
+                    primaryState.JsonFallback,
+                    ref newDraft
+                );
+            }
+            finally
+            {
+                changed = EditorGUI.EndChangeCheck();
+            }
+
+            if (nullableEnabled)
+            {
+                ReplaceNullValues(states, parameterIndex, newValue);
+            }
+
+            if (changed)
+            {
+                if (newDraft != null)
+                {
+                    ApplyNewDraft(states, parameterIndex, newDraft);
+                }
+                else
+                {
+                    ApplyNewValue(states, parameterIndex, newValue);
+                }
+            }
+
+            return changed || nullableEnabled;
+        }
+
+        private static bool DrawNullToggle(
+            GUIContent label,
+            bool isNull,
+            bool mixedNull,
+            out bool nullRequested
+        )
+        {
+            string nullKey = label.text;
+            // Captured cache factories allocate on every repaint, including hits; plain main-thread lookup avoids that cost.
+            if (!NullableLabelCache.TryGetValue(nullKey, out GUIContent nullLabel))
+            {
+                nullLabel = new GUIContent($"{label.text} (Null)", label.tooltip);
+                NullableLabelCache[nullKey] = nullLabel;
+            }
+
+            bool requested;
+            bool changed;
+            EditorGUI.showMixedValue = mixedNull;
+            EditorGUI.BeginChangeCheck();
+            try
+            {
+                requested = EditorGUILayout.Toggle(nullLabel, isNull);
+            }
+            finally
+            {
+                changed = EditorGUI.EndChangeCheck();
+            }
+
+            nullRequested = requested;
+            return changed;
+        }
+
+        private static object DrawValueField(
+            GUIContent label,
+            Type effectiveType,
+            object currentValue,
+            string currentDraft,
+            ref string newDraft
+        )
+        {
             if (effectiveType == typeof(bool))
             {
                 bool value = currentValue is true;
@@ -247,97 +393,87 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 return converted.normalized;
             }
 
-            if (effectiveType.IsArray)
-            {
-                return DrawArrayField(label, effectiveType, states, parameterIndex);
-            }
-
-            return DrawJsonField(label, states, parameterIndex, currentValue);
+            newDraft = EditorGUILayout.TextField(label, currentDraft ?? string.Empty);
+            return currentValue;
         }
 
-        private static object DrawArrayField(
+        /*
+            The first target decides which rows are shown. An element edit reaches only targets that have that
+            index. A resize gives every target the new length and keeps the elements that still fit.
+        */
+        private static bool DrawArrayField(
             GUIContent label,
             Type arrayType,
             WButtonMethodState[] states,
             int parameterIndex
         )
         {
+            Type elementType = arrayType.GetElementType() ?? typeof(object);
             WButtonParameterState primaryState = states[0].Parameters[parameterIndex];
             Array value = primaryState.CurrentValue as Array;
-            Type elementType = arrayType.GetElementType() ?? typeof(object);
             int currentLength = value?.Length ?? 0;
+            bool mixedLength = IsMixedLength(states, parameterIndex);
 
+            EditorGUI.showMixedValue = false;
             EditorGUILayout.LabelField(label, WButtonStyles.ArrayHeaderStyle);
 
             // Element fields open object pickers, and Unity unwinds those with GUIUtility.ExitGUI().
             using IndentLevelScope indentScope = IndentLevelScope.Indent();
 
-            int updatedLength = EditorGUILayout.IntField(
-                SizeContent,
-                currentLength < 0 ? 0 : currentLength
-            );
-            if (updatedLength < 0)
+            int updatedLength;
+            bool anyChanged;
+            EditorGUI.showMixedValue = mixedLength;
+            EditorGUI.BeginChangeCheck();
+            try
             {
-                updatedLength = 0;
+                updatedLength = EditorGUILayout.IntField(SizeContent, currentLength);
+            }
+            finally
+            {
+                anyChanged = EditorGUI.EndChangeCheck();
             }
 
-            if (updatedLength != currentLength)
+            updatedLength = Math.Max(0, updatedLength);
+            if (anyChanged && (mixedLength || updatedLength != currentLength))
             {
-                value = Array.CreateInstance(elementType, updatedLength);
-                primaryState.CurrentValue = value;
-                int statesLength = states.Length;
-                for (int targetIndex = 1; targetIndex < statesLength; ++targetIndex)
+                ResizeArrays(states, parameterIndex, elementType, updatedLength);
+                value = primaryState.CurrentValue as Array;
+            }
+
+            if (value == null)
+            {
+                return anyChanged;
+            }
+
+            int valueLength = value.Length;
+            for (int elementIndex = 0; elementIndex < valueLength; ++elementIndex)
+            {
+                object elementValue = value.GetValue(elementIndex);
+                GUIContent elementLabel = ElementLabelCache.GetOrAdd(
+                    elementIndex,
+                    static idx => new GUIContent($"Element {idx}")
+                );
+                object updatedElement;
+                bool elementChanged;
+                EditorGUI.showMixedValue = IsMixedElement(states, parameterIndex, elementIndex);
+                EditorGUI.BeginChangeCheck();
+                try
                 {
-                    WButtonParameterState targetState = states[targetIndex].Parameters[
-                        parameterIndex
-                    ];
-                    targetState.CurrentValue = Array.CreateInstance(elementType, updatedLength);
+                    updatedElement = DrawElementField(elementLabel, elementType, elementValue);
+                }
+                finally
+                {
+                    elementChanged = EditorGUI.EndChangeCheck();
+                }
+
+                if (elementChanged)
+                {
+                    ApplyNewElement(states, parameterIndex, elementIndex, updatedElement);
+                    anyChanged = true;
                 }
             }
 
-            if (value != null)
-            {
-                int valueLength = value.Length;
-                for (int elementIndex = 0; elementIndex < valueLength; ++elementIndex)
-                {
-                    object elementValue = value.GetValue(elementIndex);
-                    GUIContent elementLabel = ElementLabelCache.GetOrAdd(
-                        elementIndex,
-                        static idx => new GUIContent($"Element {idx}")
-                    );
-                    EditorGUI.BeginChangeCheck();
-                    object updatedElement = DrawElementField(
-                        elementLabel,
-                        elementType,
-                        elementValue
-                    );
-                    if (EditorGUI.EndChangeCheck())
-                    {
-                        value.SetValue(updatedElement, elementIndex);
-                        int statesLength2 = states.Length;
-                        for (int targetIndex = 1; targetIndex < statesLength2; ++targetIndex)
-                        {
-                            WButtonParameterState targetState = states[targetIndex].Parameters[
-                                parameterIndex
-                            ];
-                            if (
-                                targetState.CurrentValue is not Array targetArray
-                                || targetArray.Length != value.Length
-                            )
-                            {
-                                targetArray = Array.CreateInstance(elementType, value.Length);
-                                targetState.CurrentValue = targetArray;
-                            }
-                            targetArray.SetValue(
-                                WButtonValueUtility.CloneValue(updatedElement),
-                                elementIndex
-                            );
-                        }
-                    }
-                }
-            }
-
-            return primaryState.CurrentValue;
+            return anyChanged;
         }
 
         private static object DrawElementField(
@@ -385,24 +521,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             );
         }
 
-        private static object DrawJsonField(
-            GUIContent label,
-            WButtonMethodState[] states,
-            int parameterIndex,
-            object currentValue
-        )
-        {
-            string fallback = states[0].Parameters[parameterIndex].JsonFallback ?? string.Empty;
-            string updated = EditorGUILayout.TextField(label, fallback);
-            foreach (WButtonMethodState state in states)
-            {
-                WButtonParameterState parameterState = state.Parameters[parameterIndex];
-                parameterState.JsonFallback = updated;
-            }
-
-            return currentValue;
-        }
-
         private static void ApplyNewValue(
             WButtonMethodState[] states,
             int parameterIndex,
@@ -416,34 +534,117 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
         }
 
-        private static void SetNull(WButtonMethodState[] states, int parameterIndex)
+        private static void ReplaceNullValues(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            object newValue
+        )
         {
             foreach (WButtonMethodState inputState in states)
             {
                 WButtonParameterState state = inputState.Parameters[parameterIndex];
-                state.CurrentValue = null;
+                if (state.CurrentValue == null)
+                {
+                    state.CurrentValue = WButtonValueUtility.CloneValue(newValue);
+                }
             }
         }
 
-        private static bool IsMixedValue(WButtonMethodState[] states, int parameterIndex)
+        private static void ApplyNewElement(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            int elementIndex,
+            object newElement
+        )
         {
-            if (states.Length <= 1)
+            foreach (WButtonMethodState inputState in states)
             {
-                return false;
+                WButtonParameterState state = inputState.Parameters[parameterIndex];
+                if (state.CurrentValue is Array array && elementIndex < array.Length)
+                {
+                    object element = WButtonValueUtility.CloneValue(newElement);
+                    array.SetValue(element, elementIndex);
+                }
             }
+        }
 
-            object baseline = states[0].Parameters[parameterIndex].CurrentValue;
+        private static bool IsMixedNull(WButtonMethodState[] states, int parameterIndex)
+        {
+            bool baseline = states[0].Parameters[parameterIndex].CurrentValue == null;
             int statesLength = states.Length;
             for (int index = 1; index < statesLength; ++index)
             {
-                object value = states[index].Parameters[parameterIndex].CurrentValue;
-                if (!WButtonValueUtility.ValuesEqual(baseline, value))
+                if (baseline != (states[index].Parameters[parameterIndex].CurrentValue == null))
                 {
                     return true;
                 }
             }
 
             return false;
+        }
+
+        private static bool IsMixedLength(WButtonMethodState[] states, int parameterIndex)
+        {
+            // A null array reaches the method as null, so it differs from an empty one.
+            int? baseline = (states[0].Parameters[parameterIndex].CurrentValue as Array)?.Length;
+            int statesLength = states.Length;
+            for (int index = 1; index < statesLength; ++index)
+            {
+                int? length = (
+                    states[index].Parameters[parameterIndex].CurrentValue as Array
+                )?.Length;
+                if (baseline != length)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsMixedElement(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            int elementIndex
+        )
+        {
+            if (states[0].Parameters[parameterIndex].CurrentValue is not Array baseline)
+            {
+                return false;
+            }
+
+            int statesLength = states.Length;
+            for (int index = 1; index < statesLength; ++index)
+            {
+                if (
+                    states[index].Parameters[parameterIndex].CurrentValue is Array array
+                    && elementIndex < array.Length
+                    && !ElementsEqual(baseline, array, elementIndex)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ElementsEqual(Array left, Array right, int elementIndex)
+        {
+            // Array.GetValue boxes numbers, which would allocate for each element on every repaint.
+            if (left is int[] leftInts && right is int[] rightInts)
+            {
+                return leftInts[elementIndex] == rightInts[elementIndex];
+            }
+
+            if (left is float[] leftFloats && right is float[] rightFloats)
+            {
+                return leftFloats[elementIndex].Equals(rightFloats[elementIndex]);
+            }
+
+            object leftElement = left.GetValue(elementIndex);
+            object rightElement = right.GetValue(elementIndex);
+            return WButtonValueUtility.ValuesEqual(leftElement, rightElement);
         }
 
         private static GUIContent GetParameterLabel(WButtonParameterMetadata metadata)

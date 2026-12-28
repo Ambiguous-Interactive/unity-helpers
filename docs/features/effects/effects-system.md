@@ -193,15 +193,28 @@ the new value and one without seconds uses the existing definition's duration. `
 restarts the last accepted override, or reads the current authored duration for an application
 without an override. A shared custom stack key can reuse a handle from another definition. That
 handle keeps its original definition and owner. `Replace` ends the prior applications first.
+If a removal callback leaves a new application in that group, the outer replacement is refused.
+An application in a different group does not interrupt the replacement.
+If a removal callback changes the incoming definition to `Instant` during replacement or
+stack eviction, eviction stops immediately. The request creates no handle and makes no
+permanent changes. A later direct application uses the new instant definition.
 
-Applying an authored definition before the target's `Awake` takes effect immediately. Call
-`handler.RemoveAllEffects()` before destroying a handler or target that has never been active.
-Unity can skip `OnDestroy` in this case, leaving tags and behavior clones behind. Copies of the
-handle become inactive and cannot remove an application after the handler is destroyed.
-If you kept the handler reference, explicit `handler.RemoveEffect(hold)` or
-`handler.RemoveAllEffects()` can still release those registrations. Removal callbacks require a
-surviving target. This [inactive object limitation](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1801)
-does not affect transient definitions, which require an awakened owner and target.
+You can apply an authored effect before the target's first `Awake`. Its changes take effect
+immediately. Instant changes, tracked applications and refreshes include stat components
+attached before the modifier phase starts, even from a behavior, tag or cosmetic callback.
+Transient definitions require an awakened owner and target.
+
+For synchronous cleanup, call `handler.RemoveAllEffects()` before destroying the handler or
+target. Unity can skip `OnDestroy` if the object has never been active. Copies of a handle
+become inactive when the handler is destroyed. The package then releases the old grants,
+pooled tag lists and behavior clones even if the target never activates. This also covers
+direct calls to `ForceApplyTags` and `ForceApplyAttributeModifications` with a handle.
+A surviving component keeps its own contributions to a shared stat.
+
+Each update polls up to 64 pending handlers, tag owners and stat components in total.
+Activation can trigger additional cleanup. Removal callbacks run only while the original
+GameObject survives. If you replace both handlers, cleanup still uses that GameObject and
+leaves the new handler's tags intact.
 
 If a clone's activation callback ends the hold, the handler discards the unfinished clone.
 Behavior callbacks begin after all behavior clones are ready. Shared cosmetics receive removal
@@ -265,9 +278,17 @@ failed application releases its recorded tags without decrementing tags owned by
 Reapplying the same handle during a callback starts a new application; the interrupted application
 cannot continue changing its tags or unwind the replacement.
 Removal by tag also preserves newly tracked applications created by its callbacks, including
-applications of the requested tag.
-Destroying the tag component during application stops further tag notifications and releases its
-recorded ownership.
+applications of the requested tag. The handle leaves tag queries before the first removal
+callback. Each tag keeps its count until its turn. For example, when an effect grants both
+`Stunned` and `Marked`, the `Stunned` removal callback can clear and reapply `Marked`. The
+remaining cleanup removes only the old `Marked` count, even if the effect granted it twice.
+When calling `RemoveTag`, any untracked copies of the requested tag are cleared after tracked
+removals. Use a tracked application to renew that same tag from a removal callback.
+If a callback calls `RemoveTag` with the same result list, each call restores its own handles
+before returning or rethrowing a callback error. The outer result is empty if only untracked
+copies matched. Copy the nested result inside the callback if you need it afterward.
+Destroying the tag component during application or removal stops notifications for subsequent
+tags and releases recorded ownership, even if the object has never been active.
 
 ## Understanding Attributes: What to Model and What to Avoid
 
@@ -1066,7 +1087,7 @@ public sealed class PlayerHealth : AttributesComponent
 - Set `stackingMode` on the effect asset to control reapplication:
   - `Stack` keeps separate handles (respecting `maximumStacks`, trimming the oldest when the cap is reached).
   - `Refresh` reuses the first handle; set `resetDurationOnReapplication = true` if the timer should reset on reapplication.
-  - `Replace` removes existing handles in the same group before adding a new one.
+  - `Replace` removes existing handles and adds a new one if the group is still empty after removal callbacks.
   - `Ignore` returns the existing handle and keeps its timer.
 - Use `stackGroup = CustomKey` with a shared `stackGroupKey` when different assets should share a stack identity.
   Nonempty keys preserve literal text, including whitespace-only keys; null and empty keys use each asset's identity.
@@ -1085,6 +1106,7 @@ public sealed class PlayerHealth : AttributesComponent
 - Populate the `periodicEffects` list on an `AttributeEffect` to schedule damage/heal-over-time, resource regen, or scripted pulses without external coroutines.
 - Each definition supports `initialDelay`, `interval`, and `maxTicks` (0 = infinite) plus its own `AttributeModification` bundle applied on every tick.
 - Periodic payloads run only for Duration/Infinite effects; they automatically stop after `maxTicks` or when the effect handle is removed.
+- Removing the source during a field lookup cancels that change and the rest of the tick. Earlier changes in the same tick stay applied.
 - Combine multiple definitions for mixed cadences (e.g., fast minor regen + slower burst heals).
 
 Periodic schedules preserve their initial delay and cadence at large finite clocks. Repeated
@@ -1138,7 +1160,7 @@ What that buys you:
   immediately instead of recursing.
 - **Component removal finishes before attribute notifications.** Each component detaches the old handle and removes all its modifiers before the first notification. Removing that handle again does nothing. A notification that reapplies the same component handle keeps the new modifiers.
 - **Missing stats skip only their own modifier.** Each component skips a modifier if its name is null, empty or unknown, or if the named field holds null. Instant, timed, infinite and periodic effects still apply the other modifiers in order. Subscriber exceptions still propagate.
-- **Cleanup follows the original stats.** Each component snapshots the temporary modifications before its first notification. A health bonus comes off the original health stat even if you later edit the effect to grant armor, unload the definition or replace the health field. Other stacks and direct changes stay in place. Destroying the component releases its tracked bonuses without notifying its subscribers. Instant changes and periodic payloads remain permanent.
+- **Cleanup follows the original stats.** Each component snapshots the temporary modifications before its first notification. A health bonus comes off the original health stat even if you later edit the effect to grant armor, unload the definition or replace the health field. Other stacks and direct changes stay in place. Destroying the component releases its tracked bonuses without notifying its subscribers. If the first field callback destroys the recipient, no later field notification runs on it. Instant changes and periodic payloads remain permanent.
 - **Components can share a stat.** When two components share one `Attribute`, removing either component leaves the other component's changes in place. Calling `Attribute.RemoveAttributeModification(handle)` directly still removes every change on that stat made with the handle.
 - **Each component reuses up to 128 idle grant snapshots**, each with room for up to 512 modifiers. After warm-up the same workload can reuse that storage. Larger bursts and definitions still apply in full, but can allocate again on repeated use. The limits apply only to idle storage.
 - **Reapplying during ordinary removal can give you a new handle.** `RemoveAllEffects` leaves the new effect active. Destruction closes the handler to new applications before removal callbacks run. If an eviction callback destroys the target, the interrupted application stops too.
@@ -1149,10 +1171,19 @@ What that buys you:
 - **Removal continues after a callback throws.** The handler runs the remaining cleanup phases before
   rethrowing the first exception on explicit removal. If an application callback throws after the
   handler registers a new handle, the handler releases that handle before propagating the exception.
-- **Refreshing an existing handle can leave partial changes.** If a newly attached stats component
-  throws during its first notification, the timer and some bonuses may already have changed. Attach
-  stats before applying the effect and handle errors inside subscribers. A retry can still
-  miss the remaining bonuses ([#1806](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1806)).
+  The original exception reaches the caller even if the callback destroyed the definition and
+  cleanup also throws.
+- **Refresh preserves each component’s first grant.** A new stats component or one that
+  received no bonuses can collect its bonuses on refresh. If health received a bonus while
+  armor was null, restoring armor and refreshing keeps the health bonus alone. A new
+  application after removing the handle can grant both.
+- **A failed refresh keeps the earlier effect.** If a callback throws, the handler restores the
+  original deadline and removes the bonuses, tags and cosmetics this refresh added. A stats
+  component that missed its bonuses can receive them on the next application. For example, if
+  the health callback throws before armor is applied, the temporary health bonus comes off.
+  After you fix the callback, retrying applies both bonuses once. A callback can still remove
+  the handle, replace a grant or refresh the timer. The handler preserves those changes and
+  rethrows the original exception after cleanup.
 - **One throwing subscriber does not strand its siblings.** Removal isolates each
   `AttributesComponent`, attribute modification, tag, cosmetic component and behaviour.
   Every modification comes off and every tag's count drops even when the first notification throws.

@@ -766,7 +766,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     safeArguments[i] = $"[{unityObject.GetType().Name}]";
                 }
             }
-            return string.Format(message.Format, safeArguments ?? arguments);
+            return string.Format(
+                OfflineFormatter.Instance,
+                message.Format,
+                safeArguments ?? arguments
+            );
         }
 
         [HideInCallstack]
@@ -809,6 +813,22 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             catch (Exception)
             {
                 // A failing Unity handler must not interrupt dispatcher teardown.
+            }
+        }
+
+        private sealed class OfflineFormatter : IFormatProvider, ICustomFormatter
+        {
+            internal static readonly OfflineFormatter Instance = new();
+
+            public object GetFormat(Type formatType)
+            {
+                return formatType == typeof(ICustomFormatter) ? this : null;
+            }
+
+            public string Format(string format, object arg, IFormatProvider formatProvider)
+            {
+                // A null result tells string.Format to use the value's own formatting.
+                return LogInstance.FormatOffline(format, arg, formatProvider);
             }
         }
     }

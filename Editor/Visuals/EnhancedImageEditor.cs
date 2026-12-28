@@ -167,6 +167,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Visuals
                 return;
             }
 
+            bool wasRegenerating = _isRegenerating;
             _isRegenerating = true;
             try
             {
@@ -191,7 +192,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Visuals
             }
             finally
             {
-                _isRegenerating = false;
+                _isRegenerating = wasRegenerating;
             }
         }
 
