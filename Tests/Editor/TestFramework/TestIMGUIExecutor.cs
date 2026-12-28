@@ -49,6 +49,10 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
         internal const string OffscreenCursorRectError =
             "EditorGUIUtility.AddCursorRect called outside an editor OnGUI";
 
+        // Dragging the label of a number field asks the window to repaint.
+        internal const string OffscreenRepaintError =
+            "Handles.Repaint called outside an editor OnGUI";
+
         private static readonly Type LogScopeType = typeof(LogAssert).Assembly.GetType(
             "UnityEngine.TestTools.Logging.LogScope"
         );
@@ -277,11 +281,9 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                                 object log = logState.Logs[index];
                                 if (
                                     (LogType)LogEventKind.GetValue(log) == LogType.Error
-                                    && string.Equals(
-                                        LogEventMessage.GetValue(log) as string,
-                                        OffscreenCursorRectError,
-                                        StringComparison.Ordinal
-                                    )
+                                    && LogEventMessage.GetValue(log)
+                                        is OffscreenCursorRectError
+                                            or OffscreenRepaintError
                                 )
                                 {
                                     LogEventHandled.SetValue(log, true);
@@ -314,7 +316,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
             )
             {
                 throw new InvalidOperationException(
-                    "The loaded Unity Test Framework must expose its strict log scope for offscreen cursor-error handling."
+                    "The loaded Unity Test Framework must expose its strict log scope to handle the errors of an offscreen panel."
                 );
             }
             return (sync, logs, failing);
