@@ -84,6 +84,42 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             EditorGUIUtility.editingTextField = false;
         }
 
+        private static string ReportEdit()
+        {
+            // The element's text is read while its field is drawn, so this is seen as that field's edit.
+            if (Event.current.type == EventType.Repaint)
+            {
+                GUI.changed = true;
+            }
+
+            return EditedText;
+        }
+
+        private static void Seed(
+            WButtonMethodState state,
+            object amount,
+            string draft,
+            string[] names
+        )
+        {
+            state.Parameters[0].CurrentValue = amount;
+            state.Parameters[1].JsonFallback = draft;
+            state.Parameters[2].CurrentValue = names;
+        }
+
+        private static void AssertReceived(
+            WButtonMixedArgumentsTarget target,
+            object amount,
+            int draft,
+            params string[] names
+        )
+        {
+            Assert.That(target.receivedArguments, Has.Length.EqualTo(3));
+            Assert.That(target.receivedArguments[0], Is.EqualTo(amount));
+            Assert.That(target.receivedArguments[1], Is.EqualTo(new[] { draft }));
+            Assert.That(target.receivedArguments[2], Is.EqualTo(names));
+        }
+
         [Test]
         public void DrawingKeepsEveryMixedArgument([Values] bool reversed, [Values] bool incoming)
         {
@@ -431,42 +467,6 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             Assert.That(_second.Parameters[0].CurrentValue, Is.SameAs(secondValues));
             Assert.That(firstValues, Is.EqualTo(new object[] { probe }));
             Assert.That(secondValues, Is.EqualTo(new object[] { probe, "c" }));
-        }
-
-        private static string ReportEdit()
-        {
-            // The element's text is read while its field is drawn, so this is seen as that field's edit.
-            if (Event.current.type == EventType.Repaint)
-            {
-                GUI.changed = true;
-            }
-
-            return EditedText;
-        }
-
-        private static void Seed(
-            WButtonMethodState state,
-            object amount,
-            string draft,
-            string[] names
-        )
-        {
-            state.Parameters[0].CurrentValue = amount;
-            state.Parameters[1].JsonFallback = draft;
-            state.Parameters[2].CurrentValue = names;
-        }
-
-        private static void AssertReceived(
-            WButtonMixedArgumentsTarget target,
-            object amount,
-            int draft,
-            params string[] names
-        )
-        {
-            Assert.That(target.receivedArguments, Has.Length.EqualTo(3));
-            Assert.That(target.receivedArguments[0], Is.EqualTo(amount));
-            Assert.That(target.receivedArguments[1], Is.EqualTo(new[] { draft }));
-            Assert.That(target.receivedArguments[2], Is.EqualTo(names));
         }
 
         private void Select(string methodName, bool reversed)

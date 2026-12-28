@@ -86,6 +86,45 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             return false;
         }
 
+        internal static void ApplyNewDraft(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            string newDraft
+        )
+        {
+            foreach (WButtonMethodState inputState in states)
+            {
+                inputState.Parameters[parameterIndex].JsonFallback = newDraft;
+            }
+        }
+
+        internal static void ResizeArrays(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            Type elementType,
+            int newLength
+        )
+        {
+            foreach (WButtonMethodState inputState in states)
+            {
+                WButtonParameterState state = inputState.Parameters[parameterIndex];
+                Array existing = state.CurrentValue as Array;
+                if (existing != null && existing.Length == newLength)
+                {
+                    continue;
+                }
+
+                Array resized = Array.CreateInstance(elementType, newLength);
+                if (existing != null)
+                {
+                    int keptLength = Math.Min(existing.Length, newLength);
+                    Array.Copy(existing, resized, keptLength);
+                }
+
+                state.CurrentValue = resized;
+            }
+        }
+
         private static bool DrawParameter(
             WButtonParameterMetadata metadata,
             WButtonMethodState[] states,
@@ -511,18 +550,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
         }
 
-        internal static void ApplyNewDraft(
-            WButtonMethodState[] states,
-            int parameterIndex,
-            string newDraft
-        )
-        {
-            foreach (WButtonMethodState inputState in states)
-            {
-                inputState.Parameters[parameterIndex].JsonFallback = newDraft;
-            }
-        }
-
         private static void ApplyNewElement(
             WButtonMethodState[] states,
             int parameterIndex,
@@ -538,33 +565,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     object element = WButtonValueUtility.CloneValue(newElement);
                     array.SetValue(element, elementIndex);
                 }
-            }
-        }
-
-        internal static void ResizeArrays(
-            WButtonMethodState[] states,
-            int parameterIndex,
-            Type elementType,
-            int newLength
-        )
-        {
-            foreach (WButtonMethodState inputState in states)
-            {
-                WButtonParameterState state = inputState.Parameters[parameterIndex];
-                Array existing = state.CurrentValue as Array;
-                if (existing != null && existing.Length == newLength)
-                {
-                    continue;
-                }
-
-                Array resized = Array.CreateInstance(elementType, newLength);
-                if (existing != null)
-                {
-                    int keptLength = Math.Min(existing.Length, newLength);
-                    Array.Copy(existing, resized, keptLength);
-                }
-
-                state.CurrentValue = resized;
             }
         }
 

@@ -173,6 +173,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
         }
 
+        // The window draws a property field between these steps, which leaves the edit pending.
+        private static void EditSetting(SpriteSheetExtractor window, string setting, int value)
+        {
+            window._serializedObject.Update();
+            window._serializedObject.FindProperty(setting).intValue = value;
+            window._globalSettingsEdited = true;
+            window.ApplySettings();
+        }
+
         [OneTimeSetUp]
         public void OneTimeSetUp()
         {
@@ -2588,15 +2597,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             importer.textureType = TextureImporterType.Sprite;
             importer.spriteImportMode = SpriteImportMode.Single;
             return importer;
-        }
-
-        // The window draws a property field between these steps, which leaves the edit pending.
-        private static void EditSetting(SpriteSheetExtractor window, string setting, int value)
-        {
-            window._serializedObject.Update();
-            window._serializedObject.FindProperty(setting).intValue = value;
-            window._globalSettingsEdited = true;
-            window.ApplySettings();
         }
 
         private SpriteSheetExtractor CreateGridWindow(string folder, int columns = 2)

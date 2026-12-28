@@ -4035,6 +4035,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
+        // Fields keep their old values until the edits are applied, so sheets are refreshed after that.
+        internal void ApplySettings()
+        {
+            _serializedObject.ApplyModifiedProperties();
+            ClampSettings();
+
+            if (_globalSettingsEdited)
+            {
+                _globalSettingsEdited = false;
+                RegenerateEntriesUsingGlobalSettings();
+            }
+        }
+
         private void BindSerializedState()
         {
             ReleaseSerializedState();
@@ -4239,19 +4252,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             ApplySettings();
-        }
-
-        // Fields keep their old values until the edits are applied, so sheets are refreshed after that.
-        internal void ApplySettings()
-        {
-            _serializedObject.ApplyModifiedProperties();
-            ClampSettings();
-
-            if (_globalSettingsEdited)
-            {
-                _globalSettingsEdited = false;
-                RegenerateEntriesUsingGlobalSettings();
-            }
         }
 
         private void ClampSettings()
