@@ -1375,6 +1375,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return pixels;
         }
 
+        // The list is the only owner of its previews, so clearing it alone would leak them.
+        private static void ClearSprites(List<SpriteEntryData> sprites)
+        {
+            foreach (SpriteEntryData sprite in sprites)
+            {
+                if (sprite != null && sprite._previewTexture != null)
+                {
+                    DestroyImmediate(sprite._previewTexture);
+                    sprite._previewTexture = null;
+                }
+            }
+
+            sprites.Clear();
+        }
+
         /// <summary>Reads a texture in any format, or returns null when Unity cannot unpack that format.</summary>
         private static Color32[] GetPixelsOrNull(Texture2D texture)
         {
@@ -1967,7 +1982,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (entry._sprites != null)
             {
-                entry._sprites.Clear();
+                ClearSprites(entry._sprites);
             }
             else
             {
@@ -5814,15 +5829,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (entry._sprites != null)
             {
-                foreach (SpriteEntryData sprite in entry._sprites)
-                {
-                    if (sprite != null && sprite._previewTexture != null)
-                    {
-                        DestroyImmediate(sprite._previewTexture);
-                        sprite._previewTexture = null;
-                    }
-                }
-                entry._sprites.Clear();
+                ClearSprites(entry._sprites);
             }
 
             entry._needsRegeneration = true;

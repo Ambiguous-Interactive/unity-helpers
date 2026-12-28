@@ -51,7 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fix `[WButton]` arguments being overwritten while several objects with different values are selected. Editing one array element now changes only that element, and resizing keeps the elements that still fit ([#1823](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1823)).
-- Fix the Sprite Sheet Extractor window repainting without end, or losing the previews on screen, after a preview refresh failed ([#1820](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1820)).
+- Fix the Sprite Sheet Extractor window repainting without end after a preview refresh failed, and keep a sheet's previews when an error stops the refresh of that sheet while its overlay is off ([#1820](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1820)).
+- Fix the Sprite Sheet Extractor leaking preview textures when the overlay rebuilds the sprites of a changed sheet ([#1820](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1820)).
 - Fix `SpriteRendererMetadata` keeping unused material copies in memory after an error while it was enabled or disabled ([#1820](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1820)).
 - Fix `WValueDropDown`, `StringInList`, `IntDropDown` and texture platform override fields clearing the mixed-value marker for fields drawn after them. An error while drawing a `[WReadOnly]` field no longer leaves later fields disabled ([#1820](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1820)).
 - Prevent a recursive [asset singleton](./docs/features/utilities/singletons.md#scriptableobjectsingletont-overview) read from breaking the original load, including calls through another singleton ([#1811](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1811)).

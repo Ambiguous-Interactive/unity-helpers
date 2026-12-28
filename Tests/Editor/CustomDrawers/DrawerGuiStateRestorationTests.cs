@@ -35,7 +35,7 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             PropertyDrawer drawer,
             SerializedProperty property,
             bool incoming,
-            IResolveConstraint outcome = null
+            Func<IResolveConstraint> createOutcome = null
         )
         {
             int draws = 0;
@@ -46,9 +46,10 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
                     EditorGUI.showMixedValue = incoming;
                     try
                     {
+                        // NUnit consumes a constraint expression, so every pass needs a new one.
                         Assert.That(
                             () => drawer.OnGUI(Position, property, Label),
-                            outcome ?? Throws.Nothing
+                            createOutcome?.Invoke() ?? Throws.Nothing
                         );
                         Assert.That(EditorGUI.showMixedValue, Is.EqualTo(incoming));
                         ++draws;
@@ -160,7 +161,7 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
                 drawer,
                 property,
                 incoming,
-                Throws.TypeOf<ThrowingOptionException>()
+                Throws.TypeOf<ThrowingOptionException>
             );
         }
 
@@ -193,7 +194,7 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
                 new TexturePlatformOverrideEntryDrawer(),
                 property,
                 incoming,
-                Throws.TypeOf<NullReferenceException>()
+                Throws.TypeOf<NullReferenceException>
             );
         }
 

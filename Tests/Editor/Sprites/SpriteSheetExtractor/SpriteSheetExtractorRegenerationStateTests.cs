@@ -169,6 +169,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             );
         }
 
+        [Test]
+        public void RebuildingAStaleSheetDestroysItsPreviews([Values] bool refreshFailed)
+        {
+            SpriteSheetExtractor extractor = CreateExtractor(readable: true);
+            SpriteSheetExtractor.SpriteSheetEntry entry = extractor._discoveredSheets[0];
+            extractor.SchedulePreviewRegeneration(entry);
+            Texture2D preview = entry._sprites[0]._previewTexture;
+            if (refreshFailed)
+            {
+                extractor._extractionMode = SpriteSheetExtractor.ExtractionMode.FromMetadata;
+                Assert.Throws<NullReferenceException>(() =>
+                    extractor.SchedulePreviewRegeneration(entry)
+                );
+                extractor._extractionMode = SpriteSheetExtractor.ExtractionMode.GridBased;
+            }
+            Assert.That(preview == null, Is.False);
+
+            extractor._gridColumns = 2;
+            extractor.CheckAndRegenerateIfNeeded(entry);
+
+            Assert.That(entry._sprites, Has.Count.EqualTo(2));
+            Assert.That(preview == null, Is.True);
+        }
+
         // The sheet has no importer: an unreadable one warns, and reading its metadata throws.
         private SpriteSheetExtractor CreateExtractor(bool readable)
         {
