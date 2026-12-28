@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
     using System.IO;
     using System.Reflection;
     using NUnit.Framework;
+    using UnityEditor;
     using UnityEngine;
     using UnityEngine.Rendering;
     using UnityEngine.TestTools;
@@ -157,6 +158,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
                 Assert.AreEqual(typeof(Event), parameters[0].ParameterType);
             }
             Assert.AreEqual(typeof(void), repaint.ReturnType);
+            Assert.AreEqual(
+                parameters.Length == 0,
+                EditorSurfaceCapture.ResolveGuiPassMethod(panelType) != null,
+                "A repaint without an event needs a GUI pass."
+            );
 
             MethodInfo render = panelType.GetMethod(
                 "Render",
@@ -386,6 +392,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
                 "Two different surfaces encoded to identical bytes, which means the capture is "
                     + "not reading the surface it was handed."
             );
+        }
+
+        [Test]
+        public void ImguiContentIsDrawnInEachFrame()
+        {
+            SkipWithoutGraphicsDevice();
+            Color color = Color.red;
+            IMGUIContainer content = new(() =>
+                EditorGUI.DrawRect(GUILayoutUtility.GetRect(40f, 40f), color)
+            );
+            Color[] colors = { Color.red, Color.green };
+            string[] paths = { OutputPath("imgui-0"), OutputPath("imgui-1") };
+
+            EditorSurfaceCapture.CaptureFrames(content, SurfaceWidth, SurfaceWidth, paths, frame =>
+            {
+                color = colors[frame];
+                RenderTexture.active = null;
+            });
+
+            for (int frame = 0; frame < paths.Length; ++frame)
+            {
+                Texture2D decoded = DecodePng(paths[frame]);
+                Color center = decoded.GetPixel(decoded.width / 2, decoded.height / 2);
+                Assert.AreEqual(colors[frame], center, $"Frame {frame}");
+            }
         }
 
         [Test]

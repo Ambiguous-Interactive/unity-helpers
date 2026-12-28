@@ -378,7 +378,7 @@
     },
     {
       "name": "ship-changes",
-      "sha256": "6eb3b07e4620cfb5bf60c27d017d78cd025be3a0f8930fdb0ae72602a0e723ef",
+      "sha256": "413dd9e5b5f4cd1e72e65b28f83590089f955ce96bf55e5363f550ed26986f5d",
       "parts": ["ship-changes-part-1.md", "ship-changes-part-2.md", "ship-changes-part-3.md"],
       "routerSha256": "852ebc3ef301ae063b169fbae6aef48f853fe5997de9e79b0fcae01d9331f184"
     },

@@ -90,9 +90,11 @@
   ([create-csharp-file](../skills/create-csharp-file.md) holds the bar).
   See [ship-changes](../skills/ship-changes.md#step-9b-open-the-pull-request-yourself)
 - PRs: **short and plain.** A title of 50 characters or fewer naming the effect the user sees,
-  then one `**Why:**` sentence, two to five one-line `**What:**` bullets, and `Fixes #123`.
-  Nothing else -- no root causes, no measurements, no validation reports. Those go in the commit
-  body or the linked issue. Include before/after screenshots for UI changes.
+  then one `**Why:**` sentence, two to five one-line `**What:**` bullets, a before/after table, and
+  `Fixes #123`. The table is required: stills for a visible change, a clip at 45 fps or more for a
+  movement, a few words when there is nothing to see. Performance work adds a table with CPU time
+  and allocated bytes, before and after. See [show-pr-changes](../skills/show-pr-changes.md).
+  No root causes or validation reports. Those go in the commit body or the linked issue.
 - **File follow-ups as GitHub issues, never as local-only notes.** A session remainder -- latent
   bug, stale comment, design decision, scoped sweep -- becomes a tracked issue (verified file:line
   evidence, fix shape, acceptance criteria, provenance link) BEFORE the work is declared done.

@@ -11,6 +11,10 @@ on:
       - "scripts/pr-feedback.sh"
       - "scripts/pr_feedback.py"
       - "scripts/tests/test_pr_feedback.py"
+      - "scripts/pr_media.py"
+      - "scripts/tests/test_pr_media.py"
+      - "scripts/push_validation.py"
+      - "scripts/cli_encoding.py"
       - "scripts/python~/**"
       - "scripts/lint-llm-instructions.ps1"
       - "scripts/lint_llm_instructions.py"
@@ -43,6 +47,10 @@ on:
       - "scripts/pr-feedback.sh"
       - "scripts/pr_feedback.py"
       - "scripts/tests/test_pr_feedback.py"
+      - "scripts/pr_media.py"
+      - "scripts/tests/test_pr_media.py"
+      - "scripts/push_validation.py"
+      - "scripts/cli_encoding.py"
       - "scripts/python~/**"
       - "scripts/lint-llm-instructions.ps1"
       - "scripts/lint_llm_instructions.py"
@@ -122,8 +130,8 @@ jobs:
       - name: Setup Python tooling
         uses: ./.github/actions/setup-python-tools
 
-      - name: Test feedback report
-        run: uv run --project scripts/python~ --locked pytest scripts/tests/test_pr_feedback.py -q
+      - name: Test pull request tools
+        run: uv run --project scripts/python~ --locked pytest scripts/tests/test_pr_feedback.py scripts/tests/test_pr_media.py -q
 
       - name: Test LLM instructions lint
         shell: pwsh

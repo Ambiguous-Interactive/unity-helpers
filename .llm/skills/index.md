@@ -66,6 +66,7 @@ Invoke these skills for specific tasks.
 | [serialization-safety](./serialization-safety.md) | Serializer exception contract - every entry point throws SerializationFailureException or has a Try sibling |
 | [serialized-property-names](./serialized-property-names.md) | Reaching serialized properties from tests without string literals |
 | [ship-changes](./ship-changes.md) | End-to-end workflow for shipping changes: validate, review, version, changelog, commit |
+| [show-pr-changes](./show-pr-changes.md) | Show a pull request's change with before/after pictures, clips and benchmark tables |
 | [test-data-driven](./test-data-driven.md) | Data-driven testing with TestCase and TestCaseSource |
 | [test-naming-conventions](./test-naming-conventions.md) | Test method and TestName naming rules |
 | [test-odin-drawers](./test-odin-drawers.md) | Odin Inspector drawer testing patterns |

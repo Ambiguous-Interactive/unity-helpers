@@ -12,7 +12,7 @@ For reaching package types and running fixtures at all, see
 [unity-mcp-fixture-runner](./unity-mcp-fixture-runner.md).
 
 **Qualify each instrument separately.** Time and profiler allocation counts can be observable;
-thread allocated-byte counters and heap deltas remain unsuitable here. Run a control FIRST and
+raw thread allocated-byte counters and heap deltas failed on `6000.4`. Run a control FIRST and
 let it decide whether the platform can be measured, rather than asserting the subject and hoping.
 
 - **Gate every measurement on a member only the variant under test declares, and print the gate.**
@@ -28,8 +28,10 @@ let it decide whether the platform can be measured, rather than asserting the su
   and would have shipped. Take **best of three trials** on each side, and gate each measurement on
   the loaded assembly actually being the variant under test -- probe for a member only that variant
   has and refuse to print numbers otherwise. For a before/after, that means checking the old sources
-  out (`git checkout main -- Runtime Tests`), confirming the _old_ symbol is the loaded one, and
-  measuring it the same way rather than trusting a figure recorded earlier.
+  out (`git restore --source=<base> --staged --worktree -- Runtime Editor`, only after
+  `git status --porcelain -- Runtime Editor` lists nothing), confirming the _old_ symbol is the loaded one, and
+  measuring it the same way rather than trusting a figure recorded earlier. Then go back with the same
+  restore command and `--source=HEAD`, and check `git status`.
 - **Heap and thread-byte probes do not establish allocation.** Session 215
   said the counters "are not implemented on this Mono"; session 216 refuted that. They are
   **quantized to heap blocks**: on `6000.4.6f1`, `Profiler.GetMonoUsedSizeLong()` and
@@ -55,6 +57,13 @@ let it decide whether the platform can be measured, rather than asserting the su
   Unity's allocation counters are unavailable in Release players; these editor observations do
   not qualify Release-player allocation. Preserve separate byte-counter controls and their skips.
 
+- **Measure IMGUI inside a real window redraw.** On `6000.6.7f1`, fields drawn outside a window log
+  `AddCursorRect called outside an editor OnGUI` each time. The logging turned a 6 ms redraw into
+  22 ms and 27 KB into 828 KB. Time the handler while the window redraws, and reject a run in which
+  `Application.logMessageReceived` fires. `EditorWindow.RepaintImmediately()` redraws at once. It is
+  internal, so call it through reflection.
+- **`AllocationMeasurement` reads exact bytes on `6000.6.7f1`.** Prefer it to the raw counters above.
+  It checks its counter against a known allocation first and refuses to report when that fails.
 - **A probe that serializes is a probe that mutates the editor.** `RuntimeTypeModel.Default` is
   process-global and freezes a type the first time it serializes one, so a diagnostic
   `ProtoBuf.Serializer.Serialize<T>` call poisons the model for every later run in that domain --

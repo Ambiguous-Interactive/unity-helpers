@@ -848,6 +848,12 @@ its display name and repository association never establish trust. Unknown bots 
 outside people still require issue-specific direction before action.
 HTTP redirects fail closed to keep credentials on the GitHub API origin.
 
+`npm run pr:media -- post --topic <name> --row "<label>" before.png after.png` uploads the pictures
+of a pull request and prints the before/after table for its description. It refuses broken files,
+files over 2 MiB, and clips that are under 45 fps, over 10 seconds or do not loop. The pictures go
+to the `pr-media` branch, which is never merged, and each link names a commit. `check` tests the
+files without uploading them. Run its tests with `npm run test:pr-media`.
+
 `npm run verify:shipped-analyzers` compares all three committed compiler-input DLLs
 with isolated Release builds through the same locked environment. Add `:fix` to refresh
 stale or missing payloads. A failed copy or replacement preserves the previous DLL and
