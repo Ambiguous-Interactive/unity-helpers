@@ -97,7 +97,7 @@ EditorSurfaceCapture.CaptureFrames(surface.Root, 360, 700, paths, frame => SendI
   one size.
 - Editor time does not follow the frames. For an animation, set the animated value for each frame.
 - Hold still for about half a second at the start and end, so a loop is easy to follow. A stop in
-  between must last 100 ms or more.
+  between must last 300 ms or more.
 - Aim for four seconds or less.
 
 Join the frames at 60 fps. Name them with leading zeros, such as `007.png`:

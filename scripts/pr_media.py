@@ -43,8 +43,8 @@ MAXIMUM_PIXELS = 16_000_000
 MAXIMUM_CLIP_PIXELS = 1_500_000_000
 # Browsers play a frame this short, or shorter, for 100 ms.
 THROTTLED_MILLISECONDS = 10
-# A frame this long is a pause, not a part of the movement.
-PAUSE_MILLISECONDS = 100
+# A frame this long is a stop. A shorter one counts as slow movement.
+STOP_MILLISECONDS = 300
 MINIMUM_MOVING_FRAMES = 5
 MAXIMUM_SECONDS = 10
 NETWORK_SECONDS = 120
@@ -89,22 +89,26 @@ class Row:
     after: Media
 
 
+def movement(frames: Sequence[int]) -> list[int]:
+    """Leave out the stops, which encoders store as one long frame. The ends may hold still."""
+    return [frame for frame in frames[1:-1] if frame < STOP_MILLISECONDS]
+
+
 def frames_per_second(frames: Sequence[int]) -> float:
-    """Average the movement. Encoders store a pause, or equal neighbors, as one longer frame."""
-    moving = [frame for frame in frames if frame < PAUSE_MILLISECONDS]
+    moving = movement(frames)
     return 1000 * len(moving) / sum(moving)
 
 
 def check_speed(frames: Sequence[int]) -> None:
-    moving = sum(frame < PAUSE_MILLISECONDS for frame in frames)
-    stops = sum(frame >= PAUSE_MILLISECONDS for frame in frames[1:-1])
+    moving = len(movement(frames))
+    stops = len(frames[1:-1]) - moving
     if moving < MINIMUM_MOVING_FRAMES * (1 + stops):
         raise MediaError("the clip hardly moves; record the movement itself, or use a PNG")
     speed = frames_per_second(frames)
     if speed < MINIMUM_FPS:
         raise MediaError(
             f"the movement plays at {speed:.0f} fps; use {MINIMUM_FPS} or more, "
-            f"change the picture in every frame, and hold a stop for {PAUSE_MILLISECONDS} ms or more"
+            f"change the picture in every frame, and hold a stop for {STOP_MILLISECONDS} ms or more"
         )
 
 
@@ -240,7 +244,7 @@ def repository_of(url: str) -> str:
 def push_url(git: Git, remote: str) -> str:
     """Ask Git where a push goes. Its settings can name another repository than for a fetch."""
     if REMOTE_URL.fullmatch(remote) is not None:
-        return remote
+        return remote.removeprefix("git+")
     try:
         urls = git.run("remote", "get-url", "--push", "--all", remote).splitlines()
     except MediaError:

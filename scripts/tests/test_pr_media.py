@@ -94,8 +94,8 @@ def write(folder: Path, name: str, data: bytes) -> Path:
         ("slowest.webp", webp([22] * 30), "30 frames at 45 fps"),
         ("paused-ends.gif", gif([100, *[2] * 30, 160]), "32 frames at 50 fps"),
         ("short-move.webp", webp([500, *[17] * 8, 500]), "10 frames at 59 fps"),
-        ("short-stop.webp", webp([*[17] * 8, 153, *[17] * 8]), "17 frames at 59 fps"),
-        ("equal-neighbors.webp", webp([17, 17, 17, 17, 34] * 6), "30 frames at 49 fps"),
+        ("short-stop.webp", webp([*[17] * 8, 300, *[17] * 8]), "17 frames at 59 fps"),
+        ("equal-neighbors.webp", webp([17, 17, 17, 17, 34] * 6), "30 frames at 50 fps"),
         ("SHOUT.PNG", png(), "a still"),
     ],
 )
@@ -116,14 +116,16 @@ def test_accepts_stills_and_fast_clips(
         ("thirty.gif", gif([3] * 30), "plays at 33 fps"),
         ("just-slow.webp", webp([23] * 30), "plays at 43 fps"),
         ("uneven.webp", webp([17, 17, 40] * 10), "plays at 41 fps"),
-        ("half-speed.webp", webp([*[17, 51] * 10, 17]), "plays at 30 fps"),
+        ("half-speed.webp", webp([*[17, 51] * 10, 17]), "plays at 29 fps"),
         ("throttled.gif", gif([1] * 30), "browsers slow down frames of 10 ms or less"),
         ("one-throttled.webp", webp([*[17] * 30, 10]), "browsers slow down frames"),
         ("untimed.webp", webp([0] * 30), "browsers slow down frames"),
         ("untimed-frame.gif", gif([*[2] * 30, 0]), "browsers slow down frames"),
         ("slideshow.webp", webp([17, 17, 1003]), "hardly moves"),
-        ("many-stops.webp", webp([17, 250] * 10), "hardly moves"),
-        ("stutter.webp", webp([17, 17, 100] * 10), "hardly moves"),
+        ("many-stops.webp", webp([17, 300] * 10), "hardly moves"),
+        ("quick-stop.webp", webp([*[17] * 8, 299, *[17] * 8]), "plays at 28 fps"),
+        ("slow-middle.webp", webp([*[17] * 30, *[100] * 5, *[17] * 5]), "plays at 36 fps"),
+        ("stutter.webp", webp([17, 17, 100] * 10), "plays at 23 fps"),
         ("one-frame.webp", webp([17]), "use a PNG for a side that does not move"),
         ("one-frame.gif", gif([2]), "use a PNG for a side that does not move"),
         ("plays-once.gif", gif([2] * 30, loops=None), "endless loop"),
@@ -455,10 +457,11 @@ def test_never_changes_the_repository_of_a_git_hook(
     assert list((caller / ".git/refs/heads").iterdir()) == []
 
 
-def test_accepts_a_url_and_a_label_with_quotes(project: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("url", [f"{REPOSITORY}.git", f"git+{REPOSITORY}.git"])
+def test_accepts_a_url_and_a_label_with_quotes(url: str, project: Path, tmp_path: Path) -> None:
     after = write(tmp_path, "after.png", png())
     row = [['Press "Go" & wait', media.NOTHING, str(after)]]
-    text = media.post(project, f"{REPOSITORY}.git", "topic", row)
+    text = media.post(project, url, "topic", row)
     assert 'alt="After: Press &quot;Go&quot; &amp; wait"' in text
 
 
@@ -477,6 +480,14 @@ def test_refuses_an_unclear_remote(
     after = write(tmp_path, "after.png", png())
     with pytest.raises(media.MediaError, match=reason):
         media.post(project, remote, "topic", [["Label", media.NOTHING, str(after)]])
+
+
+def test_does_not_repeat_a_password(project: Path, tmp_path: Path) -> None:
+    after = write(tmp_path, "after.png", png())
+    address = "https://user:secret@github.com/example/project.git"
+    with pytest.raises(media.MediaError) as refusal:
+        media.post(project, address, "topic", [["Label", media.NOTHING, str(after)]])
+    assert "secret" not in str(refusal.value)
 
 
 def test_explains_a_push_that_waits(
