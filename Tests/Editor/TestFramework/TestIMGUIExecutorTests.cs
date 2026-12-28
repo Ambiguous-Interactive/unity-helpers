@@ -192,7 +192,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
 
             void Draw()
             {
-                ranAgain |= failed;
+                ranAgain = ranAgain || failed;
                 GUILayout.Label("First draw");
                 if (Event.current.type == failurePass)
                 {
@@ -214,7 +214,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                 TestIMGUIExecutor.Run(() =>
                 {
                     GUILayout.Label("Next draw");
-                    repainted |= Event.current.type == EventType.Repaint;
+                    repainted = repainted || Event.current.type == EventType.Repaint;
                 })
             );
             Assert.That(repainted, Is.True);
