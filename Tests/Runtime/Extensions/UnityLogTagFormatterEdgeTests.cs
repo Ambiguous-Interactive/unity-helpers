@@ -4,7 +4,9 @@
 namespace WallstopStudios.UnityHelpers.Tests.Extensions
 {
     using System;
+    using System.Collections.Generic;
     using System.Diagnostics.CodeAnalysis;
+    using System.Runtime.CompilerServices;
     using System.Text.RegularExpressions;
     using System.Threading;
     using NUnit.Framework;
@@ -272,6 +274,150 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             LogAssert.NoUnexpectedReceived();
         }
 
+        [TestCase("b", "<b>Warning</b>")]
+        [TestCase("italic", "<i>Warning</i>")]
+        public void EnumTagDeliversOneMessageAtEachSeverity(string tag, string editorText)
+        {
+            UnityLogTagFormatter formatter = new();
+            GameObject context = Track(
+                new GameObject(nameof(EnumTagDeliversOneMessageAtEachSeverity))
+            );
+            FormattableString message = FormattableStringFactory.Create(
+                "Level {0:" + tag + "}",
+                LogType.Warning
+            );
+            string expected = "Level " + (Application.isEditor ? editorText : "Warning");
+            CapturingLogHandler handler = new();
+            ILogHandler previous = Debug.unityLogger.logHandler;
+            Debug.unityLogger.logHandler = handler;
+            try
+            {
+                formatter.Log(message, context, pretty: false);
+                formatter.LogWarn(message, context, pretty: false);
+                formatter.LogError(message, context, pretty: false);
+                WallstopStudiosLogger.LogWarnAlways(message, context, pretty: false);
+                WallstopStudiosLogger.LogErrorAlways(message, context, pretty: false);
+            }
+            finally
+            {
+                Debug.unityLogger.logHandler = previous;
+            }
+
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    (LogType.Log, (UnityEngine.Object)context, expected),
+                    (LogType.Warning, context, expected),
+                    (LogType.Error, context, expected),
+                    (LogType.Warning, context, expected),
+                    (LogType.Error, context, expected),
+                },
+                handler.Messages
+            );
+        }
+
+        [TestCase("BOLD", LogType.Warning, "<b>Warning</b>", "Warning")]
+        [TestCase("!", LogType.Warning, "<b>Warning</b>", "Warning")]
+        [TestCase("I", LogType.Warning, "<i>Warning</i>", "Warning")]
+        [TestCase("_", LogType.Warning, "<i>Warning</i>", "Warning")]
+        [TestCase("#red", LogType.Warning, "<color=#FF0000FF>Warning</color>", "Warning")]
+        [TestCase("#notacolor", LogType.Warning, "Warning", "Warning")]
+        [TestCase("size=25", LogType.Warning, "<size=25>Warning</size>", "Warning")]
+        [TestCase("#,##0", LogType.Warning, "Warning", "Warning")]
+        [TestCase(
+            "b,color=red",
+            LogType.Warning,
+            "<color=#FF0000FF><b>Warning</b></color>",
+            "Warning"
+        )]
+        [TestCase("b", 42, "<b>42</b>", "42")]
+        [TestCase("bold", 42, "<b>42</b>", "42")]
+        [TestCase("#00FF00", 42, "<color=#00FF00>42</color>", "42")]
+        [TestCase("color=#FF4444", 42, "<color=#FF4444>42</color>", "42")]
+        [TestCase("10", 42, "<size=10>42</size>", "42")]
+        [TestCase("b,x", 42, "<b>42</b>", "42")]
+        [TestCase("000", 7, "<size=0>7</size>", "007")]
+        [TestCase("#0", 7, "7", "7")]
+        [TestCase("D", LogType.Warning, "2", "2")]
+        [TestCase("x", LogType.Warning, "00000002", "00000002")]
+        [TestCase("G", LogType.Warning, "Warning", "Warning")]
+        [TestCase("X4", 255, "00FF", "00FF")]
+        public void EditorOnlyTagLeavesReadableTextInPlayers(
+            string tag,
+            object value,
+            string editorText,
+            string playerText
+        )
+        {
+            UnityLogTagFormatter formatter = new();
+
+            string formatted = formatter.Format(tag, value, formatter);
+
+            Assert.AreEqual(Application.isEditor ? editorText : playerText, formatted);
+        }
+
+        [Test]
+        public void EditorOnlyTagLeavesReadableTextForOtherFormattableValues()
+        {
+            object[] values =
+            {
+                new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"),
+                new DateTime(2026, 12, 28, 1, 2, 3, DateTimeKind.Utc),
+                TimeSpan.FromSeconds(90),
+                new Vector3(1f, 2f, 3f),
+            };
+            UnityLogTagFormatter formatter = new();
+
+            foreach (object value in values)
+            {
+                string expected = Application.isEditor ? $"<b>{value}</b>" : value.ToString();
+                Assert.AreEqual(expected, formatter.Format("bold", value, formatter));
+                Assert.AreEqual(expected, formatter.Format("b", value, formatter));
+            }
+
+            DateTime date = new(2026, 12, 28, 1, 2, 3, DateTimeKind.Utc);
+            Assert.AreEqual(date.ToString(), formatter.Format("#notacolor", date, formatter));
+        }
+
+        [Test]
+        public void ThousandsSeparatorStillFormatsNumbersInPlayers()
+        {
+            UnityLogTagFormatter formatter = new();
+            const int value = 1234567;
+
+            Assert.AreEqual(
+                Application.isEditor ? "1234567" : value.ToString("#,##0"),
+                formatter.Format("#,##0", value, formatter)
+            );
+        }
+
+        [Test]
+        public void UnknownEnumFormatStillThrows()
+        {
+            UnityLogTagFormatter formatter = new();
+
+            Assert.Throws<FormatException>(() =>
+                formatter.Format("unknown", LogType.Warning, formatter)
+            );
+        }
+
+        [Test]
+        public void EditorOnlyCustomTagOwnsItsKeyInPlayers()
+        {
+            UnityLogTagFormatter formatter = new();
+            formatter.AddDecoration("x", value => $"<X>{value}</X>", "EditorHex", editorOnly: true);
+            formatter.AddDecoration("badge", value => $"[{value}]", "Badge");
+
+            Assert.AreEqual(
+                Application.isEditor ? "<X>255</X>" : "255",
+                formatter.Format("x", 255, formatter)
+            );
+            Assert.AreEqual(
+                Application.isEditor ? "[<b>Warning</b>]" : "[Warning]",
+                formatter.Format("b,badge", LogType.Warning, formatter)
+            );
+        }
+
         [Test]
         public void CustomDecorationPriorityControlsOrder()
         {
@@ -463,6 +609,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 {
                     worker.Join();
                 }
+            }
+        }
+
+        private sealed class CapturingLogHandler : ILogHandler
+        {
+            internal List<(LogType, UnityEngine.Object, string)> Messages { get; } = new();
+
+            public void LogFormat(
+                LogType logType,
+                UnityEngine.Object context,
+                string format,
+                params object[] args
+            )
+            {
+                Messages.Add((logType, context, string.Format(format, args)));
+            }
+
+            public void LogException(Exception exception, UnityEngine.Object context)
+            {
+                Messages.Add((LogType.Exception, context, exception.ToString()));
             }
         }
     }

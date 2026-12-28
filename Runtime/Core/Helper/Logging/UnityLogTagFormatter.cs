@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
     using System;
     using System.Collections.Generic;
     using System.Diagnostics;
+    using System.Globalization;
     using System.Text;
     using System.Threading;
     using Extension;
@@ -239,6 +240,53 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             return colors;
         }
 
+        // The size and color tags also match number formats such as "000" and "#,##0".
+        private static bool IsNumberFormat(string key)
+        {
+            if (key[0] != '#')
+            {
+                return int.TryParse(key, out int size) && size == 0;
+            }
+
+            bool isHexColor =
+                key.Length is 4 or 5 or 7 or 9
+                && uint.TryParse(
+                    key.AsSpan(1),
+                    NumberStyles.AllowHexSpecifier,
+                    CultureInfo.InvariantCulture,
+                    out _
+                );
+            bool isNamedColor =
+                1 < key.Length
+                && char.IsLetter(key[1])
+                && ColorNamesToHex.ContainsKey(key.Substring(1));
+            return !isHexColor && !isNamedColor;
+        }
+
+        [HideInCallstack]
+        private static string FormatWithoutTags(
+            string format,
+            IFormattable value,
+            bool isNumberFormat,
+            IFormatProvider formatProvider
+        )
+        {
+            // A date accepts any text as a format and would print the tag instead of its value.
+            if (isNumberFormat && value is not (DateTime or DateTimeOffset))
+            {
+                try
+                {
+                    return value.ToString(format, formatProvider);
+                }
+                catch (FormatException)
+                {
+                    // An enum has no such format. Its plain text is still readable.
+                }
+            }
+
+            return ToSafeString(value);
+        }
+
         [HideInCallstack]
         private static string ToSafeString(object arg)
         {
@@ -301,17 +349,26 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
 
             _appliedTags.Clear();
             object formatted = arg;
+            IFormattable formattable = arg as IFormattable;
+            bool skippedTag = false;
+            bool isNumberFormat = true;
             foreach (string key in _cachedDecorators)
             {
                 foreach (List<DecorationEntry> matchingDecoration in _matchingDecorations.Values)
                 {
                     foreach (DecorationEntry entry in matchingDecoration)
                     {
-                        if (
-                            (Application.isEditor || !entry.EditorOnly)
-                            && entry.Predicate(key)
-                            && _appliedTags.Add(entry.Tag)
-                        )
+                        if (entry.EditorOnly && !Application.isEditor)
+                        {
+                            if (formattable != null && entry.Predicate(key))
+                            {
+                                skippedTag = true;
+                                isNumberFormat = isNumberFormat && IsNumberFormat(key);
+                            }
+                            continue;
+                        }
+
+                        if (entry.Predicate(key) && _appliedTags.Add(entry.Tag))
                         {
                             formatted = entry.Formatter(key, formatted);
                         }
@@ -324,12 +381,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                 return formatted.ToString();
             }
 
-            if (arg is not string && arg is IFormattable formattable)
+            if (skippedTag)
             {
-                return formattable.ToString(format, this);
+                return FormatWithoutTags(format, formattable, isNumberFormat, this);
             }
 
-            return ToSafeString(arg);
+            return formattable != null ? formattable.ToString(format, this) : ToSafeString(arg);
         }
 
         /// <summary>
@@ -528,7 +585,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
         /// <param name="format">A formatter to apply to the matched object (typically something like <c>value =&gt; $"&lt;newFormat&gt;{value}&lt;/newFormat&gt;"</c>).</param>
         /// <param name="tag">A descriptive, unique identifier for the decoration (for example, "Bold", or "Color")</param>
         /// <param name="priority">The priority to register the decoration at. Lower values will be evaluated first.</param>
-        /// <param name="editorOnly">If true, will only be applied when the game is running in the Unity Editor.</param>
+        /// <param name="editorOnly">If true, only the Unity Editor applies it. Players print the value without it.</param>
         /// <param name="force">
         ///     If true, will override any existing decorations for the same tag, regardless of priority.
         ///     If false, decorations with the same tag (compared OrdinalIgnoreCase) will cause the registration to fail.
@@ -567,7 +624,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
         /// </param>
         /// <param name="tag">A descriptive, unique identifier for the decoration (for example, "Bold", or "Color")</param>
         /// <param name="priority">The priority to register the decoration at. Lower values will be evaluated first.</param>
-        /// <param name="editorOnly">If true, will only be applied when the game is running in the Unity Editor.</param>
+        /// <param name="editorOnly">If true, only the Unity Editor applies it. Players print the value without it.</param>
         /// <param name="force">
         ///     If true, will override any existing decorations for the same tag, regardless of priority.
         ///     If false, decorations with the same tag (compared OrdinalIgnoreCase) will cause the registration to fail.
@@ -645,6 +702,49 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             }
 
             return TryRemoveDecorationInternal(existing.priority, existing.index, out decoration);
+        }
+
+        /// <summary>Drops the tags in a format without touching the buffers of the main thread.</summary>
+        /// <returns>The plain value, or null if no tag matches and the format belongs to the value.</returns>
+        internal string FormatOffline(string format, object arg, IFormatProvider formatProvider)
+        {
+            if (string.IsNullOrWhiteSpace(format) || arg is not IFormattable formattable)
+            {
+                return null;
+            }
+
+            bool skippedTag = false;
+            bool isNumberFormat = true;
+            try
+            {
+                foreach (
+                    string key in format.Split(Separator, StringSplitOptions.RemoveEmptyEntries)
+                )
+                {
+                    foreach (
+                        List<DecorationEntry> matchingDecoration in _matchingDecorations.Values
+                    )
+                    {
+                        foreach (DecorationEntry entry in matchingDecoration)
+                        {
+                            if (entry.Predicate(key))
+                            {
+                                skippedTag = true;
+                                isNumberFormat = isNumberFormat && IsNumberFormat(key);
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                /* A predicate can throw here, and the main thread can add or remove tags during the
+                   lookup. Keep the matches found so far so the value still reaches the log. */
+            }
+
+            return skippedTag
+                ? FormatWithoutTags(format, formattable, isNumberFormat, formatProvider)
+                : null;
         }
 
         private bool TryRemoveDecorationInternal(

@@ -145,22 +145,24 @@ public sealed class ErrorCounter : IWallstopLogSink
 
 An active dispatcher sends the message to Unity's main thread. If no dispatcher accepts it, the logger tries the captured synchronization context. During startup or shutdown, a failed post, a callback on the wrong thread or a discarded queue entry falls back to one offline message with a `[WallstopMainThreadLogger:Type]` prefix. Even if a synchronization context keeps a completed callback, the logger releases its captured message, context and exception. A late callback cannot deliver that record twice.
 
-Offline output goes directly to Unity's logger with no click target or tag decoration. It uses Unity's stack trace settings and its own prefix regardless of `pretty` or `stackTrace`. Unity object arguments appear as managed type labels such as `[GameObject]`, because a worker cannot safely read their names. Pass plain data for other arguments and exceptions so their formatting is safe on the calling thread. A null message becomes an empty template, which lets an accompanying exception reach the log.
+Offline output goes directly to Unity's logger with no click target or tag decoration. A tagged number, date or enum appears as its plain value. It uses Unity's stack trace settings and its own prefix regardless of `pretty` or `stackTrace`. Unity object arguments appear as managed type labels such as `[GameObject]`, because a worker cannot safely read their names. Pass plain data for other arguments and exceptions so their formatting is safe on the calling thread. A null message becomes an empty template, which lets an accompanying exception reach the log.
 
 ---
 
 ## Default Tag Reference
 
-| Tag syntax                              | Effect                          | Notes                                                 |
-| --------------------------------------- | ------------------------------- | ----------------------------------------------------- |
-| `:b`, `:bold`, `:!`                     | Wraps value in `<b>`            | Editor-only (uses Unity rich text)                    |
-| `:i`, `:italic`, `:_`                   | Wraps value in `<i>`            | Editor-only                                           |
-| `:json`                                 | Serializes value via `ToJson()` | Works in player builds                                |
-| `:#color`, `:color=name`, `:color=#hex` | Wraps with `<color=...>`        | Named colors resolve to `UnityEngine.Color` constants |
-| `:42`, `:size=42`                       | Wraps with `<size=42>`          | Integers 1–100 (or any positive int)                  |
+| Tag syntax                              | Effect                          | Notes                                                              |
+| --------------------------------------- | ------------------------------- | ------------------------------------------------------------------ |
+| `:b`, `:bold`, `:!`                     | Wraps value in `<b>`            | Editor-only (uses Unity rich text)                                 |
+| `:i`, `:italic`, `:_`                   | Wraps value in `<i>`            | Editor-only                                                        |
+| `:json`                                 | Serializes value via `ToJson()` | Works in player builds                                             |
+| `:#color`, `:color=name`, `:color=#hex` | Wraps with `<color=...>`        | Editor-only. Named colors resolve to `UnityEngine.Color` constants |
+| `:42`, `:size=42`                       | Wraps with `<size=42>`          | Editor-only. Integers 1–100 (or any positive int)                  |
 
 - Combine tags using commas: `$"{stats:json,b,color=yellow}"` emits bold, colored JSON.
 - Tags are applied in priority order and deduplicate automatically, so repeating `:b` has no effect.
+- Players drop editor-only tags and print the plain value, so `$"{42:color=red}"` logs `42`. A custom tag registered with `editorOnly: true` behaves the same way, even if its name is also a number format such as `x`.
+- Number formats that resemble a color or size tag, such as `$"{score:#,##0}"` and `$"{id:000}"`, still format numbers in players. The Editor treats them as tags.
 
 ---
 
