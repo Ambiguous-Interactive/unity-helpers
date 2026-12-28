@@ -458,10 +458,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         )
         {
             // A setter can throw after it assigns. Then the value may be another writer's, not this borrow's.
-            bool comparerFailed = false;
+            // Do not ask the caller's comparer: it can borrow, and while the setter keeps throwing, each of
+            // those releases would come back here. The cost: default equality calls equal copies different,
+            // so an outside write can be lost when the setter assigns such a copy and then throws.
             if (
                 TryReadForNewest(slot, identifier, out T current)
-                && !IsSameValue(current, restore, ref comparerFailed)
+                && !IsSameByDefault(current, restore)
                 && HoldsCore(slot, identifier)
             )
             {
@@ -550,14 +552,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
             }
 
-            if (!typeof(T).IsValueType && ReferenceEquals(captured, applied))
+            return IsSameByDefault(captured, applied);
+        }
+
+        private static bool IsSameByDefault(T left, T right)
+        {
+            if (!typeof(T).IsValueType && ReferenceEquals(left, right))
             {
                 return true;
             }
 
             try
             {
-                return EqualityComparer<T>.Default.Equals(captured, applied);
+                return EqualityComparer<T>.Default.Equals(left, right);
             }
             catch (Exception)
             {

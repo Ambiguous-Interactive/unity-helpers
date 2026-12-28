@@ -929,6 +929,83 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreEqual(1, recorder.warnings.Count);
         }
 
+        [TestCase(false, false, TestName = "FailedRestore.Dispose.ComparerBorrowsAndDisposes")]
+        [TestCase(false, true, TestName = "FailedRestore.Dispose.ComparerBorrowsAndKeeps")]
+        [TestCase(true, false, TestName = "FailedRestore.ReleaseAll.ComparerBorrowsAndDisposes")]
+        [TestCase(true, true, TestName = "FailedRestore.ReleaseAll.ComparerBorrowsAndKeeps")]
+        public void AFailedRestoreDoesNotCallTheComparer(bool releasesAll, bool comparerKeeps)
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            using WarningRecorder recorder = new();
+            cell.refuseEveryWrite = true;
+            // The comparer stops after MaxCallbacks, so an owner that keeps asking fails instead of hanging.
+            cell.comparer.always = () =>
+            {
+                RestorableGlobal<int>.Scope nested = cell.owner.Borrow(33);
+                if (!comparerKeeps)
+                {
+                    nested.Dispose();
+                }
+            };
+
+            if (releasesAll)
+            {
+                cell.owner.ReleaseAll();
+            }
+            else
+            {
+                second.Dispose();
+            }
+
+            Assert.AreEqual(0, cell.comparer.calls);
+            Assert.AreEqual(22, cell.value);
+            Assert.AreEqual(releasesAll ? 2 : 1, recorder.warnings.Count);
+            Assert.AreEqual(releasesAll ? 0 : 1, cell.owner.Depth);
+            Assert.AreEqual(!releasesAll, first.IsHeld);
+
+            cell.refuseEveryWrite = false;
+            first.Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(releasesAll ? 22 : 7, cell.value);
+        }
+
+        [TestCase(false, TestName = "FailedRestore.OutOfOrder.ComparerBorrowsAndDisposes")]
+        [TestCase(true, TestName = "FailedRestore.OutOfOrder.ComparerBorrowsAndKeeps")]
+        public void AnOutOfOrderReleaseAsksOnceWhileTheSetterKeepsThrowing(bool comparerKeeps)
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            RestorableGlobal<int>.Scope nested = default;
+            using WarningRecorder recorder = new();
+            cell.refuseEveryWrite = true;
+            cell.comparer.always = () =>
+            {
+                nested = cell.owner.Borrow(33);
+                if (!comparerKeeps)
+                {
+                    nested.Dispose();
+                }
+            };
+
+            first.Dispose();
+
+            Assert.AreEqual(1, cell.comparer.calls);
+            Assert.AreEqual(comparerKeeps ? 2 : 1, cell.owner.Depth);
+            Assert.IsFalse(first.IsHeld);
+            Assert.IsTrue(second.IsHeld);
+            Assert.AreEqual(comparerKeeps, nested.IsHeld);
+
+            cell.refuseEveryWrite = false;
+            cell.comparer.always = null;
+            second.Dispose();
+            nested.Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(7, cell.value);
+        }
+
         [Test]
         public void ASetterThatThrowsAfterRestoringAnOutsideWriteKeepsThatWrite()
         {
@@ -1201,6 +1278,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             internal readonly RestorableGlobal<int> owner;
             internal int value;
             internal bool refuseNextWrite;
+            internal bool refuseEveryWrite;
             internal Action duringRead;
 
             private Action _afterWrite;
@@ -1249,7 +1327,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
             private void Write(int next)
             {
-                if (refuseNextWrite)
+                if (refuseNextWrite || refuseEveryWrite)
                 {
                     refuseNextWrite = false;
                     throw new InvalidOperationException("the setter refused before it assigned");
