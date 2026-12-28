@@ -107,8 +107,8 @@ Disclosure identifies authorship; it never grants permission to answer an outsid
 - Push the branch once with plain `git`, then use GitHub MCP to find or create the pull request.
 - Use GitHub MCP for PR metadata, mergeability, requested reviewers, reviews, discussion comments,
   inline comments, check status, and merge operations whenever those capabilities are exposed.
-- Follow the title and body limits in [ship-changes](./ship-changes.md). Write bodies to a temporary
-  file when a fallback API needs them; do not risk shell interpolation of Markdown.
+- Follow the limits in [ship-changes](./ship-changes.md) and add the before/after table from
+  [show-pr-changes](./show-pr-changes.md). Write bodies to a temporary file for a fallback API.
 - After every push and immediately before completion, inspect feedback through GitHub MCP first.
   Then run `npm run pr:feedback -- <number>` as the repository-owned coverage check for inline
   review threads, review submissions, conversation comments, and check-run annotations.

@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
     using System.Collections.Generic;
     using System.IO;
     using System.Reflection;
+    using System.Runtime.ExceptionServices;
     using System.Text;
     using UnityEditor;
     using UnityEngine;
@@ -80,6 +81,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
         private const string ValidateLayoutMethodName = "ValidateLayout";
         private const string RepaintMethodName = "Repaint";
         private const string RenderMethodName = "Render";
+        private const string HandleGuiEventMethodName = "HandleIMGUIEvent";
 
         /// <summary>
         /// Offscreen rendering needs a real graphics device. Continuous integration runs Unity
@@ -115,6 +117,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
             string outputPath
         )
         {
+            return CaptureFrames(content, canvasWidth, canvasHeight, new[] { outputPath })[0];
+        }
+
+        /// <summary>
+        /// Renders <paramref name="content"/> once for each path, as <see cref="Capture"/> does,
+        /// and keeps the surface alive in between. <paramref name="beforeFrame"/> receives the
+        /// frame index and moves the surface on, so the images can become a clip. Editor time does
+        /// not follow the frames: send input, or set the animated value, for each frame.
+        /// </summary>
+        internal static EditorSurfaceCaptureResult[] CaptureFrames(
+            VisualElement content,
+            int canvasWidth,
+            int canvasHeight,
+            string[] outputPaths,
+            Action<int> beforeFrame = null
+        )
+        {
             if (content == null)
             {
                 throw new ArgumentNullException(nameof(content));
@@ -128,9 +147,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
                 );
             }
 
-            if (string.IsNullOrWhiteSpace(outputPath))
+            if (outputPaths == null || outputPaths.Length == 0)
             {
-                throw new ArgumentException("Capture needs an output path.", nameof(outputPath));
+                throw new ArgumentException("Capture needs an output path.", nameof(outputPaths));
+            }
+
+            foreach (string outputPath in outputPaths)
+            {
+                if (string.IsNullOrWhiteSpace(outputPath))
+                {
+                    throw new ArgumentException(
+                        "Capture needs an output path.",
+                        nameof(outputPaths)
+                    );
+                }
             }
 
             if (!IsSupported)
@@ -142,7 +172,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
             bool previousSrgbWrite = GL.sRGBWrite;
             EditorSurfaceCaptureHostWindow host = null;
             RenderTexture target = null;
-            Texture2D readback = null;
             try
             {
                 host = EditorSurfaceCaptureHostWindow.Create(canvasWidth, canvasHeight);
@@ -159,6 +188,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
                         "The capture host window produced no panel to render."
                     );
                 }
+
+                IMGUIContainer guiPass = NeedsGuiPass(panel) ? AddGuiPass(root) : null;
 
                 target = new RenderTexture(
                     canvasWidth,
@@ -178,82 +209,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
                     );
                 }
 
-                GL.sRGBWrite = false;
-                RenderTexture.active = target;
-                GL.Clear(true, true, Color.clear);
-
-                SettleLayout(root);
-                int renderErrorCount;
-                bool onlyCursorRectErrors;
-                string renderErrorSummary;
-                using (CaptureRenderLogRecorder recorder = new())
+                EditorSurfaceCaptureResult[] results = new EditorSurfaceCaptureResult[
+                    outputPaths.Length
+                ];
+                for (int frame = 0; frame < outputPaths.Length; ++frame)
                 {
-                    for (int repaintPass = 0; repaintPass < RepaintPasses; ++repaintPass)
-                    {
-                        RepaintPanel(panel);
-                    }
-
-                    renderErrorCount = recorder.Errors.Count;
-                    onlyCursorRectErrors = recorder.OnlyRecordedCursorRectErrors;
-                    renderErrorSummary = recorder.Summary;
-                }
-
-                RectInt crop = ResolveCropRect(content, canvasWidth, canvasHeight);
-                // Destroy this texture after each capture rather than retaining it for the entire fixture.
-                readback = new Texture2D(crop.width, crop.height, TextureFormat.RGB24, false, true) // UNH-SUPPRESS UNH002
-                {
-                    name = ReadbackObjectName,
-                    hideFlags = HideFlags.HideAndDontSave,
-                };
-                readback.ReadPixels(new Rect(crop.x, crop.y, crop.width, crop.height), 0, 0, false);
-                readback.Apply(false, false);
-
-                byte[] png = readback.EncodeToPNG();
-                if (png == null || png.Length <= PngColorTypeOffset)
-                {
-                    throw new InvalidOperationException("PNG encoding produced no usable bytes.");
-                }
-
-                byte colorType = png[PngColorTypeOffset];
-                if (colorType != PngTruecolorWithoutAlpha)
-                {
-                    throw new InvalidOperationException(
-                        $"Capture produced PNG color type {colorType}; documentation images "
-                            + $"require {PngTruecolorWithoutAlpha} (truecolor without alpha)."
+                    beforeFrame?.Invoke(frame);
+                    results[frame] = CaptureFrame(
+                        content,
+                        panel,
+                        guiPass,
+                        target,
+                        outputPaths[frame]
                     );
                 }
 
-                string directory = Path.GetDirectoryName(outputPath);
-                if (!string.IsNullOrEmpty(directory))
-                {
-                    Directory.CreateDirectory(directory);
-                }
-
-                File.WriteAllBytes(outputPath, png);
-
-                return new EditorSurfaceCaptureResult(
-                    outputPath,
-                    crop.width,
-                    crop.height,
-                    png.Length,
-                    colorType,
-                    CountDistinctColors(readback),
-                    renderErrorCount,
-                    onlyCursorRectErrors,
-                    renderErrorSummary,
-                    EditorGUIUtility.isProSkin,
-                    Application.unityVersion
-                );
+                return results;
             }
             finally
             {
                 RenderTexture.active = previousTarget;
                 GL.sRGBWrite = previousSrgbWrite;
-
-                if (readback != null)
-                {
-                    Object.DestroyImmediate(readback); // UNH-SUPPRESS: harness-owned, destroyed on every path
-                }
 
                 if (target != null)
                 {
@@ -370,18 +346,201 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
             return repaint;
         }
 
-        private static void RepaintPanel(IPanel panel)
+        /// <summary>
+        /// Resolves the method that runs a GUI pass, or null when this editor hands the event to
+        /// the repaint itself and needs none.
+        /// </summary>
+        internal static MethodInfo ResolveGuiPassMethod(Type panelType)
+        {
+            if (0 < ResolvePanelRepaintMethod(panelType).GetParameters().Length)
+            {
+                return null;
+            }
+
+            MethodInfo handleEvent = typeof(IMGUIContainer).GetMethod(
+                HandleGuiEventMethodName,
+                InheritedInstanceMembers,
+                binder: null,
+                types: new[] { typeof(Event), typeof(Action), typeof(bool) },
+                modifiers: null
+            );
+            if (handleEvent == null)
+            {
+                throw new InvalidOperationException(
+                    $"IMGUIContainer exposes no {HandleGuiEventMethodName}(Event, Action, bool). "
+                        + "Unity's internal API changed; update the capture harness."
+                );
+            }
+
+            return handleEvent;
+        }
+
+        private static EditorSurfaceCaptureResult CaptureFrame(
+            VisualElement content,
+            IPanel panel,
+            IMGUIContainer guiPass,
+            RenderTexture target,
+            string outputPath
+        )
+        {
+            Texture2D readback = null;
+            try
+            {
+                GL.sRGBWrite = false;
+                RenderTexture.active = target;
+                GL.Clear(true, true, Color.clear);
+
+                SettleLayout(content.parent);
+                int renderErrorCount;
+                bool onlyCursorRectErrors;
+                string renderErrorSummary;
+                using (CaptureRenderLogRecorder recorder = new())
+                {
+                    for (int repaintPass = 0; repaintPass < RepaintPasses; ++repaintPass)
+                    {
+                        RepaintPanel(panel, guiPass);
+                    }
+
+                    renderErrorCount = recorder.Errors.Count;
+                    onlyCursorRectErrors = recorder.OnlyRecordedCursorRectErrors;
+                    renderErrorSummary = recorder.Summary;
+                }
+
+                RectInt crop = ResolveCropRect(content, target.width, target.height);
+                // Destroy this texture after each capture rather than retaining it for the entire fixture.
+                readback = new Texture2D(crop.width, crop.height, TextureFormat.RGB24, false, true) // UNH-SUPPRESS UNH002
+                {
+                    name = ReadbackObjectName,
+                    hideFlags = HideFlags.HideAndDontSave,
+                };
+                readback.ReadPixels(new Rect(crop.x, crop.y, crop.width, crop.height), 0, 0, false);
+                readback.Apply(false, false);
+
+                byte[] png = readback.EncodeToPNG();
+                if (png == null || png.Length <= PngColorTypeOffset)
+                {
+                    throw new InvalidOperationException("PNG encoding produced no usable bytes.");
+                }
+
+                byte colorType = png[PngColorTypeOffset];
+                if (colorType != PngTruecolorWithoutAlpha)
+                {
+                    throw new InvalidOperationException(
+                        $"Capture produced PNG color type {colorType}; documentation images "
+                            + $"require {PngTruecolorWithoutAlpha} (truecolor without alpha)."
+                    );
+                }
+
+                string directory = Path.GetDirectoryName(outputPath);
+                if (!string.IsNullOrEmpty(directory))
+                {
+                    Directory.CreateDirectory(directory);
+                }
+
+                File.WriteAllBytes(outputPath, png);
+
+                return new EditorSurfaceCaptureResult(
+                    outputPath,
+                    crop.width,
+                    crop.height,
+                    png.Length,
+                    colorType,
+                    CountDistinctColors(readback),
+                    renderErrorCount,
+                    onlyCursorRectErrors,
+                    renderErrorSummary,
+                    EditorGUIUtility.isProSkin,
+                    Application.unityVersion
+                );
+            }
+            finally
+            {
+                if (readback != null)
+                {
+                    Object.DestroyImmediate(readback); // UNH-SUPPRESS: harness-owned, destroyed on every path
+                }
+            }
+        }
+
+        private static bool NeedsGuiPass(IPanel panel)
+        {
+            return ResolveGuiPassMethod(panel.GetType()) != null;
+        }
+
+        private static void RepaintPanel(IPanel panel, IMGUIContainer guiPass)
         {
             MethodInfo repaint = ResolvePanelRepaintMethod(panel.GetType());
-            object[] arguments =
-                repaint.GetParameters().Length == 0
-                    ? Array.Empty<object>()
-                    : new object[] { new Event { type = EventType.Repaint } };
+            if (guiPass == null)
+            {
+                RepaintPanel(panel, repaint, new Event { type = EventType.Repaint });
+                return;
+            }
+
+            // Here IMGUI content reads Event.current, which is null outside a GUI pass.
+            MethodInfo handleEvent = ResolveGuiPassMethod(panel.GetType());
+            bool repainted = false;
+            Exception failure = null;
+            Action paint = () =>
+            {
+                if (Event.current.type != EventType.Repaint)
+                {
+                    return;
+                }
+
+                repainted = true;
+                try
+                {
+                    RepaintPanel(panel, repaint);
+                }
+                catch (Exception exception)
+                {
+                    failure = exception;
+                }
+            };
+            handleEvent.Invoke(
+                guiPass,
+                new object[]
+                {
+                    new Event { type = EventType.Repaint },
+                    paint,
+                    false,
+                }
+            );
+            if (failure != null)
+            {
+                ExceptionDispatchInfo.Capture(failure).Throw();
+            }
+
+            if (!repainted)
+            {
+                throw new InvalidOperationException("The capture's GUI pass never repainted.");
+            }
+        }
+
+        private static void RepaintPanel(
+            IPanel panel,
+            MethodInfo repaint,
+            params object[] arguments
+        )
+        {
             repaint.Invoke(panel, arguments);
 #if UNITY_6000_0_OR_NEWER
             // Earlier editors render inside Repaint; Unity 6 separates the draw from the update.
             InvokeInheritedPanelMethod(panel, RenderMethodName, Array.Empty<object>());
 #endif
+        }
+
+        /// <summary>Adds an empty container that hosts the GUI pass and leaves the layout alone.</summary>
+        private static IMGUIContainer AddGuiPass(VisualElement root)
+        {
+            IMGUIContainer guiPass = new() { pickingMode = PickingMode.Ignore };
+            guiPass.style.position = Position.Absolute;
+            guiPass.style.left = 0;
+            guiPass.style.top = 0;
+            guiPass.style.right = 0;
+            guiPass.style.bottom = 0;
+            root.Insert(0, guiPass);
+            return guiPass;
         }
 
         /// <summary>

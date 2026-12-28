@@ -72,7 +72,8 @@ person. Say what changed and why. Say nothing else.
 the user sees, not the mechanism. Do not join two changes with "and" -- title
 the one that matters most and let the body carry the rest.
 
-**Body.** Copy this template. Add nothing to it.
+**Body.** Copy this template. Always fill in the table: it is the fastest way to understand a
+change. [show-pr-changes](../skills/show-pr-changes.md) explains how to capture and post pictures.
 
 ```markdown
 DISCLOSURE: LLM-GENERATED TEXT
@@ -84,8 +85,16 @@ DISCLOSURE: LLM-GENERATED TEXT
 - <one change, one line>
 - <two to five bullets>
 
+|                 | Before                   | After                    |
+| --------------- | ------------------------ | ------------------------ |
+| <the situation> | <picture or a few words> | <picture or a few words> |
+
 Fixes #123
 ```
+
+- A visible change shows a still on each side. A movement shows a WebP or GIF at 45 fps or more.
+- A change with nothing to see describes each side in a few words.
+- Performance work adds a second table with CPU time and allocated bytes, before and after.
 
 The disclosure is mandatory for agent-written text and is not part of the sentence or bullet
 limits. Follow the outside-contributor gate in
@@ -98,6 +107,7 @@ editing, reviewing, or merging a pull request from another person.
 | `**Why:**`       | 1 sentence    |
 | `**What:**`      | 2 to 5 lines  |
 | Words per bullet | 12            |
+| Table rows       | 1 to 5        |
 
 Write short sentences. Use the active voice. Use common words. Give a number
 only when the number is the point (`60% smaller`, `2x faster`).
@@ -109,10 +119,11 @@ cut `basically`, `additionally`, `in order to`, `it should be noted that`,
 and every sentence that only warms up the next one. Answer **why**, **how**,
 and **what**, in that order, then stop.
 
-**Never put these in a pull request:** root causes, measurements, run IDs,
-session numbers, CI results, a list of what you validated, byte traces, the
-diff, or the file list. They go in the commit body or the linked issue. Local
-progress notes stay ignored and must never be staged.
+**Never put these in a pull request:** root causes, run IDs, session numbers,
+CI results, a list of what you validated, byte traces, the diff, or the file
+list. Measurements belong only in the performance table. Everything else goes in
+the commit body or the linked issue. Local progress notes stay ignored and must
+never be staged.
 
 Count the title before you send it. Nine of the twelve titles before this rule
 existed were over 60 characters, so count rather than judge:
@@ -131,7 +142,7 @@ The same branch, written both ways:
 | Verdict | Body                                                                                                                 |
 | ------- | -------------------------------------------------------------------------------------------------------------------- |
 | Avoid   | Six paragraphs of measurement, a byte-level trace, the golden vectors that changed, and the local gates that passed. |
-| Prefer  | `**Why:** every grid cell carried a hash the reader threw away.` then three bullets and `Fixes #519`.                |
+| Prefer  | `**Why:** every grid cell carried a hash the reader threw away.` then three bullets, the before/after table and `Fixes #519`. |
 
 Use the configured GitHub MCP server first to find or create the pull request, then verify the
 returned number, URL, head, and base. Follow [github-operations](../skills/github-operations.md) for every
