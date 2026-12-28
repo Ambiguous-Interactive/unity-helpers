@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import shutil
 import struct
 import subprocess
@@ -10,6 +11,7 @@ import zlib
 from pathlib import Path
 
 import pytest
+from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pr_media as media
@@ -18,55 +20,51 @@ REPOSITORY = "https://github.com/example/project"
 NAMED_REPOSITORY = "https://github.com/example/named"
 
 
-def png_chunk(kind: bytes, payload: bytes) -> bytes:
+def pictures(count: int, width: int = 8) -> list[Image.Image]:
+    """Every picture differs, because an encoder joins equal neighbors into one frame."""
+    return [Image.new("RGB", (width, 8), (index * 37 % 256, 90, 90)) for index in range(count)]
+
+
+def png(width: int = 8) -> bytes:
+    stream = io.BytesIO()
+    pictures(1, width)[0].save(stream, "PNG")
+    return stream.getvalue()
+
+
+def clip(kind: str, milliseconds: list[int], loops: int | None, width: int = 8) -> bytes:
+    stream = io.BytesIO()
+    first, *others = pictures(len(milliseconds), width)
+    options: dict[str, int] = {} if loops is None else {"loop": loops}
+    first.save(
+        stream,
+        kind,
+        save_all=True,
+        append_images=others,
+        duration=milliseconds if others else milliseconds[0],
+        lossless=True,
+        **options,
+    )
+    return stream.getvalue()
+
+
+def gif(hundredths: list[int], loops: int | None = 0) -> bytes:
+    return clip("GIF", [10 * delay for delay in hundredths], loops)
+
+
+def webp(milliseconds: list[int], width: int = 8, loops: int = 0) -> bytes:
+    return clip("WEBP", milliseconds, loops, width)
+
+
+def chunk(kind: bytes, payload: bytes) -> bytes:
     checksum = struct.pack(">I", zlib.crc32(kind + payload))
     return struct.pack(">I", len(payload)) + kind + payload + checksum
 
 
-def png(
-    width: int = 1, extra: bytes = b"", pixels: bytes | None = None, packed: bytes | None = None
-) -> bytes:
-    header = struct.pack(">IIBBBBB", width, 1, 8, 0, 0, 0, 0)
-    if packed is None:
-        packed = zlib.compress(bytes(1 + width) if pixels is None else pixels)
+def raw_png(width: int, height: int, packed: bytes) -> bytes:
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)
     return (
-        media.PNG_SIGNATURE
-        + png_chunk(b"IHDR", header)
-        + extra
-        + png_chunk(b"IDAT", packed)
-        + png_chunk(b"IEND", b"")
+        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", packed) + chunk(b"IEND", b"")
     )
-
-
-GIF_IMAGE = (
-    b"\x2c" + struct.pack("<HHHH", 0, 0, 1, 1) + b"\x80" + bytes(6) + b"\x02\x02\x44\x01\x00"
-)
-
-
-def gif(hundredths: list[int], loops: int | None = 0) -> bytes:
-    frames = b"".join(
-        b"\x21\xf9\x04\x00" + struct.pack("<H", delay) + b"\x00\x00" + GIF_IMAGE
-        for delay in hundredths
-    )
-    screen = struct.pack("<HH", 1, 1) + b"\x81\x00\x00" + bytes(12)
-    if loops is not None:
-        screen += b"\x21\xff\x0bNETSCAPE2.0\x03\x01" + struct.pack("<H", loops) + b"\x00"
-    return b"GIF89a" + screen + frames + b"\x3b"
-
-
-def webp_chunk(kind: bytes, payload: bytes) -> bytes:
-    return kind + struct.pack("<I", len(payload)) + payload + bytes(len(payload) & 1)
-
-
-def webp(milliseconds: list[int], width: int = 1, loops: int = 0) -> bytes:
-    canvas = bytes(4) + (width - 1).to_bytes(3, "little") + bytes(3)
-    frames = b"".join(
-        webp_chunk(b"ANMF", bytes(12) + duration.to_bytes(3, "little") + b"\x00VP8L" + bytes(5))
-        for duration in milliseconds
-    )
-    animation = webp_chunk(b"ANIM", bytes(4) + struct.pack("<H", loops))
-    body = b"WEBP" + webp_chunk(b"VP8X", canvas) + animation + frames
-    return b"RIFF" + struct.pack("<I", len(body)) + body
 
 
 def write(folder: Path, name: str, data: bytes) -> Path:
@@ -107,43 +105,37 @@ def test_accepts_stills_and_fast_clips(
     [
         ("thirty.gif", gif([3] * 30), "plays at 33 fps"),
         ("just-slow.webp", webp([23] * 30), "plays at 43 fps"),
-        ("throttled.gif", gif([1] * 30), "browsers slow down frames of 10 ms or less"),
-        (
-            "one-throttled.webp",
-            webp([17] * 30 + [10]),
-            "browsers slow down frames of 10 ms or less",
-        ),
-        ("untimed.webp", webp([0] * 30), "browsers slow down frames of 10 ms or less"),
         ("uneven.webp", webp([17, 17, 40] * 10), "plays at 41 fps"),
         ("half-speed.webp", webp([*[17, 51] * 10, 17]), "plays at 30 fps"),
+        ("throttled.gif", gif([1] * 30), "browsers slow down frames of 10 ms or less"),
+        ("one-throttled.webp", webp([*[17] * 30, 10]), "browsers slow down frames"),
+        ("untimed.webp", webp([0] * 30), "browsers slow down frames"),
+        ("untimed-frame.gif", gif([*[2] * 30, 0]), "browsers slow down frames"),
         ("slideshow.webp", webp([17, 17, 1003]), "hardly moves"),
         ("many-stops.webp", webp([17, 250] * 10), "hardly moves"),
         ("stutter.webp", webp([17, 17, 100] * 10), "hardly moves"),
         ("one-frame.webp", webp([17]), "use a PNG for a side that does not move"),
         ("one-frame.gif", gif([2]), "use a PNG for a side that does not move"),
-        ("untimed-frame.gif", gif([2] * 30)[:-1] + GIF_IMAGE + b"\x3b", "browsers slow down"),
         ("plays-once.gif", gif([2] * 30, loops=None), "endless loop"),
         ("plays-twice.gif", gif([2] * 30, loops=2), "endless loop"),
         ("plays-once.webp", webp([17] * 30, loops=1), "endless loop"),
         ("long.webp", webp([17] * 600), "over 10 seconds"),
-        ("still.webp", webp([17] * 30).replace(b"VP8X", b"VP8L"), "use a PNG for a still"),
-        ("no-width.png", png(width=0), "holds no image"),
-        ("few-pixels.png", png(pixels=b"\x00"), "is damaged"),
-        ("garbage.png", png(packed=b"garbage"), "is damaged"),
-        ("moving.png", png(extra=png_chunk(b"acTL", bytes(8))), "the PNG moves"),
-        ("cut.png", png()[:-6], "ends early"),
-        ("cut.gif", gif([2] * 3)[:-4], "ends early"),
-        ("cut.webp", webp([17] * 30)[:200], "ends early"),
+        ("moving.png", clip("PNG", [20] * 30, 0), "the PNG moves"),
+        ("cut.png", png()[:-30], "is damaged"),
+        ("no-end.png", png()[:-12], "is damaged"),
+        ("cut.gif", gif([2] * 30)[:-20], "is damaged"),
+        ("cut.webp", webp([17] * 30)[:-20], "is damaged"),
         ("damaged.png", png().replace(b"IDAT", b"IDAX"), "is damaged"),
-        ("damaged.gif", gif([2] * 3)[:-1] + b"\x00", "is damaged"),
-        ("empty.png", b"", "is not the PNG"),
-        ("wrong-type.png", gif([2] * 30), "is not the PNG"),
-        ("photo.jpg", b"\xff\xd8\xff", "is not the PNG"),
-        (
-            "large.png",
-            png(extra=png_chunk(b"tEXt", bytes(media.MAXIMUM_BYTES))),
-            "is over",
-        ),
+        ("damaged.webp", webp([17] * 30).replace(b"VP8L", b"VP8X"), "is damaged"),
+        ("garbage.png", raw_png(8, 8, b"garbage"), "is damaged"),
+        ("few-pixels.png", raw_png(8, 8, zlib.compress(b"\0")), "is damaged"),
+        ("no-width.png", raw_png(0, 8, zlib.compress(b"\0")), "is damaged"),
+        ("many-pixels.png", raw_png(5000, 5000, zlib.compress(b"\0")), "over 16,000,000 pixels"),
+        ("huge.png", raw_png(2**31 - 1, 2**31 - 1, zlib.compress(b"\0")), "is damaged"),
+        ("empty.png", b"", "is damaged"),
+        ("wrong-type.png", gif([2] * 30), "is not a PNG"),
+        ("photo.jpg", b"\xff\xd8\xff", "use a PNG, WebP or GIF"),
+        ("large.png", png() + bytes(media.MAXIMUM_BYTES), "is over"),
         ("has space.png", png(), "use only letters"),
     ],
 )
@@ -328,15 +320,23 @@ def test_shows_what_git_says_about_a_branch_it_cannot_write(project: Path, tmp_p
         media.post(project, "origin", "topic", [["Label", media.NOTHING, str(after)]])
 
 
-def test_links_the_repository_that_receives_the_push(project: Path, tmp_path: Path) -> None:
-    fork = "https://github.com/someone/fork"
-    git(project, "config", "remote.origin.pushurl", fork)
-    git(project, "config", "--add", f"url.{(tmp_path / 'remote.git').as_uri()}.insteadOf", fork)
+def test_uses_the_repository_that_receives_the_push(project: Path, tmp_path: Path) -> None:
     after = write(tmp_path, "after.png", png())
+    row = [["Label", media.NOTHING, str(after)]]
+    media.post(project, "origin", "upstream", row)
+    upstream = git(tmp_path / "remote.git", "rev-parse", media.BRANCH)
 
-    assert f'src="{fork}/blob/' in media.post(
-        project, "origin", "topic", [["Label", media.NOTHING, str(after)]]
-    )
+    fork = "https://github.com/someone/fork"
+    local = tmp_path / "fork.git"
+    git(tmp_path, "init", "--quiet", "--bare", str(local))
+    git(project, "config", "remote.origin.pushurl", fork)
+    git(project, "config", f"url.{local.as_uri()}.insteadOf", fork)
+    media.post(project, "origin", "first", row)
+    assert f'src="{fork}/blob/' in media.post(project, "origin", "second", row)
+
+    assert git(tmp_path / "remote.git", "rev-parse", media.BRANCH) == upstream
+    names = git(local, "ls-tree", "-r", "--name-only", media.BRANCH).splitlines()
+    assert names == ["README.md", "first/after.png", "second/after.png"]
 
 
 @pytest.mark.parametrize(
@@ -415,7 +415,7 @@ def test_reads_files_from_the_folder_that_ran_npm(
     monkeypatch.setenv("INIT_CWD", str(tmp_path))
     assert media.main(["check", "still.png"]) == 0
     assert media.main(["post", "--topic", "t", "--row", "Label", "none", "./none"]) == 1
-    assert "is not the PNG" in capsys.readouterr().err
+    assert "none: use a PNG, WebP or GIF" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

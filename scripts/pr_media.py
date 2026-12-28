@@ -14,20 +14,20 @@ from __future__ import annotations
 
 import argparse
 import html
+import io
 import json
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tempfile
-import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 from cli_encoding import configure_output
+from PIL import Image
 from push_validation import child_environment
 
 if TYPE_CHECKING:
@@ -38,6 +38,7 @@ NOTHING = "none"
 MINIMUM_FPS = 45
 MAXIMUM_BYTES = 2 * 1024 * 1024
 MAXIMUM_WIDTH = 340
+MAXIMUM_PIXELS = 16_000_000
 # Browsers play a frame this short, or shorter, for 100 ms.
 THROTTLED_MILLISECONDS = 10
 # A frame this long is a pause, not a part of the movement.
@@ -45,8 +46,7 @@ PAUSE_MILLISECONDS = 100
 MINIMUM_MOVING_FRAMES = 5
 MAXIMUM_SECONDS = 10
 NETWORK_SECONDS = 120
-PNG_CHANNELS = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
-PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
+FORMATS = {".png": "PNG", ".webp": "WEBP", ".gif": "GIF"}
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SAFE_TOPIC = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 REMOTE_URL = re.compile(
@@ -58,6 +58,8 @@ README = """# Pull request media
 Images and clips that pull request descriptions show. `scripts/pr_media.py` adds them.
 This branch never merges. Descriptions link to its commits, so do not rewrite its history.
 """
+# What Pillow raises for a broken file.
+DAMAGE = (OSError, EOFError, IndexError, SyntaxError, ValueError)
 
 
 class MediaError(Exception):
@@ -83,105 +85,6 @@ class Row:
     label: str
     before: Media | None
     after: Media
-
-
-def png_width(data: bytes) -> int:
-    """Read the width of a whole, still PNG."""
-    offset = len(PNG_SIGNATURE)
-    kinds: list[bytes] = []
-    packed = b""
-    while kinds[-1:] != [b"IEND"]:
-        length: int = struct.unpack_from(">I", data, offset)[0]
-        kind = data[offset + 4 : offset + 8]
-        end = offset + 8 + length
-        expected: int = struct.unpack_from(">I", data, end)[0]
-        if zlib.crc32(data[offset + 4 : end]) != expected:
-            raise MediaError("the PNG is damaged")
-        if kind == b"acTL":
-            raise MediaError("the PNG moves; use a WebP or GIF for movement")
-        if kind == b"IDAT":
-            packed += data[offset + 8 : end]
-        kinds.append(kind)
-        offset = end + 4
-    if kinds[0] != b"IHDR" or b"IDAT" not in kinds:
-        raise MediaError("the PNG holds no image")
-    width, height, depth, color, _, _, interlaced = cast(
-        "tuple[int, ...]", struct.unpack_from(">IIBBBBB", data, 16)
-    )
-    if width * height == 0 or color not in PNG_CHANNELS:
-        raise MediaError("the PNG holds no image")
-    # Interlaced rows have another layout, so only their first byte is required.
-    row = 1 + (width * depth * PNG_CHANNELS[color] + 7) // 8
-    expected = 1 if interlaced else row * height
-    try:
-        pixels = zlib.decompressobj().decompress(packed, expected)
-    except zlib.error:
-        raise MediaError("the PNG is damaged") from None
-    if len(pixels) < expected:
-        raise MediaError("the PNG is damaged")
-    return width
-
-
-def gif_palette_bytes(flags: int) -> int:
-    return 3 * (2 << (flags & 0x07)) if flags & 0x80 else 0
-
-
-def skip_gif_blocks(data: bytes, offset: int) -> int:
-    while data[offset]:
-        offset += 1 + data[offset]
-    return offset + 1
-
-
-def gif_frames(data: bytes) -> tuple[int, ...]:
-    """Read each frame's time in milliseconds. GIF stores hundredths of a second."""
-    offset = 13 + gif_palette_bytes(data[10])
-    delay = 0
-    loops = False
-    frames: list[int] = []
-    while data[offset] != 0x3B:
-        block = data[offset]
-        if block == 0x21:
-            if data[offset + 1] == 0xF9:
-                delay = int.from_bytes(data[offset + 4 : offset + 6], "little")
-            if data[offset + 3 : offset + 14] == b"NETSCAPE2.0":
-                loops = data[offset + 16 : offset + 18] == bytes(2)
-            offset = skip_gif_blocks(data, offset + 2)
-        elif block == 0x2C:
-            offset = skip_gif_blocks(data, offset + 11 + gif_palette_bytes(data[offset + 9]))
-            frames.append(delay * 10)
-            delay = 0
-        else:
-            raise MediaError("the GIF is damaged")
-    check_loop(frames, loops)
-    return tuple(frames)
-
-
-def webp_frames(data: bytes) -> tuple[int, ...]:
-    """Read each frame's time in milliseconds."""
-    if int.from_bytes(data[4:8], "little") + 8 != len(data):
-        raise MediaError("the WebP ends early")
-    if data[12:16] != b"VP8X":
-        raise MediaError("the WebP does not move; use a PNG for a still")
-    offset = 12
-    frames: list[int] = []
-    loops = False
-    while offset < len(data):
-        size = int.from_bytes(data[offset + 4 : offset + 8], "little")
-        end = offset + 8 + size
-        if len(data) < end:
-            raise MediaError("the WebP ends early")
-        if data[offset : offset + 4] == b"ANIM":
-            loops = data[offset + 12 : offset + 14] == bytes(2)
-        if data[offset : offset + 4] == b"ANMF":
-            frames.append(int.from_bytes(data[offset + 20 : offset + 23], "little"))
-        offset = end + (size & 1)
-    check_loop(frames, loops)
-    return tuple(frames)
-
-
-def check_loop(frames: Sequence[int], loops: bool) -> None:
-    if len(frames) > 1 and not loops:
-        raise MediaError("the clip stops after it plays; save it with an endless loop")
 
 
 def frames_per_second(frames: Sequence[int]) -> float:
@@ -212,6 +115,23 @@ def check_speed(frames: Sequence[int]) -> None:
         raise MediaError(f"the clip is over {MAXIMUM_SECONDS} seconds; show only the change")
 
 
+def decode(data: bytes, kind: str) -> tuple[Image.Image, tuple[int, ...]]:
+    """Decode the whole file, so one that cannot be shown is refused. Return each frame's time."""
+    image = Image.open(io.BytesIO(data), formats=[kind])
+    if image.width * image.height > MAXIMUM_PIXELS:
+        raise MediaError(f"the picture is over {MAXIMUM_PIXELS:,} pixels; crop it to the change")
+    if kind == "PNG":
+        # This finds a file that was cut short. The image cannot be used afterwards.
+        image.verify()
+        image = Image.open(io.BytesIO(data), formats=[kind])
+    frames: list[int] = []
+    for index in range(cast("int", getattr(image, "n_frames", 1))):
+        image.seek(index)
+        image.load()
+        frames.append(round(cast("float", image.info.get("duration", 0))))
+    return image, tuple(frames)
+
+
 def read_media(path: Path) -> Media:
     """Read a file once, so the bytes that are checked are the bytes that are posted."""
     if SAFE_NAME.fullmatch(path.name) is None:
@@ -220,22 +140,21 @@ def read_media(path: Path) -> Media:
         data = stream.read(MAXIMUM_BYTES + 1)
     if len(data) > MAXIMUM_BYTES:
         raise MediaError(f"the file is over {MAXIMUM_BYTES:,} bytes; crop it to the change")
-    suffix = path.suffix.lower()
+    kind = FORMATS.get(path.suffix.lower())
+    if kind is None:
+        raise MediaError("use a PNG, WebP or GIF")
     try:
-        if suffix == ".png" and data.startswith(PNG_SIGNATURE):
-            return Media(path.name, data, png_width(data))
-        if suffix == ".gif" and data[:6] in (b"GIF87a", b"GIF89a"):
-            frames = gif_frames(data)
-            width = int.from_bytes(data[6:8], "little")
-        elif suffix == ".webp" and data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-            frames = webp_frames(data)
-            width = 1 + int.from_bytes(data[24:27], "little")
-        else:
-            raise MediaError("the file is not the PNG, WebP or GIF that its name says")
-    except (IndexError, struct.error):
-        raise MediaError("the file ends early") from None
+        image, frames = decode(data, kind)
+    except (Image.DecompressionBombError, *DAMAGE) as error:
+        raise MediaError(f"the file is damaged or is not a {kind}: {error}") from None
+    if kind == "PNG":
+        if len(frames) > 1:
+            raise MediaError("the PNG moves; use a WebP or GIF for movement")
+        return Media(path.name, data, image.width)
+    if len(frames) > 1 and image.info.get("loop") != 0:
+        raise MediaError("the clip stops after it plays; save it with an endless loop")
     check_speed(frames)
-    return Media(path.name, data, width, frames)
+    return Media(path.name, data, image.width, frames)
 
 
 def read_all(paths: Sequence[Path]) -> list[Media]:
@@ -289,10 +208,10 @@ def repository_of(url: str) -> str:
     return match[1]
 
 
-def push_repository(git: Git, remote: str) -> str:
-    """Name the repository that a push to the remote reaches, which can differ from a fetch."""
+def push_url(git: Git, remote: str) -> str:
+    """Find where a push to the remote goes, which can differ from a fetch."""
     if REMOTE_URL.fullmatch(remote) is not None:
-        return repository_of(remote)
+        return remote
     settings = git.run("config", "--null", "--list").split("\0")
     for key in ("pushurl", "url"):
         prefix = f"remote.{remote}.{key}\n"
@@ -300,7 +219,7 @@ def push_repository(git: Git, remote: str) -> str:
         if len(urls) > 1:
             raise MediaError(f"the remote {remote} pushes to several places; name one URL")
         if urls:
-            return repository_of(urls[0])
+            return urls[0]
     raise MediaError(f"there is no remote named {remote}")
 
 
@@ -321,13 +240,13 @@ def linked_repository(git: Git, pushed: str, commit: str) -> str:
     return pushed
 
 
-def publish(git: Git, remote: str, topic: str, media: Sequence[Media]) -> str:
+def publish(git: Git, destination: str, topic: str, media: Sequence[Media]) -> str:
     """Commit the files on top of the media branch, push it and return the commit."""
     reference = f"refs/heads/{BRANCH}"
-    exists = git.run("ls-remote", "--heads", remote, reference)
+    exists = git.run("ls-remote", "--heads", destination, reference)
     parent: str | None = None
     if exists:
-        git.run("fetch", "--quiet", "--no-tags", remote, reference)
+        git.run("fetch", "--quiet", "--no-tags", destination, reference)
         parent = exists.split()[0]
     entries = {f"{topic}/{item.name}": item.data for item in media}
     if parent is None:
@@ -349,7 +268,7 @@ def publish(git: Git, remote: str, topic: str, media: Sequence[Media]) -> str:
     ancestry = () if parent is None else ("-p", parent)
     commit = git.run("commit-tree", tree, *ancestry, "-m", f"Add media for {topic}")
     try:
-        git.run("push", "--quiet", remote, f"{commit}:{reference}")
+        git.run("push", "--quiet", destination, f"{commit}:{reference}")
     except MediaError as error:
         if "[rejected]" in str(error) or "cannot lock ref" in str(error):
             raise MediaError(
@@ -405,9 +324,10 @@ def post(
         raise MediaError("git is required")
     git = Git(executable, root)
     rows = build_rows(values, folder)
-    pushed = push_repository(git, remote)
+    destination = push_url(git, remote)
+    pushed = repository_of(destination)
     media = [item for row in rows for item in (row.before, row.after) if item is not None]
-    commit = publish(git, remote, topic, media)
+    commit = publish(git, destination, topic, media)
     repository = linked_repository(git, pushed, commit)
     return table(rows, f"https://github.com/{repository}/blob/{commit}/{topic}")
 

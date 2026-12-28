@@ -168,7 +168,7 @@
     "lint:preserve-attributes": "uv run --project scripts/python~ --locked --no-dev python scripts/lint_preserve_attributes.py",
     "lint:comparison-direction": "uv run --project scripts/python~ --locked --no-dev python scripts/lint_comparison_direction.py --verbose",
     "pr:feedback": "bash scripts/pr-feedback.sh",
-    "pr:media": "uv run --quiet --project scripts/python~ --locked --no-dev python scripts/pr_media.py",
+    "pr:media": "uv run --quiet --project scripts/python~ --locked --no-dev --group fixtures python scripts/pr_media.py",
     "verify:shipped-analyzers": "node scripts/verify-shipped-analyzers.js",
     "verify:shipped-analyzers:fix": "node scripts/verify-shipped-analyzers.js --fix",
     "check:reference-upstream-drift": "uv run --quiet --project scripts/python~ --locked --no-dev python scripts/check_reference_upstream_drift.py",
