@@ -3,10 +3,13 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 {
+    using System;
     using UnityEngine;
 
     public struct WButtonCropValue
     {
+        public int Version => 0 < version ? version : throw new InvalidOperationException();
+
         public readonly int version;
         public Rect area;
 

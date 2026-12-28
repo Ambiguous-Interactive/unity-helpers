@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 #if UNITY_EDITOR
     using System;
     using System.Collections.Concurrent;
+    using System.Collections.Generic;
     using System.Reflection;
     using System.Text.Json;
     using System.Text.Json.Serialization;
@@ -251,7 +252,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             {
                 if (property.Set == null && !IsSetByConstructor(property, parameters))
                 {
-                    property.ShouldSerialize = static (_, _) => false;
+                    property.Get = null;
                 }
             }
         }
@@ -299,7 +300,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 }
             }
 
-            return !type.IsValueType && publicCount == 1
+            bool usesOnlyConstructor =
+                !type.IsValueType
+                || (
+                    type.IsGenericType && type.GetGenericTypeDefinition() == typeof(KeyValuePair<,>)
+                );
+            return usesOnlyConstructor && publicCount == 1
                 ? chosen.GetParameters()
                 : Array.Empty<ParameterInfo>();
         }

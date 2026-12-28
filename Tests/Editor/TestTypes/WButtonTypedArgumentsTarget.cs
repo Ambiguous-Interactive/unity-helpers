@@ -66,6 +66,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         }
 
         [WButton]
+        public void ReceivePair(KeyValuePair<int, bool> value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
         public void ReceiveCrop(WButtonCropValue value)
         {
             Receive(value.area);
