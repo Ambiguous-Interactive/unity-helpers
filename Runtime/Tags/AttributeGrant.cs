@@ -14,6 +14,9 @@ namespace WallstopStudios.UnityHelpers.Tags
         internal int Count { get; private set; }
         internal int Capacity => _entries.Length;
 
+        // Only set while detached, so a live stat cannot root a component through its grant.
+        internal AttributesComponent PendingRecipient { get; set; }
+
         private Entry[] _entries = Array.Empty<Entry>();
 
         internal void Capture(List<AttributeModification> modifications, long version)
@@ -87,6 +90,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             Array.Clear(_entries, 0, Count);
             Count = 0;
             Version = 0;
+            PendingRecipient = null;
         }
 
         private struct Entry : IEquatable<Entry>

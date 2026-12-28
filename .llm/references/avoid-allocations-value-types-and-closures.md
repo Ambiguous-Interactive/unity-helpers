@@ -73,7 +73,7 @@ bucket.Count++;
 anything that can replace the field -- an `Array.Resize`, including one inside a helper; a
 caller-supplied callback that could re-enter; a bounds test the accesses depend on.
 `RestorableGlobal` shows both: `BorrowCore` takes its reference after `TakeSlot()`, `TakeSlot` takes
-its own after the resize, and `ReleaseCore` takes its below the caller's comparer, because
+its own after the resize, and `Retire` takes its after the caller's comparer has returned, because
 `lock (_gate)` is a re-entrant `Monitor` and a re-entrant borrow reaches `Array.Resize`.
 
 **Prove the hazard before citing it.** `Cache.SetUnlocked` also calls user code between accesses to

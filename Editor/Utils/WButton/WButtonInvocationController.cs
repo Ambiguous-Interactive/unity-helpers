@@ -631,27 +631,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                 if (value == null)
                 {
-                    if (parameter.ParameterType.IsValueType && !parameter.IsOptional)
-                    {
-                        if (
-                            !WButtonValueUtility.TryCreateInstance(
-                                parameter.ParameterType,
-                                out object createdValue
-                            )
-                        )
-                        {
-                            value = null;
-                        }
-                        else
-                        {
-                            value = createdValue;
-                        }
-                    }
-                    else if (parameter.IsParamsArray)
+                    if (parameter.IsParamsArray)
                     {
                         Type elementType = parameter.ParameterType.GetElementType()
                             ?? typeof(object);
                         value = Array.CreateInstance(elementType, 0);
+                    }
+                    else if (!parameter.IsOptional || parameter.ParameterType.IsValueType)
+                    {
+                        // Reflection reports null for a struct declared with "= default".
+                        value = CreateUntouchedValue(parameter.ParameterType);
                     }
                 }
 
@@ -662,6 +651,35 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             cancellationSource = builtCancellationSource;
             error = null;
             return true;
+        }
+
+        // The method must receive what the field shows before anyone edits it.
+        private static object CreateUntouchedValue(Type type)
+        {
+            if (type == typeof(Color))
+            {
+                return Color.white;
+            }
+
+            if (type == typeof(Quaternion))
+            {
+                return Quaternion.identity;
+            }
+
+            if (type == typeof(AnimationCurve))
+            {
+                return AnimationCurve.Linear(0f, 0f, 1f, 1f);
+            }
+
+            // A ref struct such as Span cannot be boxed. The invoker reports it.
+            if (!type.IsValueType || type.IsByRefLike || Nullable.GetUnderlyingType(type) != null)
+            {
+                return null;
+            }
+
+            return WButtonValueUtility.TryCreateInstance(type, out object created)
+                ? created
+                : Array.CreateInstance(type, 1).GetValue(0);
         }
 
         private static bool TryDeserializeFromJson(

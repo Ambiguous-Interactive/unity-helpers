@@ -304,26 +304,34 @@ namespace WallstopStudios.UnityHelpers.Utils
                 PushColor(entry.component, entry.color, force: true);
             }
 
+            bool wasRestoringMaterials = _restoringMaterials;
             _restoringMaterials = true;
-            _materialStack.Clear();
-            if (0 < _materialStackCache.Count)
+            try
             {
-                _materialStack.Add(_materialStackCache[0]);
-            }
+                _materialStack.Clear();
+                if (0 < _materialStackCache.Count)
+                {
+                    _materialStack.Add(_materialStackCache[0]);
+                }
 
-            using PooledResource<
-                List<(Component component, Material material)>
-            > materialBufferResource = Buffers<(Component component, Material material)>.List.Get(
-                out List<(Component component, Material material)> materialBuffer
-            );
-            materialBuffer.AddRange(_materialStackCache);
-            int materialBufferCount = materialBuffer.Count;
-            for (int i = 1; i < materialBufferCount; ++i)
-            {
-                (Component component, Material material) entry = materialBuffer[i];
-                PushMaterial(entry.component, entry.material, force: true);
+                using PooledResource<
+                    List<(Component component, Material material)>
+                > materialBufferResource = Buffers<(
+                    Component component,
+                    Material material
+                )>.List.Get(out List<(Component component, Material material)> materialBuffer);
+                materialBuffer.AddRange(_materialStackCache);
+                int materialBufferCount = materialBuffer.Count;
+                for (int i = 1; i < materialBufferCount; ++i)
+                {
+                    (Component component, Material material) entry = materialBuffer[i];
+                    PushMaterial(entry.component, entry.material, force: true);
+                }
             }
-            _restoringMaterials = false;
+            finally
+            {
+                _restoringMaterials = wasRestoringMaterials;
+            }
             ReleaseUnusedMaterials();
         }
 
@@ -349,15 +357,22 @@ namespace WallstopStudios.UnityHelpers.Utils
             );
             materialBuffer.AddRange(_materialStack);
 
+            bool wasRestoringMaterials = _restoringMaterials;
             _restoringMaterials = true;
-            for (int i = materialBuffer.Count - 1; 1 <= i; --i)
+            try
             {
-                PopMaterial(materialBuffer[i].component);
-            }
+                for (int i = materialBuffer.Count - 1; 1 <= i; --i)
+                {
+                    PopMaterial(materialBuffer[i].component);
+                }
 
-            _materialStackCache.Clear();
-            _materialStackCache.AddRange(materialBuffer);
-            _restoringMaterials = false;
+                _materialStackCache.Clear();
+                _materialStackCache.AddRange(materialBuffer);
+            }
+            finally
+            {
+                _restoringMaterials = wasRestoringMaterials;
+            }
             ReleaseUnusedMaterials();
         }
 

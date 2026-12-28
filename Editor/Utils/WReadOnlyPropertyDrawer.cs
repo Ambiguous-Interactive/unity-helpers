@@ -21,8 +21,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         {
             bool previousGUIState = GUI.enabled;
             GUI.enabled = false;
-            _ = EditorGUI.PropertyField(position, property, label);
-            GUI.enabled = previousGUIState;
+            try
+            {
+                _ = EditorGUI.PropertyField(position, property, label);
+            }
+            finally
+            {
+                GUI.enabled = previousGUIState;
+            }
         }
     }
 #endif

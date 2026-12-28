@@ -108,33 +108,8 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomEditors
             return choices.Length - 1; // Unknown platform treated as Custom
         }
 
-        public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
+        private static void DrawEntry(Rect position, SerializedProperty property)
         {
-            float h = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
-
-            SerializedProperty nameProp = property.FindPropertyRelative(
-                PlatformPropertyNames.PlatformName
-            );
-            string[] choices = GetChoices();
-            if (
-                !nameProp.hasMultipleDifferentValues
-                && GetSelectedIndex(nameProp.stringValue, choices) == choices.Length - 1
-            )
-            {
-                h += EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
-            }
-
-            h += LineCount(property, PlatformPropertyNames.ApplyResizeAlgorithm, true);
-            h += LineCount(property, PlatformPropertyNames.ApplyMaxTextureSize, true);
-            h += LineCount(property, PlatformPropertyNames.ApplyFormat, true);
-            h += LineCount(property, PlatformPropertyNames.ApplyCompression, true);
-            h += LineCount(property, PlatformPropertyNames.ApplyCrunchCompression, true);
-            return h;
-        }
-
-        public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
-        {
-            EditorGUI.BeginProperty(position, label, property);
             Rect r = new(position.x, position.y, position.width, EditorGUIUtility.singleLineHeight);
 
             SerializedProperty nameProp = property.FindPropertyRelative(
@@ -250,8 +225,52 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomEditors
                 PlatformPropertyNames.UseCrunchCompression,
                 "Use Crunch Compression"
             );
+        }
 
-            EditorGUI.EndProperty();
+        public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
+        {
+            float h = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
+
+            SerializedProperty nameProp = property.FindPropertyRelative(
+                PlatformPropertyNames.PlatformName
+            );
+            string[] choices = GetChoices();
+            if (
+                !nameProp.hasMultipleDifferentValues
+                && GetSelectedIndex(nameProp.stringValue, choices) == choices.Length - 1
+            )
+            {
+                h += EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
+            }
+
+            h += LineCount(property, PlatformPropertyNames.ApplyResizeAlgorithm, true);
+            h += LineCount(property, PlatformPropertyNames.ApplyMaxTextureSize, true);
+            h += LineCount(property, PlatformPropertyNames.ApplyFormat, true);
+            h += LineCount(property, PlatformPropertyNames.ApplyCompression, true);
+            h += LineCount(property, PlatformPropertyNames.ApplyCrunchCompression, true);
+            return h;
+        }
+
+        public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
+        {
+            bool previousMixed = EditorGUI.showMixedValue;
+            try
+            {
+                EditorGUI.BeginProperty(position, label, property);
+                try
+                {
+                    DrawEntry(position, property);
+                }
+                finally
+                {
+                    EditorGUI.EndProperty();
+                }
+            }
+            finally
+            {
+                // EndProperty clears this flag, so restore it last.
+                EditorGUI.showMixedValue = previousMixed;
+            }
         }
     }
 #endif

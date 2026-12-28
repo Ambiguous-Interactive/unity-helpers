@@ -128,6 +128,7 @@ namespace WallstopStudios.UnityHelpers.Editor.AssetProcessors
                 return;
             }
 
+            bool wasProcessingAssetChanges = _processingAssetChanges;
             _processingAssetChanges = true;
             int processedBatches = 0;
             try
@@ -154,7 +155,7 @@ namespace WallstopStudios.UnityHelpers.Editor.AssetProcessors
             }
             finally
             {
-                _processingAssetChanges = false;
+                _processingAssetChanges = wasProcessingAssetChanges;
                 if (!_loopProtectionActive && 0 < processedBatches)
                 {
                     UpdateLoopWindow(

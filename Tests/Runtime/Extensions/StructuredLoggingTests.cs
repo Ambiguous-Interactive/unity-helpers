@@ -357,6 +357,72 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
         [Test]
         [Timeout(60000)]
+        public void OfflineOutputDropsTagsAndKeepsTheirValues()
+        {
+            VerifyFallback(
+                rejectAfterAccepting: false,
+                $"Structured worker {LogType.Warning:b} {LogType.Warning:italic} {42:color=red} {42:json} {LogType.Warning:D} {7:000}",
+                "Structured worker Warning Warning 42 42 2 007"
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        [Timeout(60000)]
+        public void OfflineOutputKeepsValuesWhenTheTagLookupFails(bool changeTagsDuringLookup)
+        {
+            const string failingTag = "FailingLookup";
+            const string addedTag = "AddedDuringLookup";
+            UnityLogTagFormatter formatter = WallstopStudiosLogger.LogInstance;
+            int lookups = 0;
+            formatter.AddDecoration(
+                _ =>
+                {
+                    ++lookups;
+                    if (!changeTagsDuringLookup)
+                    {
+                        throw new InvalidOperationException("Predicate failed");
+                    }
+                    formatter.AddDecoration(
+                        addedTag,
+                        value => value.ToString(),
+                        addedTag,
+                        force: true
+                    );
+                    return false;
+                },
+                (_, value) => value.ToString(),
+                failingTag
+            );
+            try
+            {
+                VerifyFallback(
+                    rejectAfterAccepting: false,
+                    $"Structured worker {255:X4} {LogType.Warning:b}",
+                    "Structured worker 00FF Warning"
+                );
+                Assert.That(lookups, Is.EqualTo(2));
+            }
+            finally
+            {
+                formatter.RemoveDecoration(failingTag, out _);
+                formatter.RemoveDecoration(addedTag, out _);
+            }
+        }
+
+        [Test]
+        [Timeout(60000)]
+        public void OfflineOutputKeepsTheTemplateForAnUnknownFormat()
+        {
+            VerifyFallback(
+                rejectAfterAccepting: false,
+                $"Structured worker {LogType.Warning:unknown}",
+                "Structured worker {0:unknown}"
+            );
+        }
+
+        [Test]
+        [Timeout(60000)]
         public void FailedPostWithALateCallbackWritesOnlyOnce()
         {
             VerifyFallback(rejectAfterAccepting: true);
@@ -496,7 +562,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             }
         }
 
-        private void VerifyFallback(bool rejectAfterAccepting)
+        private void VerifyFallback(
+            bool rejectAfterAccepting,
+            FormattableString message = null,
+            string expected = "Structured worker 42"
+        )
         {
             using UnityMainThreadDispatcher.AutoCreationScope scope =
                 UnityMainThreadDispatcher.AutoCreationScope.Disabled();
@@ -508,14 +578,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             {
                 Capture(context);
                 Debug.unityLogger.logHandler = recorder;
-                FormattableString message;
                 if (rejectAfterAccepting)
                 {
                     message = $"Structured worker {42} {_context}";
                 }
                 else
                 {
-                    message = $"Structured worker {42}";
+                    message ??= $"Structured worker {42}";
                 }
                 RunWorker(() => _context.LogError(message));
                 Assert.That(context.CallbackFailure, Is.Null);
@@ -524,7 +593,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 Assert.That(recorder.ErrorContexts.Count, Is.EqualTo(1));
                 Assert.That(recorder.ErrorContexts[0], Is.Null);
                 StringAssert.Contains(
-                    "[WallstopMainThreadLogger:GameObject] Structured worker 42",
+                    "[WallstopMainThreadLogger:GameObject] " + expected,
                     recorder.LastError
                 );
                 if (rejectAfterAccepting)

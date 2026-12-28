@@ -188,11 +188,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
+            bool wasAnalyzing = _isAnalyzing;
             _isAnalyzing = true;
-            ClearAnalysisResults();
-            Repaint();
             try
             {
+                ClearAnalysisResults();
+                Repaint();
                 List<AnimationCopierAPI.Entry> sourceEntries = new();
                 List<AnimationCopierAPI.Entry> orphanEntries = new();
                 if (
@@ -290,7 +291,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             finally
             {
-                _isAnalyzing = false;
+                _isAnalyzing = wasAnalyzing;
                 _analysisNeeded = false;
                 ClearProgress();
                 Repaint();
@@ -350,10 +351,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 CopyMode.Changed => AnimationCopierAPI.Operation.CopyChanged,
                 _ => AnimationCopierAPI.Operation.CopyAll,
             };
+            bool wasCopying = _isCopying;
             _isCopying = true;
-            Repaint();
             try
             {
+                Repaint();
                 AnimationCopierAPI.Result result = AnimationCopierAPI.Run(
                     _animationSourcePathRelative,
                     _animationDestinationPathRelative,
@@ -386,9 +388,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             finally
             {
-                ClearProgress();
-                _isCopying = false;
+                _isCopying = wasCopying;
                 _analysisNeeded = true;
+                ClearProgress();
                 Repaint();
             }
         }
@@ -502,10 +504,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
+            bool wasDeleting = _isDeleting;
             _isDeleting = true;
-            Repaint();
             try
             {
+                Repaint();
                 AnimationCopierAPI.Result result = AnimationCopierAPI.Run(
                     _animationSourcePathRelative,
                     _animationDestinationPathRelative,
@@ -533,9 +536,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             finally
             {
-                ClearProgress();
-                _isDeleting = false;
+                _isDeleting = wasDeleting;
                 _analysisNeeded = true;
+                ClearProgress();
                 Repaint();
             }
         }
@@ -954,10 +957,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
+            bool wasDeleting = _isDeleting;
             _isDeleting = true;
-            Repaint();
             try
             {
+                Repaint();
                 AnimationCopierAPI.Result result = AnimationCopierAPI.Run(
                     _animationSourcePathRelative,
                     _animationDestinationPathRelative,
@@ -985,9 +989,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             finally
             {
-                ClearProgress();
-                _isDeleting = false;
+                _isDeleting = wasDeleting;
                 _analysisNeeded = true;
+                ClearProgress();
                 Repaint();
             }
         }

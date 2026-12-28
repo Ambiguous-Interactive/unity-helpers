@@ -244,6 +244,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         [SerializeField]
         internal bool _dangerZoneFoldout;
         internal bool _previewRegenerationScheduled;
+        internal bool _regenerationInProgress;
+        internal bool _globalSettingsEdited;
 
         internal List<SpriteSheetEntry> _discoveredSheets;
 
@@ -292,7 +294,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private PreviewSizeMode _lastPreviewSizeMode;
         private ExtractionMode _lastExtractionMode;
         private bool _lastShowOverlay;
-        private bool _regenerationInProgress;
 
         // Only the last sheet that was read, because many large sheets would fill the memory.
         private Color32[] _sheetPixels;
@@ -1375,6 +1376,36 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return pixels;
         }
 
+        private static bool HasPreview(SpriteSheetEntry entry)
+        {
+            if (entry?._sprites == null)
+            {
+                return false;
+            }
+
+            foreach (SpriteEntryData sprite in entry._sprites)
+            {
+                if (sprite != null && sprite._previewTexture != null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void DestroyPreviews(List<SpriteEntryData> sprites)
+        {
+            foreach (SpriteEntryData sprite in sprites)
+            {
+                if (sprite != null && sprite._previewTexture != null)
+                {
+                    DestroyImmediate(sprite._previewTexture);
+                    sprite._previewTexture = null;
+                }
+            }
+        }
+
         /// <summary>Reads a texture in any format, or returns null when Unity cannot unpack that format.</summary>
         private static Color32[] GetPixelsOrNull(Texture2D texture)
         {
@@ -1967,7 +1998,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (entry._sprites != null)
             {
-                entry._sprites.Clear();
+                ClearSprites(entry._sprites);
             }
             else
             {
@@ -1975,6 +2006,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             RepopulateSpritesForEntryIntoList(entry, entry._sprites);
+            // A repaint during a reimport can sort the list before it is complete.
+            _lastSpritesSource = null;
         }
 
         /// <summary>
@@ -2174,8 +2207,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>
-        /// Checks cache size and evicts least recently used entries if limit is exceeded.
-        /// Entries are evicted by clearing their sprite lists and preview textures.
+        /// Checks how many entries hold previews and evicts the least recently used ones over the limit.
+        /// Eviction destroys preview textures. It keeps the sprites and the choices made for them.
         /// </summary>
         internal void CheckAndEvictLRUCache()
         {
@@ -2187,7 +2220,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int cachedCount = 0;
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
-                if (entry != null && entry._sprites != null && 0 < entry._sprites.Count)
+                if (HasPreview(entry))
                 {
                     ++cachedCount;
                 }
@@ -2205,7 +2238,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
-                if (entry != null && entry._sprites != null && 0 < entry._sprites.Count)
+                if (HasPreview(entry))
                 {
                     sortedEntries.Add(entry);
                 }
@@ -3311,54 +3344,64 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     $"RegenerateAllPreviewTextures: setting _regenerationInProgress=true, sheetCount={_discoveredSheets.Count}"
                 );
             }
+            bool wasRegenerating = _regenerationInProgress;
             _regenerationInProgress = true;
-
-            using PooledResource<List<Texture2D>> oldTexturesLease = Buffers<Texture2D>.List.Get(
-                out List<Texture2D> oldTextures
-            );
-
-            foreach (SpriteSheetEntry entry in _discoveredSheets)
+            try
             {
-                if (entry == null)
+                using PooledResource<List<Texture2D>> oldTexturesLease =
+                    Buffers<Texture2D>.List.Get(out List<Texture2D> oldTextures);
+                try
                 {
-                    continue;
-                }
-
-                if (entry._sprites != null)
-                {
-                    foreach (SpriteEntryData sprite in entry._sprites)
+                    foreach (SpriteSheetEntry entry in _discoveredSheets)
                     {
-                        if (sprite != null && sprite._previewTexture != null)
+                        if (entry == null)
                         {
-                            oldTextures.Add(sprite._previewTexture);
-                            sprite._previewTexture = null;
+                            continue;
+                        }
+
+                        if (entry._sprites != null)
+                        {
+                            foreach (SpriteEntryData sprite in entry._sprites)
+                            {
+                                if (sprite != null && sprite._previewTexture != null)
+                                {
+                                    oldTextures.Add(sprite._previewTexture);
+                                    sprite._previewTexture = null;
+                                }
+                            }
+                        }
+
+                        RepopulateSpritesForEntry(entry);
+                        GeneratePreviewTextures(entry);
+
+                        entry._needsRegeneration = false;
+                        entry._lastCacheKey = entry.GetBoundsCacheKey(this);
+                        entry._lastAccessTime = DateTime.UtcNow.Ticks;
+                    }
+                }
+                finally
+                {
+                    // No sprite refers to these any more, so a failed run would leak them.
+                    foreach (Texture2D oldTexture in oldTextures)
+                    {
+                        if (oldTexture != null)
+                        {
+                            DestroyImmediate(oldTexture);
                         }
                     }
                 }
-
-                RepopulateSpritesForEntry(entry);
-                GeneratePreviewTextures(entry);
-
-                entry._needsRegeneration = false;
-                entry._lastCacheKey = entry.GetBoundsCacheKey(this);
-                entry._lastAccessTime = DateTime.UtcNow.Ticks;
             }
-
-            foreach (Texture2D oldTexture in oldTextures)
+            finally
             {
-                if (oldTexture != null)
-                {
-                    DestroyImmediate(oldTexture);
-                }
+                _regenerationInProgress = wasRegenerating;
             }
 
             if (DiagnosticsEnabled)
             {
                 this.Log(
-                    $"RegenerateAllPreviewTextures: END, setting _regenerationInProgress=false"
+                    $"RegenerateAllPreviewTextures: END, _regenerationInProgress={_regenerationInProgress}"
                 );
             }
-            _regenerationInProgress = false;
             Repaint();
         }
 
@@ -3395,18 +3438,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     $"RegeneratePreviewTexturesOnly: setting _regenerationInProgress=true, sheetCount={_discoveredSheets.Count}"
                 );
             }
+            bool wasRegenerating = _regenerationInProgress;
             _regenerationInProgress = true;
-
-            // Batch preview generation keeps old textures visible until their replacements are assigned.
-            GenerateAllPreviewTexturesInBatch(_discoveredSheets);
+            try
+            {
+                // Batch preview generation keeps old textures visible until their replacements are assigned.
+                GenerateAllPreviewTexturesInBatch(_discoveredSheets);
+            }
+            finally
+            {
+                _regenerationInProgress = wasRegenerating;
+            }
 
             if (DiagnosticsEnabled)
             {
                 this.Log(
-                    $"RegeneratePreviewTexturesOnly: END, setting _regenerationInProgress=false"
+                    $"RegeneratePreviewTexturesOnly: END, _regenerationInProgress={_regenerationInProgress}"
                 );
             }
-            _regenerationInProgress = false;
             Repaint();
         }
 
@@ -3624,8 +3673,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                 // Also a sheet that is refused below, or has no selected sprites, must not be replaced.
                 selectedSheets.Add(entry._assetPath);
-                if (entry._sprites == null)
+                if (entry._sprites == null || entry._sprites.Count == 0)
                 {
+                    this.LogWarn(
+                        $"'{entry._assetPath}' was not extracted: no sprites were found in it. Check the extraction settings and click 'Find Sprite Sheets' again."
+                    );
                     continue;
                 }
 
@@ -3983,6 +4035,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
+        // Fields keep their old values until the edits are applied, so sheets are refreshed after that.
+        internal void ApplySettings()
+        {
+            _serializedObject.ApplyModifiedProperties();
+            ClampSettings();
+
+            if (_globalSettingsEdited)
+            {
+                _globalSettingsEdited = false;
+                RegenerateEntriesUsingGlobalSettings();
+            }
+        }
+
         private void BindSerializedState()
         {
             ReleaseSerializedState();
@@ -4186,7 +4251,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 DrawDangerZone();
             }
 
-            _serializedObject.ApplyModifiedProperties();
+            ApplySettings();
+        }
+
+        private void ClampSettings()
+        {
+            _gridColumns = Mathf.Max(1, _gridColumns);
+            _gridRows = Mathf.Max(1, _gridRows);
+            _cellWidth = Mathf.Max(0, _cellWidth);
+            _cellHeight = Mathf.Max(0, _cellHeight);
+            _paddingLeft = Mathf.Max(0, _paddingLeft);
+            _paddingRight = Mathf.Max(0, _paddingRight);
+            _paddingTop = Mathf.Max(0, _paddingTop);
+            _paddingBottom = Mathf.Max(0, _paddingBottom);
+            _alphaThreshold = Mathf.Clamp01(_alphaThreshold);
+            _expectedSpriteCountHint = Mathf.Max(-1, _expectedSpriteCountHint);
         }
 
         /// <summary>
@@ -4331,7 +4410,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                     if (gridSizeModeChanged)
                     {
-                        RegenerateEntriesUsingGlobalSettings();
+                        _globalSettingsEdited = true;
                     }
 
                     if (_gridSizeMode == GridSizeMode.Manual)
@@ -4361,14 +4440,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         );
                         bool manualGridSettingsChanged = EditorGUI.EndChangeCheck();
 
-                        _gridColumns = Mathf.Max(1, _gridColumns);
-                        _gridRows = Mathf.Max(1, _gridRows);
-                        _cellWidth = Mathf.Max(0, _cellWidth);
-                        _cellHeight = Mathf.Max(0, _cellHeight);
-
                         if (manualGridSettingsChanged)
                         {
-                            RegenerateEntriesUsingGlobalSettings();
+                            _globalSettingsEdited = true;
                         }
                     }
                     else
@@ -4403,14 +4477,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     );
                     bool paddingChanged = EditorGUI.EndChangeCheck();
 
-                    _paddingLeft = Mathf.Max(0, _paddingLeft);
-                    _paddingRight = Mathf.Max(0, _paddingRight);
-                    _paddingTop = Mathf.Max(0, _paddingTop);
-                    _paddingBottom = Mathf.Max(0, _paddingBottom);
-
                     if (paddingChanged)
                     {
-                        RegenerateEntriesUsingGlobalSettings();
+                        _globalSettingsEdited = true;
                     }
                 }
             }
@@ -4428,11 +4497,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         )
                     );
                     bool alphaThresholdChanged = EditorGUI.EndChangeCheck();
-                    _alphaThreshold = Mathf.Clamp01(_alphaThreshold);
-
                     if (alphaThresholdChanged)
                     {
-                        RegenerateEntriesUsingGlobalSettings();
+                        _globalSettingsEdited = true;
                     }
                 }
             }
@@ -4521,7 +4588,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 )
             );
             expectedCountChanged = EditorGUI.EndChangeCheck();
-            _expectedSpriteCountHint = Mathf.Max(-1, _expectedSpriteCountHint);
 
             if (_expectedSpriteCountHint <= 0)
             {
@@ -4549,10 +4615,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 if (DiagnosticsEnabled)
                 {
                     this.Log(
-                        $"DrawAutoDetectionAlgorithmUI: settings changed (algorithmChanged={algorithmChanged}, expectedCountChanged={expectedCountChanged}, snapChanged={snapChanged}), calling RegenerateEntriesUsingGlobalSettings"
+                        $"DrawAutoDetectionAlgorithmUI: settings changed (algorithmChanged={algorithmChanged}, expectedCountChanged={expectedCountChanged}, snapChanged={snapChanged}), scheduling RegenerateEntriesUsingGlobalSettings"
                     );
                 }
-                RegenerateEntriesUsingGlobalSettings();
+                _globalSettingsEdited = true;
             }
         }
 
@@ -5530,12 +5596,32 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     $"SchedulePreviewRegenerationForEntry: START for '{entry._assetPath}', setting _regenerationInProgress=true"
                 );
             }
+            bool wasRegenerating = _regenerationInProgress;
             _regenerationInProgress = true;
+            try
+            {
+                RebuildEntryPreviews(entry);
+            }
+            finally
+            {
+                _regenerationInProgress = wasRegenerating;
+            }
 
+            if (DiagnosticsEnabled)
+            {
+                this.Log(
+                    $"SchedulePreviewRegenerationForEntry: END, _regenerationInProgress={_regenerationInProgress}"
+                );
+            }
+        }
+
+        private void RebuildEntryPreviews(SpriteSheetEntry entry)
+        {
             using PooledResource<Dictionary<Rect, Texture2D>> rectToPreviewLease = DictionaryBuffer<
                 Rect,
                 Texture2D
             >.Dictionary.Get(out Dictionary<Rect, Texture2D> rectToPreview);
+            bool replacementPublished = false;
             try
             {
                 // Keep old sprites visible while asset operations can trigger repaint during repopulation.
@@ -5593,6 +5679,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                 // Publish the replacement list before clearing old preview references.
                 entry._sprites = newSprites;
+                replacementPublished = true;
 
                 // After publication, clear old references without destroying textures now owned by replacement sprites.
                 if (oldSprites != null)
@@ -5645,34 +5732,30 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             finally
             {
-                // Destroy untransferred textures even if regeneration fails.
-                using PooledResource<List<Texture2D>> orphanedTexturesLease =
-                    Buffers<Texture2D>.List.Get(out List<Texture2D> orphanedTextures);
-                using (
-                    Dictionary<Rect, Texture2D>.Enumerator enumerator =
-                        rectToPreview.GetEnumerator()
-                )
+                // The old list still shows its previews until the new list replaces it.
+                if (replacementPublished)
                 {
-                    while (enumerator.MoveNext())
+                    using PooledResource<List<Texture2D>> orphanedTexturesLease =
+                        Buffers<Texture2D>.List.Get(out List<Texture2D> orphanedTextures);
+                    using (
+                        Dictionary<Rect, Texture2D>.Enumerator enumerator =
+                            rectToPreview.GetEnumerator()
+                    )
                     {
-                        KeyValuePair<Rect, Texture2D> kvp = enumerator.Current;
-                        if (kvp.Value != null)
+                        while (enumerator.MoveNext())
                         {
-                            orphanedTextures.Add(kvp.Value);
+                            KeyValuePair<Rect, Texture2D> kvp = enumerator.Current;
+                            if (kvp.Value != null)
+                            {
+                                orphanedTextures.Add(kvp.Value);
+                            }
                         }
                     }
+                    foreach (UnityEngine.Texture2D orphanedTexturesElement in orphanedTextures)
+                    {
+                        DestroyImmediate(orphanedTexturesElement);
+                    }
                 }
-                foreach (UnityEngine.Texture2D orphanedTexturesElement in orphanedTextures)
-                {
-                    DestroyImmediate(orphanedTexturesElement);
-                }
-                if (DiagnosticsEnabled)
-                {
-                    this.Log(
-                        $"SchedulePreviewRegenerationForEntry: END, setting _regenerationInProgress=false"
-                    );
-                }
-                _regenerationInProgress = false;
             }
         }
 
@@ -5744,7 +5827,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int regeneratedCount = 0;
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
-                if (entry != null && entry._useGlobalSettings)
+                /*
+                    A sheet with some settings of its own follows the global values of the others.
+                    New sprites lose the user's choices, so sheets that the edit does not reach keep theirs.
+                */
+                if (IsEntryStale(entry))
                 {
                     if (DiagnosticsEnabled)
                     {
@@ -5767,9 +5854,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
+        // The list is the only owner of its previews, so clearing it alone would leak them.
+        private void ClearSprites(List<SpriteEntryData> sprites)
+        {
+            DestroyPreviews(sprites);
+            sprites.Clear();
+            // The sorted copy is keyed by the list instance, which stays the same.
+            _lastSpritesSource = null;
+        }
+
         /// <summary>
-        /// Evicts a single entry by clearing its sprite list and preview textures.
-        /// The entry remains in the discovered sheets list but its cache is cleared.
+        /// Evicts a single entry by destroying its preview textures.
+        /// The sprites stay, because extraction reads them and a rebuild would reset the user's choices.
+        /// Their detected grid stays too, because nothing detects it again while the sheet is not stale.
         /// </summary>
         /// <param name="entry">The entry to evict.</param>
         private void EvictEntry(SpriteSheetEntry entry)
@@ -5781,20 +5878,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (entry._sprites != null)
             {
-                foreach (SpriteEntryData sprite in entry._sprites)
-                {
-                    if (sprite != null && sprite._previewTexture != null)
-                    {
-                        DestroyImmediate(sprite._previewTexture);
-                        sprite._previewTexture = null;
-                    }
-                }
-                entry._sprites.Clear();
+                DestroyPreviews(entry._sprites);
             }
-
-            entry._needsRegeneration = true;
-            entry._cachedAlgorithmResult = null;
-            entry._lastAlgorithmDisplayText = null;
         }
 
         private void GeneratePreviewTextures(SpriteSheetEntry entry)

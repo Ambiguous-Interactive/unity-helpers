@@ -80,6 +80,7 @@ namespace WallstopStudios.UnityHelpers.Editor.AssetProcessors
                 return;
             }
 
+            bool wasDeleting = _isDeleting;
             _isDeleting = true;
             try
             {
@@ -97,7 +98,7 @@ namespace WallstopStudios.UnityHelpers.Editor.AssetProcessors
             }
             finally
             {
-                _isDeleting = false;
+                _isDeleting = wasDeleting;
             }
         }
 

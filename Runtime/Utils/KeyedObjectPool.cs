@@ -128,6 +128,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                     {
                         return null;
                     }
+                    bool wasProducing = producing;
                     producing = true;
                     try
                     {
@@ -141,7 +142,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                     }
                     finally
                     {
-                        producing = false;
+                        producing = wasProducing;
                     }
                 },
                 onTake: _onTake,

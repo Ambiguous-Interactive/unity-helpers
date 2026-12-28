@@ -5,9 +5,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 {
     using System.Collections;
     using System.Linq;
+    using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
@@ -226,6 +228,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             yield return null;
             Assert.That(second == null, Is.True);
             Assert.That(source == null, Is.False);
+        }
+
+        [UnityTest]
+        public IEnumerator FailedToggleStillReleasesMaterialCopiesLater(
+            [Values] bool failWhileEnabling
+        )
+        {
+            SpriteRendererMetadata metadata = CreateMetadata();
+            Component claim = metadata.transform;
+            Material source = CreateMaterial();
+            Material original = metadata.OriginalMaterial;
+            Material first = metadata.PushMaterial(claim, source);
+            if (failWhileEnabling)
+            {
+                metadata.enabled = false;
+            }
+
+            Object.DestroyImmediate(metadata.GetComponent<SpriteRenderer>()); // UNH-SUPPRESS: Losing the renderer makes the toggle fail.
+            LogAssert.Expect(
+                LogType.Exception,
+                new Regex("(MissingReference|NullReference)Exception")
+            );
+            metadata.enabled = failWhileEnabling;
+
+            metadata.gameObject.AddComponent<SpriteRenderer>();
+            metadata.AssignSiblingComponents();
+            Material second = metadata.PushMaterial(claim, source, force: true);
+            Assert.That(second, Is.Not.SameAs(first));
+            metadata.PopMaterial(claim);
+            yield return null;
+
+            Assert.That(first == null, Is.True);
+            Assert.That(second == null, Is.True);
+            Assert.That(original == null, Is.False);
+            Assert.That(metadata.CurrentMaterial, Is.SameAs(original));
         }
 
         [UnityTest]

@@ -131,6 +131,19 @@ spring's final position.
 | First sample is 1 and stays there     | 0.464453 |  0.988548 |        1.035946 |
 | Held at 1 with explicit zero velocity | 0.953979 |  0.953979 |        0.953979 |
 
+Expand a serialized `SecondOrderSettings` field in the Inspector to preview a step
+from 0 to 1. The curve shows the spring position. The gold line marks the target at 1.
+Try a negative `Response` with some damping to see the spring pull back before it rises.
+The axes adjust to fit the motion, so check the time at the right when you change
+`Frequency`. An asterisk means the preview uses a runtime limit or default. It leaves
+the saved numbers alone. If the selected objects have different settings, the Inspector
+shows **Mixed settings** in place of a single curve.
+
+The preview follows the middle row of the table. It calls the three-argument
+`SecondOrderFloat.Step` with a target of 1 for 120 equal intervals. The first interval
+covers the jump. Divide the displayed duration by 120 to get the frame length.
+Resizing the Inspector leaves the sample times unchanged.
+
 If you know the target velocity in units per second, pass it as a fourth argument.
 It defines a straight segment ending at the target. Both overloads save that endpoint
 for the next sample and allocate no managed memory after warmup.
