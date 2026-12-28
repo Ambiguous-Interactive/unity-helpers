@@ -47,6 +47,8 @@ MINIMUM_MOVING_FRAMES = 5
 MAXIMUM_SECONDS = 10
 NETWORK_SECONDS = 120
 FORMATS = {".png": "PNG", ".webp": "WEBP", ".gif": "GIF"}
+# Pillow accepts a file that was cut just before this. A WebP states its own length.
+END_MARKERS = {"PNG": b"IEND\xaeB`\x82", "GIF": b";"}
 SAFE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 SAFE_TOPIC = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 REMOTE_URL = re.compile(
@@ -58,8 +60,6 @@ README = """# Pull request media
 Images and clips that pull request descriptions show. `scripts/pr_media.py` adds them.
 This branch never merges. Descriptions link to its commits, so do not rewrite its history.
 """
-# What Pillow raises for a broken file.
-DAMAGE = (OSError, EOFError, IndexError, SyntaxError, ValueError)
 
 
 class MediaError(Exception):
@@ -94,13 +94,6 @@ def frames_per_second(frames: Sequence[int]) -> float:
 
 
 def check_speed(frames: Sequence[int]) -> None:
-    if len(frames) < 2:
-        raise MediaError("the clip has one frame; use a PNG for a side that does not move")
-    if min(frames) <= THROTTLED_MILLISECONDS:
-        raise MediaError(
-            f"browsers slow down frames of {THROTTLED_MILLISECONDS} ms or less; "
-            "use 17 ms for WebP or 20 ms for GIF"
-        )
     moving = sum(frame < PAUSE_MILLISECONDS for frame in frames)
     stops = sum(frame >= PAUSE_MILLISECONDS for frame in frames[1:-1])
     if moving < MINIMUM_MOVING_FRAMES * (1 + stops):
@@ -111,25 +104,49 @@ def check_speed(frames: Sequence[int]) -> None:
             f"the movement plays at {speed:.0f} fps; use {MINIMUM_FPS} or more, "
             f"change the picture in every frame, and hold a stop for {PAUSE_MILLISECONDS} ms or more"
         )
-    if sum(frames) > MAXIMUM_SECONDS * 1000:
-        raise MediaError(f"the clip is over {MAXIMUM_SECONDS} seconds; show only the change")
 
 
-def decode(data: bytes, kind: str) -> tuple[Image.Image, tuple[int, ...]]:
-    """Decode the whole file, so one that cannot be shown is refused. Return each frame's time."""
-    image = Image.open(io.BytesIO(data), formats=[kind])
+def check_size(image: Image.Image) -> None:
     if image.width * image.height > MAXIMUM_PIXELS:
         raise MediaError(f"the picture is over {MAXIMUM_PIXELS:,} pixels; crop it to the change")
-    if kind == "PNG":
-        # This finds a file that was cut short. The image cannot be used afterwards.
-        image.verify()
-        image = Image.open(io.BytesIO(data), formats=[kind])
+
+
+def decode_still(data: bytes) -> int:
+    """Decode a PNG and return its width."""
+    image = Image.open(io.BytesIO(data), formats=["PNG"])
+    check_size(image)
+    if getattr(image, "is_animated", False):
+        raise MediaError("the PNG moves; use a WebP or GIF for movement")
+    # This compares the checksums. The image cannot be used afterwards.
+    image.verify()
+    Image.open(io.BytesIO(data), formats=["PNG"]).load()
+    return image.width
+
+
+def decode_clip(data: bytes, kind: str) -> tuple[int, tuple[int, ...]]:
+    """Decode every frame of a clip and return its width and the time of each frame."""
+    image = Image.open(io.BytesIO(data), formats=[kind])
+    check_size(image)
+    count = cast("int", getattr(image, "n_frames", 1))
+    if count < 2:
+        raise MediaError("the clip has one frame; use a PNG for a side that does not move")
+    if image.info.get("loop") != 0:
+        raise MediaError("the clip stops after it plays; save it with an endless loop")
     frames: list[int] = []
-    for index in range(cast("int", getattr(image, "n_frames", 1))):
+    for index in range(count):
         image.seek(index)
+        # A later frame of a GIF can be larger than the first one.
+        check_size(image)
         image.load()
         frames.append(round(cast("float", image.info.get("duration", 0))))
-    return image, tuple(frames)
+        if frames[-1] <= THROTTLED_MILLISECONDS:
+            raise MediaError(
+                f"browsers slow down frames of {THROTTLED_MILLISECONDS} ms or less; "
+                "use 17 ms for WebP or 20 ms for GIF"
+            )
+        if sum(frames) > MAXIMUM_SECONDS * 1000:
+            raise MediaError(f"the clip is over {MAXIMUM_SECONDS} seconds; show only the change")
+    return image.width, tuple(frames)
 
 
 def read_media(path: Path) -> Media:
@@ -143,18 +160,22 @@ def read_media(path: Path) -> Media:
     kind = FORMATS.get(path.suffix.lower())
     if kind is None:
         raise MediaError("use a PNG, WebP or GIF")
+    frames: tuple[int, ...] = ()
     try:
-        image, frames = decode(data, kind)
-    except (Image.DecompressionBombError, *DAMAGE) as error:
+        if kind == "PNG":
+            width = decode_still(data)
+        else:
+            width, frames = decode_clip(data, kind)
+        if not data.endswith(END_MARKERS.get(kind, b"")):
+            raise MediaError(f"the {kind} is not complete; save it again")
+    except MediaError:
+        raise
+    except Exception as error:
+        # Pillow reports broken files with many types, struct.error among them.
         raise MediaError(f"the file is damaged or is not a {kind}: {error}") from None
-    if kind == "PNG":
-        if len(frames) > 1:
-            raise MediaError("the PNG moves; use a WebP or GIF for movement")
-        return Media(path.name, data, image.width)
-    if len(frames) > 1 and image.info.get("loop") != 0:
-        raise MediaError("the clip stops after it plays; save it with an endless loop")
-    check_speed(frames)
-    return Media(path.name, data, image.width, frames)
+    if frames:
+        check_speed(frames)
+    return Media(path.name, data, width, frames)
 
 
 def read_all(paths: Sequence[Path]) -> list[Media]:
@@ -204,7 +225,9 @@ class Git:
 def repository_of(url: str) -> str:
     match = REMOTE_URL.fullmatch(url)
     if match is None:
-        raise MediaError("the remote is not a GitHub repository")
+        raise MediaError(
+            "the remote is not a plain GitHub address; use --remote https://github.com/OWNER/NAME"
+        )
     return match[1]
 
 
@@ -220,7 +243,8 @@ def push_url(git: Git, remote: str) -> str:
             raise MediaError(f"the remote {remote} pushes to several places; name one URL")
         if urls:
             return urls[0]
-    raise MediaError(f"there is no remote named {remote}")
+    # The value could be an address that holds a password, so do not repeat it.
+    raise MediaError("there is no remote with that name")
 
 
 def linked_repository(git: Git, pushed: str, commit: str) -> str:

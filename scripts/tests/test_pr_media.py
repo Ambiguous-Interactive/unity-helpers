@@ -67,6 +67,14 @@ def raw_png(width: int, height: int, packed: bytes) -> bytes:
     )
 
 
+def growing_gif() -> bytes:
+    """Place the second of two frames far outside the picture that the file starts with."""
+    data = bytearray(gif([2, 2]))
+    frame = data.rindex(b"\x2c\0\0\0\0")
+    data[frame + 1 : frame + 5] = struct.pack("<HH", 5000, 5000)
+    return bytes(data)
+
+
 def write(folder: Path, name: str, data: bytes) -> Path:
     path = folder / name
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -122,9 +130,7 @@ def test_accepts_stills_and_fast_clips(
         ("long.webp", webp([17] * 600), "over 10 seconds"),
         ("moving.png", clip("PNG", [20] * 30, 0), "the PNG moves"),
         ("cut.png", png()[:-30], "is damaged"),
-        ("no-end.png", png()[:-12], "is damaged"),
-        ("cut.gif", gif([2] * 30)[:-20], "is damaged"),
-        ("cut.webp", webp([17] * 30)[:-20], "is damaged"),
+        ("bad-sum.png", png()[:-16] + bytes(4) + png()[-12:], "is damaged"),
         ("damaged.png", png().replace(b"IDAT", b"IDAX"), "is damaged"),
         ("damaged.webp", webp([17] * 30).replace(b"VP8L", b"VP8X"), "is damaged"),
         ("garbage.png", raw_png(8, 8, b"garbage"), "is damaged"),
@@ -132,6 +138,8 @@ def test_accepts_stills_and_fast_clips(
         ("no-width.png", raw_png(0, 8, zlib.compress(b"\0")), "is damaged"),
         ("many-pixels.png", raw_png(5000, 5000, zlib.compress(b"\0")), "over 16,000,000 pixels"),
         ("huge.png", raw_png(2**31 - 1, 2**31 - 1, zlib.compress(b"\0")), "is damaged"),
+        ("growing.gif", growing_gif(), "over 16,000,000 pixels"),
+        ("many-frames.webp", webp([11] * 1000), "over 10 seconds"),
         ("empty.png", b"", "is damaged"),
         ("wrong-type.png", gif([2] * 30), "is not a PNG"),
         ("photo.jpg", b"\xff\xd8\xff", "use a PNG, WebP or GIF"),
@@ -152,6 +160,20 @@ def test_refuses_media_that_would_mislead(
     assert captured.out == ""
     assert reason in captured.err
     assert str(path) in captured.err
+
+
+@pytest.mark.parametrize(
+    ("kind", "data"),
+    [("png", png()), ("gif", gif([2] * 12)), ("webp", webp([17] * 12))],
+    ids=["png", "gif", "webp"],
+)
+def test_refuses_a_file_that_was_cut_short(tmp_path: Path, kind: str, data: bytes) -> None:
+    path = write(tmp_path, f"whole.{kind}", data)
+    media.read_media(path)
+    for length in range(len(data)):
+        path.write_bytes(data[:length])
+        with pytest.raises(media.MediaError):
+            media.read_media(path)
 
 
 def test_reports_every_bad_file_at_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -178,7 +200,7 @@ def test_reads_the_repository_from_the_remote(url: str) -> None:
 
 @pytest.mark.parametrize("url", ["../remote.git", "https://example.com/example/project.git"])
 def test_refuses_a_remote_that_cannot_serve_links(url: str) -> None:
-    with pytest.raises(media.MediaError, match="not a GitHub repository"):
+    with pytest.raises(media.MediaError, match="not a plain GitHub address"):
         media.repository_of(url)
 
 
@@ -252,6 +274,21 @@ def test_posts_a_table_that_later_posts_cannot_change(project: Path, tmp_path: P
     assert "| New list | Not available | <img" in second
     assert git(remote, "rev-parse", f"{latest}^") == commit
     assert posted(project, latest) == [*posted(project, commit), "list/after.webp"]
+
+
+def test_adds_to_a_branch_this_clone_has_never_seen(project: Path, tmp_path: Path) -> None:
+    after = write(tmp_path, "after.png", png())
+    row = [["Label", media.NOTHING, str(after)]]
+    media.post(project, "origin", "first", row)
+
+    other = tmp_path / "other"
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "--quiet", str(other))
+    git(other, "remote", "add", "shared", f"{REPOSITORY}.git")
+    git(other, "config", f"url.{remote.as_uri()}.insteadOf", f"{REPOSITORY}.git")
+    media.post(other, "shared", "second", row)
+
+    assert posted(project, media.BRANCH) == ["README.md", "first/after.png", "second/after.png"]
 
 
 def test_posting_leaves_the_checkout_alone(project: Path, tmp_path: Path) -> None:
@@ -375,7 +412,7 @@ def test_accepts_a_url_and_a_label_with_quotes(project: Path, tmp_path: Path) ->
 @pytest.mark.parametrize(
     ("remote", "urls", "reason"),
     [
-        ("missing", [], "there is no remote named missing"),
+        ("missing", [], "there is no remote with that name"),
         ("several", [REPOSITORY, "https://github.com/example/other"], "several places"),
     ],
 )
