@@ -76,7 +76,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 string draft = state.JsonFallback ?? string.Empty;
                 if (
                     !string.Equals(baselineDraft, draft, StringComparison.Ordinal)
-                    || !WButtonValueUtility.ValuesEqual(baseline.CurrentValue, state.CurrentValue)
+                    || !WButtonValueUtility.ValuesEqual(
+                        GetPassedValue(baseline, state),
+                        GetPassedValue(state, baseline)
+                    )
                 )
                 {
                     return true;
@@ -127,11 +130,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             string newDraft
         )
         {
-            // Cleared text means the default value, so the field shows that value again.
-            newDraft = string.IsNullOrEmpty(newDraft) ? null : newDraft;
             foreach (WButtonMethodState inputState in states)
             {
-                inputState.Parameters[parameterIndex].JsonFallback = newDraft;
+                WButtonParameterState state = inputState.Parameters[parameterIndex];
+                // Blank text means the default value, so the field shows that value again.
+                state.JsonFallback = WButtonValueUtility.IsBlank(
+                    state.Metadata.ParameterType,
+                    newDraft
+                )
+                    ? null
+                    : newDraft;
             }
         }
 
@@ -157,7 +165,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 {
                     string[] drafts = state.ElementDrafts;
                     Array.Resize(ref drafts, array.Length);
-                    drafts[elementIndex] = string.IsNullOrEmpty(text) ? null : text;
+                    drafts[elementIndex] = WButtonValueUtility.IsBlank(elementType, text)
+                        ? null
+                        : text;
                     state.ElementDrafts = drafts;
                 }
             }
@@ -206,6 +216,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                 state.CurrentValue = resized;
             }
+        }
+
+        // An untouched struct has no stored value yet, but the method receives its default.
+        private static object GetPassedValue(
+            WButtonParameterState state,
+            WButtonParameterState other
+        )
+        {
+            Type type = state.Metadata.ParameterType;
+            return state.CurrentValue == null && other.CurrentValue != null && type.IsValueType
+                ? WButtonValueUtility.CreateUntouchedValue(type)
+                : state.CurrentValue;
         }
 
         private static bool DrawParameter(

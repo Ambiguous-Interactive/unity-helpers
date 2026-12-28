@@ -194,6 +194,19 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             Assert.That(WButtonParameterDrawer.IsMixedValue(_selection, 0), Is.EqualTo(expected));
         }
 
+        [TestCase(false, false, TestName = "Untouched.StoredDefault.IsNotMixed")]
+        [TestCase(true, true, TestName = "Untouched.OtherValue.IsMixed")]
+        public void AnUntouchedArgumentEqualsItsDefault(bool stored, bool expected)
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveFlags), reversed: false);
+            _first.Parameters[0].CurrentValue = null;
+            _second.Parameters[0].CurrentValue = stored;
+
+            Assert.That(WButtonParameterDrawer.IsMixedValue(_selection, 0), Is.EqualTo(expected));
+            Array.Reverse(_selection);
+            Assert.That(WButtonParameterDrawer.IsMixedValue(_selection, 0), Is.EqualTo(expected));
+        }
+
         [Test]
         public void OnlyTheElementThatDiffersIsDrawnMixed([Values] bool reversed)
         {

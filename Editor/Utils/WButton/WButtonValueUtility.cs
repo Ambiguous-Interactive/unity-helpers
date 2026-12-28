@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
     using System.Text.Json;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
 
     internal static class WButtonValueUtility
     {
@@ -18,10 +19,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             IncludeFields = true,
         };
 
-        // Computed properties cannot be read back, and some lead back to their own type.
+        // Text shows only what can be typed back. Without converters, a Rect also lists values that undo an edit.
         private static readonly JsonSerializerOptions TextOptions = new(JsonOptions)
         {
             IgnoreReadOnlyProperties = true,
+            IgnoreReadOnlyFields = true,
+            Converters =
+            {
+                QuaternionConverter.Instance,
+                RectConverter.Instance,
+                RectIntConverter.Instance,
+                BoundsConverter.Instance,
+                BoundsIntConverter.Instance,
+            },
         };
 
         private static readonly ConcurrentDictionary<Type, Func<object>> ParameterlessFactoryCache =
@@ -96,6 +106,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             return true;
+        }
+
+        // Blank text means the default value, but a space is also a character.
+        internal static bool IsBlank(Type type, string text)
+        {
+            return string.IsNullOrWhiteSpace(text)
+                && (
+                    text is not { Length: 1 }
+                    || (Nullable.GetUnderlyingType(type) ?? type) != typeof(char)
+                );
         }
 
         // Returns text that TryParse reads back, or no text when the value has none.
@@ -239,7 +259,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
         {
             try
             {
-                value = JsonSerializer.Deserialize(json, targetType, JsonOptions);
+                value = JsonSerializer.Deserialize(json, targetType, TextOptions);
                 error = null;
                 return true;
             }

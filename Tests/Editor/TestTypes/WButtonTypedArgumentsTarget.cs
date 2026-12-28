@@ -53,6 +53,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         }
 
         [WButton]
+        public void ReceiveSeparator(char value = ',')
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveCrop(WButtonCropValue value)
+        {
+            Receive(value.area);
+        }
+
+        [WButton]
         public void ReceiveNullable(uint? value = 5)
         {
             Receive(value);

@@ -605,7 +605,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                 object value = parameterState.CurrentValue;
                 // Only a parameter without its own control has text, and blank text keeps its default.
-                if (!string.IsNullOrWhiteSpace(parameterState.JsonFallback))
+                if (
+                    !WButtonValueUtility.IsBlank(
+                        parameter.ParameterType,
+                        parameterState.JsonFallback
+                    )
+                )
                 {
                     if (
                         !WButtonValueUtility.TryParse(
@@ -678,7 +683,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             for (int index = 0; index < draftsLength; ++index)
             {
                 string draft = drafts[index];
-                if (string.IsNullOrWhiteSpace(draft))
+                if (WButtonValueUtility.IsBlank(elementType, draft))
                 {
                     continue;
                 }

@@ -171,6 +171,69 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             );
         }
 
+        // The last argument copies the only field that may change.
+        private static IEnumerable<TestCaseData> LastRowCases()
+        {
+            yield return CreateLastRowCase(
+                nameof(WButtonComponentArgumentsTarget.ReceiveRect),
+                new Rect(1, 2, 3, 4),
+                new Rect(5, 6, 7, 8),
+                (value, edited) =>
+                {
+                    value.width = edited.width;
+                    return value;
+                }
+            );
+            yield return CreateLastRowCase(
+                nameof(WButtonComponentArgumentsTarget.ReceiveBounds),
+                new Bounds(new Vector3(1, 2, 3), new Vector3(4, 6, 8)),
+                new Bounds(new Vector3(5, 6, 7), new Vector3(10, 12, 14)),
+                (value, edited) =>
+                {
+                    Vector3 extents = value.extents;
+                    extents.x = edited.extents.x;
+                    value.extents = extents;
+                    return value;
+                }
+            );
+            yield return CreateLastRowCase(
+                nameof(WButtonComponentArgumentsTarget.ReceiveRectInt),
+                new RectInt(1, 2, 3, 4),
+                new RectInt(5, 6, 7, 8),
+                (value, edited) =>
+                {
+                    value.width = edited.width;
+                    return value;
+                }
+            );
+            yield return CreateLastRowCase(
+                nameof(WButtonComponentArgumentsTarget.ReceiveBoundsInt),
+                new BoundsInt(1, 2, 3, 4, 5, 6),
+                new BoundsInt(7, 8, 9, 10, 11, 12),
+                (value, edited) =>
+                {
+                    Vector3Int size = value.size;
+                    size.x = edited.size.x;
+                    value.size = size;
+                    return value;
+                }
+            );
+        }
+
+        private static TestCaseData CreateLastRowCase<T>(
+            string methodName,
+            T first,
+            T second,
+            Func<T, T, T> copyEditedField
+        )
+        {
+            Func<object, object, object> copy = (value, edited) =>
+                copyEditedField((T)value, (T)edited);
+            return new TestCaseData(methodName, first, second, copy).SetName(
+                $"Component.{typeof(T).Name}.LastRow.ChangesOneField"
+            );
+        }
+
         private static IEnumerable<TestCaseData> LayoutCases()
         {
             foreach (TestCaseData data in ComponentCases())
@@ -217,6 +280,12 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         private static void Drain(IEnumerator pump)
         {
             while (pump.MoveNext()) { }
+        }
+
+        // The array is the last argument, so its element owns the last row.
+        private static object GetElement(WButtonMethodState state)
+        {
+            return ((Array)state.Parameters[1].CurrentValue).GetValue(0);
         }
 
         [TestCaseSource(nameof(ComponentCases))]
@@ -301,6 +370,30 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             {
                 object value = state.Parameters[parameterIndex].CurrentValue;
                 return value is Vector3[] elements ? elements[0] : (Vector3)value;
+            }
+        }
+
+        [TestCaseSource(nameof(LastRowCases))]
+        public void DraggingInTheLastRowChangesOneField(
+            string methodName,
+            object first,
+            object second,
+            Func<object, object, object> copyEditedField
+        )
+        {
+            foreach (bool wideMode in new[] { false, true })
+            {
+                Select(methodName, reversed: false);
+                Seed(first, second);
+
+                Assert.That(
+                    DragComponentLabels(wideMode, () => !first.Equals(GetElement(_first))),
+                    Is.True
+                );
+
+                object edited = GetElement(_first);
+                Assert.That(edited, Is.EqualTo(copyEditedField(first, edited)));
+                Assert.That(GetElement(_second), Is.EqualTo(copyEditedField(second, edited)));
             }
         }
 

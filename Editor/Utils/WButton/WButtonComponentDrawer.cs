@@ -264,7 +264,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                     EditorGUI.indentLevel = 0;
                     EditorGUIUtility.labelWidth = ComponentLabelWidth;
-                    if (DrawRow(fields, row, layout, states, parameterIndex, elementIndex))
+                    if (DrawRow(fields, row, type, layout, states, parameterIndex, elementIndex))
                     {
                         anyChanged = true;
                     }
@@ -287,14 +287,33 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             int component
         )
         {
-            return Layouts.TryGetValue(type, out Layout layout)
-                && layout.TryRead(
+            if (
+                !Layouts.TryGetValue(type, out Layout layout)
+                || !layout.TryRead(
                     states[0].Parameters[parameterIndex],
                     elementIndex,
                     component,
                     out double baseline
                 )
-                && IsMixed(states, parameterIndex, elementIndex, layout, component, baseline);
+            )
+            {
+                return false;
+            }
+
+            int statesLength = states.Length;
+            for (int index = 1; index < statesLength; ++index)
+            {
+                WButtonParameterState state = states[index].Parameters[parameterIndex];
+                if (
+                    layout.TryRead(state, elementIndex, component, out double value)
+                    && !baseline.Equals(value)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         internal static void ApplyNewComponent(
@@ -306,15 +325,26 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             double newComponent
         )
         {
-            if (Layouts.TryGetValue(type, out Layout layout))
+            if (!Layouts.TryGetValue(type, out Layout layout))
             {
-                Write(states, parameterIndex, elementIndex, layout, component, newComponent);
+                return;
+            }
+
+            foreach (WButtonMethodState state in states)
+            {
+                layout.Write(
+                    state.Parameters[parameterIndex],
+                    elementIndex,
+                    component,
+                    newComponent
+                );
             }
         }
 
         private static bool DrawRow(
             Rect fields,
             int row,
+            Type type,
             Layout layout,
             WButtonMethodState[] states,
             int parameterIndex,
@@ -353,9 +383,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     states,
                     parameterIndex,
                     elementIndex,
-                    layout,
-                    component,
-                    updated
+                    type,
+                    component
                 );
                 EditorGUI.BeginChangeCheck();
                 try
@@ -371,57 +400,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                 if (changed)
                 {
-                    Write(states, parameterIndex, elementIndex, layout, component, updated);
+                    ApplyNewComponent(
+                        states,
+                        parameterIndex,
+                        elementIndex,
+                        type,
+                        component,
+                        updated
+                    );
                     anyChanged = true;
                 }
             }
 
             return anyChanged;
-        }
-
-        private static bool IsMixed(
-            WButtonMethodState[] states,
-            int parameterIndex,
-            int elementIndex,
-            Layout layout,
-            int component,
-            double baseline
-        )
-        {
-            int statesLength = states.Length;
-            for (int index = 1; index < statesLength; ++index)
-            {
-                WButtonParameterState state = states[index].Parameters[parameterIndex];
-                if (
-                    layout.TryRead(state, elementIndex, component, out double value)
-                    && !baseline.Equals(value)
-                )
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private static void Write(
-            WButtonMethodState[] states,
-            int parameterIndex,
-            int elementIndex,
-            Layout layout,
-            int component,
-            double newComponent
-        )
-        {
-            foreach (WButtonMethodState state in states)
-            {
-                layout.Write(
-                    state.Parameters[parameterIndex],
-                    elementIndex,
-                    component,
-                    newComponent
-                );
-            }
         }
 
         private static Vector4 ToVector(Rect rect)

@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
     using System.Collections.Generic;
     using System.Linq;
     using NUnit.Framework;
+    using UnityEngine;
     using WallstopStudios.UnityHelpers.Editor.Utils.WButton;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Editor.TestTypes;
@@ -355,6 +356,10 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         )]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveRange), "{\"start\":0,\"length\":0}")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveMask), "{\"value\":0}")]
+        [TestCase(
+            nameof(WButtonTypedArgumentsTarget.ReceiveCrop),
+            "{\"area\":{\"x\":0,\"y\":0,\"width\":0,\"height\":0}}"
+        )]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveLetter), "")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveList), "")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullableRange), "")]
@@ -406,6 +411,39 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             {
                 AssertReadsBack(_metadata.Parameters[0].ParameterType.GetElementType(), shown);
             }
+        }
+
+        [Test]
+        public void AnEditOfShownTextReachesANestedRect()
+        {
+            Select(nameof(WButtonTypedArgumentsTarget.ReceiveCrop), 1);
+            WButtonParameterState parameter = _states[0].Parameters[0];
+
+            parameter.JsonFallback = parameter
+                .GetText()
+                .Replace("\"width\":0", "\"width\":7", StringComparison.Ordinal);
+            Invoke();
+
+            Assert.That(_targets[0].received, Is.EqualTo(new Rect(0, 0, 7, 0)));
+        }
+
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveSeparator), " ", ' ', " ")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveSeparator), "", ',', ",")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveUint), "  ", 5u, "5")]
+        public void TheFieldShowsWhatBlankTextPasses(
+            string methodName,
+            string text,
+            object expected,
+            string shown
+        )
+        {
+            Select(methodName, 1);
+
+            WButtonParameterDrawer.ApplyNewDraft(_states.ToArray(), 0, text);
+            Invoke();
+
+            Assert.That(_targets[0].received, Is.EqualTo(expected));
+            Assert.That(_states[0].Parameters[0].GetText(), Is.EqualTo(shown));
         }
 
         [Test]
