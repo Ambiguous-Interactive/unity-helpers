@@ -1,0 +1,271 @@
+name: Weekly release
+
+on:
+  schedule:
+    - cron: "37 5 * * 0"
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: "Preview, or run only if AUTO_RELEASE_ENABLED is exactly true"
+        type: choice
+        options: [preview, run]
+        default: preview
+
+permissions: {}
+
+concurrency:
+  group: weekly-release
+  cancel-in-progress: false
+
+env:
+  AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+  OPERATION: ${{ inputs.operation }}
+
+jobs:
+  decide:
+    name: Check main and choose a version
+    if: github.event.repository.fork == false && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      execute: ${{ steps.plan.outputs.execute }}
+      action: ${{ steps.plan.outputs.action }}
+      reason: ${{ steps.plan.outputs.reason }}
+      version: ${{ steps.plan.outputs.version }}
+      bump: ${{ steps.plan.outputs.bump }}
+      base: ${{ steps.plan.outputs.base }}
+      source: ${{ steps.plan.outputs.source }}
+      pull: ${{ steps.plan.outputs.pull }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-tools
+      - name: Plan without changing anything
+        id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --project scripts/python~ --locked --no-dev python scripts/weekly_release.py
+
+  retry:
+    name: Resume publication of the exact release commit
+    needs: decide
+    if: needs.decide.outputs.execute == 'true' && needs.decide.outputs.action == 'retry'
+    concurrency:
+      group: release-auto-publish-${{ needs.decide.outputs.source }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-tools
+      - name: Check again and dispatch Release Publish
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ needs.decide.outputs.base }}
+          SOURCE_SHA: ${{ needs.decide.outputs.source }}
+          VERSION: ${{ needs.decide.outputs.version }}
+        run: uv run --project scripts/python~ --locked --no-dev python scripts/weekly_delivery.py retry
+
+  prepare:
+    needs: decide
+    if: >-
+      needs.decide.outputs.execute == 'true' &&
+      (needs.decide.outputs.action == 'prepare' || needs.decide.outputs.action == 'resume')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-prepare.yml
+    with:
+      weekly_base: ${{ needs.decide.outputs.base }}
+      operation: ${{ github.event_name == 'schedule' && 'run' || inputs.operation }}
+      version: ${{ needs.decide.outputs.version }}
+      bump: ${{ needs.decide.outputs.bump }}
+    secrets:
+      AUTO_COMMIT_APP_ID: ${{ secrets.AUTO_COMMIT_APP_ID }}
+      AUTO_COMMIT_APP_PRIVATE_KEY: ${{ secrets.AUTO_COMMIT_APP_PRIVATE_KEY }}
+
+  wait:
+    name: Wait for protected checks on the prepared head
+    needs: [decide, prepare]
+    if: needs.decide.outputs.execute == 'true' && needs.decide.outputs.bump != 'major'
+    runs-on: ubuntu-latest
+    timeout-minutes: 315
+    permissions:
+      contents: read
+      checks: read
+      actions: read
+      pull-requests: read
+    outputs:
+      base: ${{ steps.wait.outputs.base }}
+      version: ${{ steps.wait.outputs.version }}
+      bump: ${{ steps.wait.outputs.bump }}
+      reason: ${{ steps.wait.outputs.reason }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-tools
+      - name: Check the PR or recompute the plan if main moved
+        id: wait
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ needs.decide.outputs.base }}
+          VERSION: ${{ needs.decide.outputs.version }}
+          PR_NUMBER: ${{ needs.prepare.outputs.pull }}
+          HEAD_SHA: ${{ needs.prepare.outputs.head }}
+        run: uv run --project scripts/python~ --locked --no-dev python scripts/weekly_delivery.py wait --refresh
+
+  refresh:
+    needs: [decide, wait]
+    if: needs.decide.outputs.execute == 'true' && needs.wait.outputs.base != ''
+    permissions:
+      contents: read
+    uses: ./.github/workflows/release-prepare.yml
+    with:
+      weekly_base: ${{ needs.wait.outputs.base }}
+      operation: ${{ github.event_name == 'schedule' && 'run' || inputs.operation }}
+      version: ${{ needs.wait.outputs.version }}
+      bump: ${{ needs.wait.outputs.bump }}
+    secrets:
+      AUTO_COMMIT_APP_ID: ${{ secrets.AUTO_COMMIT_APP_ID }}
+      AUTO_COMMIT_APP_PRIVATE_KEY: ${{ secrets.AUTO_COMMIT_APP_PRIVATE_KEY }}
+
+  merge:
+    name: Squash the verified release with the App
+    needs: [decide, prepare, wait, refresh]
+    if: >-
+      ${{ !cancelled() && needs.decide.outputs.execute == 'true' && needs.wait.result == 'success' &&
+      (needs.refresh.result == 'success' || (needs.refresh.result == 'skipped' && needs.wait.outputs.base == '')) &&
+      (needs.wait.outputs.bump || needs.decide.outputs.bump) != 'major' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 315
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      pull-requests: read
+    env:
+      BASE_SHA: ${{ needs.wait.outputs.base || needs.decide.outputs.base }}
+      VERSION: ${{ needs.wait.outputs.version || needs.decide.outputs.version }}
+      PR_NUMBER: ${{ needs.refresh.outputs.pull || needs.prepare.outputs.pull }}
+      HEAD_SHA: ${{ needs.refresh.outputs.head || needs.prepare.outputs.head }}
+    outputs:
+      source: ${{ steps.merge.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-python-tools
+      - name: Wait for any late checks before generating the App token
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --project scripts/python~ --locked --no-dev python scripts/weekly_delivery.py wait
+      - name: Generate a fresh App token after checks
+        id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ secrets.AUTO_COMMIT_APP_ID }}
+          private-key: ${{ secrets.AUTO_COMMIT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Merge the expected head and verify the landed tree
+        id: merge
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+        run: uv run --project scripts/python~ --locked --no-dev python scripts/weekly_delivery.py merge
+
+  report:
+    name: Report weekly release
+    if: always() && github.event.repository.fork == false && github.ref == 'refs/heads/main'
+    needs: [decide, retry, prepare, wait, refresh, merge]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Record the decision and fail visibly if blocked
+        env:
+          EXECUTE: ${{ needs.decide.outputs.execute }}
+          DECISION: ${{ needs.decide.outputs.action }}
+          REASON: ${{ needs.wait.outputs.reason || needs.decide.outputs.reason }}
+          VERSION: ${{ needs.wait.outputs.version || needs.decide.outputs.version }}
+          BUMP: ${{ needs.wait.outputs.bump || needs.decide.outputs.bump }}
+          PR_NUMBER: ${{ needs.refresh.outputs.pull || needs.prepare.outputs.pull || needs.decide.outputs.pull }}
+          SOURCE: ${{ needs.merge.outputs.source || needs.decide.outputs.source }}
+          RESULTS: ${{ join(needs.*.result, ',') }}
+          RETRY: ${{ needs.retry.result }}
+          PREPARE: ${{ needs.prepare.result }}
+          WAIT: ${{ needs.wait.result }}
+          REFRESH: ${{ needs.refresh.result }}
+          MERGE: ${{ needs.merge.result }}
+        run: |
+          set -euo pipefail
+          mode="Preview only"
+          if [ "${EXECUTE}" = "true" ]; then mode="Enabled"; fi
+          result="No changes."
+          if [[ "${RESULTS}" == *failure* || "${RESULTS}" == *cancelled* || -z "${DECISION}" || "${DECISION}" == "blocked" ]]; then
+            result="Blocked"
+          elif [ "${EXECUTE}" = "true" ]; then
+            if [ "${RETRY}" = "success" ]; then
+              result="Dispatched Release Publish."
+            elif [ "${MERGE}" = "success" ]; then
+              result="Merged. Release Publish waits for validation on the merged commit."
+            elif [[ "${BUMP}" == "major" && "${PREPARE}" == "success" ]]; then
+              result="Waiting for a maintainer to merge the major release."
+            elif [ "${DECISION}" = "skip" ]; then
+              result="Skipped"
+            else
+              result="Blocked"
+            fi
+          fi
+          if [[ "${result}" == "Blocked" && "${DECISION}" != "blocked" ]]; then
+            for job in RETRY PREPARE WAIT REFRESH MERGE; do
+              if [[ "${!job}" == "failure" || "${!job}" == "cancelled" ]]; then
+                REASON="The ${job,,} job ended in ${!job}. Check its log before retrying."
+                break
+              fi
+            done
+          fi
+          if [[ "${PR_NUMBER}" =~ ^[1-9][0-9]*$ ]]; then
+            PR_NUMBER="[#${PR_NUMBER}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/pull/${PR_NUMBER})"
+          fi
+          {
+            echo "## Weekly release"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Mode | ${mode} |"
+            echo "| Decision | ${DECISION:-unknown} |"
+            echo "| Reason | ${REASON:-See the failed job.} |"
+            echo "| Version | ${VERSION:-none} |"
+            echo "| PR | ${PR_NUMBER:-none} |"
+            echo "| Release commit | ${SOURCE:-pending} |"
+            echo "| Result | ${result} |"
+          } >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${result}" = "Blocked" ]; then
+            echo "::error::Weekly release blocked. See the summary and job logs."
+            exit 1
+          fi
