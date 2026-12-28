@@ -245,6 +245,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         internal bool _dangerZoneFoldout;
         internal bool _previewRegenerationScheduled;
         internal bool _regenerationInProgress;
+        internal bool _globalSettingsEdited;
 
         internal List<SpriteSheetEntry> _discoveredSheets;
 
@@ -4237,7 +4238,34 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 DrawDangerZone();
             }
 
+            ApplySettings();
+        }
+
+        // Fields keep their old values until the edits are applied, so sheets are refreshed after that.
+        internal void ApplySettings()
+        {
             _serializedObject.ApplyModifiedProperties();
+            ClampSettings();
+
+            if (_globalSettingsEdited)
+            {
+                _globalSettingsEdited = false;
+                RegenerateEntriesUsingGlobalSettings();
+            }
+        }
+
+        private void ClampSettings()
+        {
+            _gridColumns = Mathf.Max(1, _gridColumns);
+            _gridRows = Mathf.Max(1, _gridRows);
+            _cellWidth = Mathf.Max(0, _cellWidth);
+            _cellHeight = Mathf.Max(0, _cellHeight);
+            _paddingLeft = Mathf.Max(0, _paddingLeft);
+            _paddingRight = Mathf.Max(0, _paddingRight);
+            _paddingTop = Mathf.Max(0, _paddingTop);
+            _paddingBottom = Mathf.Max(0, _paddingBottom);
+            _alphaThreshold = Mathf.Clamp01(_alphaThreshold);
+            _expectedSpriteCountHint = Mathf.Max(-1, _expectedSpriteCountHint);
         }
 
         /// <summary>
@@ -4382,7 +4410,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                     if (gridSizeModeChanged)
                     {
-                        RegenerateEntriesUsingGlobalSettings();
+                        _globalSettingsEdited = true;
                     }
 
                     if (_gridSizeMode == GridSizeMode.Manual)
@@ -4412,14 +4440,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         );
                         bool manualGridSettingsChanged = EditorGUI.EndChangeCheck();
 
-                        _gridColumns = Mathf.Max(1, _gridColumns);
-                        _gridRows = Mathf.Max(1, _gridRows);
-                        _cellWidth = Mathf.Max(0, _cellWidth);
-                        _cellHeight = Mathf.Max(0, _cellHeight);
-
                         if (manualGridSettingsChanged)
                         {
-                            RegenerateEntriesUsingGlobalSettings();
+                            _globalSettingsEdited = true;
                         }
                     }
                     else
@@ -4454,14 +4477,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     );
                     bool paddingChanged = EditorGUI.EndChangeCheck();
 
-                    _paddingLeft = Mathf.Max(0, _paddingLeft);
-                    _paddingRight = Mathf.Max(0, _paddingRight);
-                    _paddingTop = Mathf.Max(0, _paddingTop);
-                    _paddingBottom = Mathf.Max(0, _paddingBottom);
-
                     if (paddingChanged)
                     {
-                        RegenerateEntriesUsingGlobalSettings();
+                        _globalSettingsEdited = true;
                     }
                 }
             }
@@ -4479,11 +4497,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         )
                     );
                     bool alphaThresholdChanged = EditorGUI.EndChangeCheck();
-                    _alphaThreshold = Mathf.Clamp01(_alphaThreshold);
-
                     if (alphaThresholdChanged)
                     {
-                        RegenerateEntriesUsingGlobalSettings();
+                        _globalSettingsEdited = true;
                     }
                 }
             }
@@ -4572,7 +4588,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 )
             );
             expectedCountChanged = EditorGUI.EndChangeCheck();
-            _expectedSpriteCountHint = Mathf.Max(-1, _expectedSpriteCountHint);
 
             if (_expectedSpriteCountHint <= 0)
             {
@@ -4600,10 +4615,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 if (DiagnosticsEnabled)
                 {
                     this.Log(
-                        $"DrawAutoDetectionAlgorithmUI: settings changed (algorithmChanged={algorithmChanged}, expectedCountChanged={expectedCountChanged}, snapChanged={snapChanged}), calling RegenerateEntriesUsingGlobalSettings"
+                        $"DrawAutoDetectionAlgorithmUI: settings changed (algorithmChanged={algorithmChanged}, expectedCountChanged={expectedCountChanged}, snapChanged={snapChanged}), scheduling RegenerateEntriesUsingGlobalSettings"
                     );
                 }
-                RegenerateEntriesUsingGlobalSettings();
+                _globalSettingsEdited = true;
             }
         }
 
@@ -5812,7 +5827,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int regeneratedCount = 0;
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
-                if (entry != null && entry._useGlobalSettings)
+                // A sheet with some settings of its own follows the global values of the others.
+                // New sprites lose the user's choices, so sheets that the edit does not reach keep theirs.
+                if (IsEntryStale(entry))
                 {
                     if (DiagnosticsEnabled)
                     {
