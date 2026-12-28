@@ -86,7 +86,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </summary>
         public event Action<string, uint> OnTagCountChanged;
 
-        internal event Action Activating;
+        internal event Action OnActivating;
 
         /// <summary>
         /// Gets a read-only collection of all currently active tags (tags with count > 0).
@@ -887,7 +887,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         internal void ReleaseDestroyedTags()
         {
             PendingEffectCleanup.Cancel(_pendingTags);
-            Activating = null;
+            OnActivating = null;
             _retired = true;
             if (_appliedTagsByHandle.Count == 0)
             {
@@ -913,7 +913,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             _awakened = true;
             PendingEffectCleanup.Cancel(_pendingTags);
             // The original handler can have been destroyed while this object was inactive.
-            Activating?.Invoke();
+            OnActivating?.Invoke();
             if (_initialEffectTags is { Count: > 0 })
             {
                 foreach (string effectTag in _initialEffectTags)

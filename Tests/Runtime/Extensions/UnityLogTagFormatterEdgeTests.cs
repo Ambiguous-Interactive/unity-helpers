@@ -448,6 +448,33 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Assert.AreEqual("Warning", formatter.Format("b", LogType.Warning, formatter));
         }
 
+        [TestCase(true, TestName = "NestedFormat.EditorOnlyPredicate")]
+        [TestCase(false, TestName = "NestedFormat.Predicate")]
+        public void APredicateCanFormatTextWithTheSameFormatter(bool editorOnly)
+        {
+            UnityLogTagFormatter formatter = new(createDefaultDecorators: false);
+            List<string> nested = new();
+            formatter.AddDecoration("badge", value => $"[{value}]", "Badge");
+            formatter.AddDecoration(
+                key =>
+                {
+                    if (string.Equals(key, "outer", StringComparison.Ordinal))
+                    {
+                        nested.Add(formatter.Format("badge", 1, formatter));
+                    }
+
+                    return false;
+                },
+                (_, value) => value.ToString(),
+                "FormatsText",
+                editorOnly: editorOnly
+            );
+
+            Assert.AreEqual("[255]", formatter.Format("badge,outer", 255, formatter));
+            CollectionAssert.AreEqual(new[] { "[1]" }, nested);
+            Assert.AreEqual("00FF", formatter.Format("X4", 255, formatter));
+        }
+
         [Test]
         public void EditorOnlyCustomTagOwnsItsKeyInPlayers()
         {

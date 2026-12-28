@@ -10,7 +10,7 @@ namespace WallstopStudios.UnityHelpers.Utils
     internal sealed class PoolMaintenanceRunner : MonoBehaviour
     {
         // Share the existing player update. Lifecycle work is independent of pool policy.
-        internal static event Action BeforeMaintenance;
+        internal static event Action OnBeforeMaintenance;
 
         private static PoolMaintenanceRunner _instance;
 
@@ -31,7 +31,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private void Update()
         {
-            BeforeMaintenance?.Invoke();
+            OnBeforeMaintenance?.Invoke();
             if (!GlobalPoolRegistry.AutomaticMaintenanceEnabled)
             {
                 return;

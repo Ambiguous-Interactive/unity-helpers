@@ -42,7 +42,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             if (tags != null)
             {
                 _pendingTags = tags;
-                tags.Activating += _pendingNode.Value;
+                tags.OnActivating += _pendingNode.Value;
             }
         }
 
@@ -56,7 +56,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             PendingEffectCleanup.Cancel(_pendingNode);
             if (_pendingTags != null)
             {
-                _pendingTags.Activating -= _pendingNode.Value;
+                _pendingTags.OnActivating -= _pendingNode.Value;
             }
             _pendingTags = null;
         }

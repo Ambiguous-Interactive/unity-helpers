@@ -124,8 +124,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             StringComparer.OrdinalIgnoreCase
         );
         private readonly StringBuilder _cachedStringBuilder = new();
-        private readonly List<string> _cachedDecorators = new();
-        private readonly HashSet<string> _appliedTags = new(StringComparer.OrdinalIgnoreCase);
+
+        // Null while a Format call uses them.
+        private List<string> _cachedDecorators;
+        private HashSet<string> _cachedAppliedTags;
 
         public UnityLogTagFormatter()
             : this(true) { }
@@ -331,10 +333,17 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                 return ToSafeString(arg);
             }
 
-            _cachedDecorators.Clear();
+            // The code of a tag can format text too, and must not change the collections of this call.
+            List<string> decorators = _cachedDecorators ?? new List<string>();
+            HashSet<string> appliedTags = _cachedAppliedTags
+                ?? new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            _cachedDecorators = null;
+            _cachedAppliedTags = null;
+
+            decorators.Clear();
             if (!format.Contains(Separator))
             {
-                _cachedDecorators.Add(format);
+                decorators.Add(format);
             }
             else
             {
@@ -345,7 +354,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                     {
                         if (0 < _cachedStringBuilder.Length)
                         {
-                            _cachedDecorators.Add(_cachedStringBuilder.ToString());
+                            decorators.Add(_cachedStringBuilder.ToString());
                             _cachedStringBuilder.Clear();
                         }
                     }
@@ -356,17 +365,17 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                 }
                 if (0 < _cachedStringBuilder.Length)
                 {
-                    _cachedDecorators.Add(_cachedStringBuilder.ToString());
+                    decorators.Add(_cachedStringBuilder.ToString());
                     _cachedStringBuilder.Clear();
                 }
             }
 
-            _appliedTags.Clear();
+            appliedTags.Clear();
             object formatted = arg;
             IFormattable formattable = arg as IFormattable;
             bool skippedTag = false;
             bool isNumberFormat = true;
-            foreach (string key in _cachedDecorators)
+            foreach (string key in decorators)
             {
                 foreach (List<DecorationEntry> matchingDecoration in _matchingDecorations.Values)
                 {
@@ -382,7 +391,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                             continue;
                         }
 
-                        if (entry.Predicate(key) && _appliedTags.Add(entry.Tag))
+                        if (entry.Predicate(key) && appliedTags.Add(entry.Tag))
                         {
                             formatted = entry.Formatter(key, formatted);
                         }
@@ -390,7 +399,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                 }
             }
 
-            if (0 < _appliedTags.Count)
+            _cachedDecorators = decorators;
+            _cachedAppliedTags = appliedTags;
+            if (0 < appliedTags.Count)
             {
                 return formatted.ToString();
             }

@@ -161,6 +161,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private int _slotsCreated;
         private int _freeHead = NoSlot;
         private int _newest = NoSlot;
+        private bool _comparingAfterFailedRestore;
 
         /// <summary>
         /// Creates an owner over the global that <paramref name="read"/> and
@@ -483,7 +484,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             */
             if (
                 TryReadForNewest(slot, identifier, out T current)
-                && !IsSameByDefault(current, restore)
+                && !IsSameAfterFailedRestore(current, restore)
                 && HoldsCore(slot, identifier)
             )
             {
@@ -491,6 +492,29 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             LogFailure("The setter threw while giving a borrow back", writeFailure);
+        }
+
+        private bool IsSameAfterFailedRestore(T current, T restore)
+        {
+            /*
+                Default equality can run the value's own Equals. If that borrows while the setter keeps
+                throwing, its release comes back here. Do not ask again: different records the value that
+                the global holds.
+            */
+            if (_comparingAfterFailedRestore)
+            {
+                return false;
+            }
+
+            _comparingAfterFailedRestore = true;
+            try
+            {
+                return IsSameByDefault(current, restore);
+            }
+            finally
+            {
+                _comparingAfterFailedRestore = false;
+            }
         }
 
         /// <summary>
@@ -623,7 +647,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// the newest borrow has to record it, or the restore value below it is lost. Callers do this
         /// before they log, because a log handler can borrow.
         /// </summary>
-        /// <returns>False when the borrow is not the newest, or the getter threw.</returns>
+        /// <returns>False when the borrow was not the newest or has ended, or the getter threw.</returns>
         private bool TryReadForNewest(int slot, long identifier, out T current)
         {
             if (_newest != slot || !HoldsCore(slot, identifier))
@@ -632,20 +656,29 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return false;
             }
 
-            T read;
+            T read = default;
+            bool finished = false;
             try
             {
                 read = _read();
+                finished = true;
             }
             catch (Exception)
             {
                 // The caller logs the setter's failure. The requested value stays the best guess.
+            }
+
+            if (!HoldsCore(slot, identifier))
+            {
                 current = default;
                 return false;
             }
 
-            current = read;
-            return _newest == slot && HoldsCore(slot, identifier);
+            // A borrow that the getter took and kept has captured what the global held before it.
+            int newer = _entries[slot].newer;
+            bool captured = 0 <= newer;
+            current = captured ? _entries[newer].restore : read;
+            return captured || finished;
         }
 
         private int TakeSlot()

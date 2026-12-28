@@ -20,22 +20,6 @@ namespace WallstopStudios.UnityHelpers.Tags
 #endif
         private static readonly LinkedList<Action> Pending = new();
 
-#if UNITY_EDITOR
-        private static void CheckInEditMode()
-        {
-            // Wait for the update before detaching to avoid rebuilding the editor delegate per hold.
-            if (Pending.Count == 0)
-            {
-                UnityEditor.EditorApplication.update -= CheckEditor;
-                _editorSubscribed = false;
-            }
-            else if (!UnityEngine.Application.isPlaying)
-            {
-                PollPending();
-            }
-        }
-#endif
-
         internal static void Watch(LinkedListNode<Action> check)
         {
             if (check.List != null)
@@ -46,7 +30,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             Pending.AddLast(check);
             if (Pending.Count == 1)
             {
-                PoolMaintenanceRunner.BeforeMaintenance += CheckPending;
+                PoolMaintenanceRunner.OnBeforeMaintenance += CheckPending;
 #if UNITY_EDITOR
                 // Play mode can end without a domain reload while a target is pending.
                 if (!_editorSubscribed)
@@ -68,9 +52,25 @@ namespace WallstopStudios.UnityHelpers.Tags
             Pending.Remove(check);
             if (Pending.Count == 0)
             {
-                PoolMaintenanceRunner.BeforeMaintenance -= CheckPending;
+                PoolMaintenanceRunner.OnBeforeMaintenance -= CheckPending;
             }
         }
+
+#if UNITY_EDITOR
+        private static void CheckInEditMode()
+        {
+            // Wait for the update before detaching to avoid rebuilding the editor delegate per hold.
+            if (Pending.Count == 0)
+            {
+                UnityEditor.EditorApplication.update -= CheckEditor;
+                _editorSubscribed = false;
+            }
+            else if (!UnityEngine.Application.isPlaying)
+            {
+                PollPending();
+            }
+        }
+#endif
 
         private static void PollPending()
         {

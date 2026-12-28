@@ -884,6 +884,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreEqual(1, recorder.warnings.Count);
         }
 
+        [TestCase(true, TestName = "RefusedBorrow.GetterBorrows.OuterFirst")]
+        [TestCase(false, TestName = "RefusedBorrow.GetterBorrows.InnerFirst")]
+        public void ABorrowTakenWhileReadingAfterARefusalStillPassesTheOriginalOn(bool outerFirst)
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope nested = default;
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            using WarningRecorder recorder = new();
+            cell.refuseNextWrite = true;
+            // The first read belongs to the borrow. The owner reads again after the setter refuses.
+            cell.duringRead = () => cell.duringRead = () => nested = cell.owner.Borrow(33);
+
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+
+            Assert.IsTrue(nested.IsHeld);
+            Assert.AreEqual(3, cell.owner.Depth);
+            Assert.AreEqual(33, cell.value);
+
+            if (outerFirst)
+            {
+                first.Dispose();
+                second.Dispose();
+                nested.Dispose();
+            }
+            else
+            {
+                nested.Dispose();
+                second.Dispose();
+                first.Dispose();
+            }
+
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(7, cell.value);
+        }
+
         [Test]
         public void AReleaseWhoseSetterRefusesStillPassesTheOriginalOn()
         {
@@ -969,6 +1004,68 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             first.Dispose();
             Assert.AreEqual(0, cell.owner.Depth);
             Assert.AreEqual(releasesAll ? 22 : 7, cell.value);
+        }
+
+        [TestCase(false, TestName = "FailedRestore.Equality.BorrowsAndDisposes")]
+        [TestCase(true, TestName = "FailedRestore.Equality.BorrowsAndKeeps")]
+        public void AFailedRestoreAsksTheEqualityOfTheValueOnce(bool equalityKeeps)
+        {
+            const int MaxCalls = 8;
+            int calls = 0;
+            bool refuse = false;
+            RestorableGlobal<ReentrantValue> owner = null;
+            RestorableGlobal<ReentrantValue>.Scope nested = default;
+            // The calls stop after MaxCalls, so an owner that keeps asking fails instead of overflowing.
+            void BorrowDuringEquality()
+            {
+                if (!refuse || MaxCalls < ++calls)
+                {
+                    return;
+                }
+
+                nested = owner.Borrow(new ReentrantValue(33, BorrowDuringEquality));
+                if (!equalityKeeps)
+                {
+                    nested.Dispose();
+                }
+            }
+
+            ReentrantValue value = new(7, BorrowDuringEquality);
+            owner = new RestorableGlobal<ReentrantValue>(
+                () => value,
+                next =>
+                {
+                    if (refuse)
+                    {
+                        throw new InvalidOperationException(
+                            "the setter refused before it assigned"
+                        );
+                    }
+
+                    value = next;
+                }
+            );
+            RestorableGlobal<ReentrantValue>.Scope first = owner.Borrow(
+                new ReentrantValue(11, BorrowDuringEquality)
+            );
+            RestorableGlobal<ReentrantValue>.Scope second = owner.Borrow(
+                new ReentrantValue(22, BorrowDuringEquality)
+            );
+            using WarningRecorder recorder = new();
+            refuse = true;
+
+            second.Dispose();
+
+            Assert.AreEqual(1, calls);
+            Assert.AreEqual(22, value.content);
+            Assert.AreEqual(equalityKeeps ? 2 : 1, owner.Depth);
+            Assert.AreEqual(equalityKeeps, nested.IsHeld);
+
+            refuse = false;
+            first.Dispose();
+            nested.Dispose();
+            Assert.AreEqual(0, owner.Depth);
+            Assert.AreEqual(7, value.content);
         }
 
         [TestCase(false, TestName = "FailedRestore.OutOfOrder.ComparerBorrowsAndDisposes")]
@@ -1395,6 +1492,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             public override bool Equals(object other)
             {
                 throw new InvalidOperationException("the value refused to be compared");
+            }
+
+            public override int GetHashCode()
+            {
+                return content;
+            }
+        }
+
+        private readonly struct ReentrantValue : IEquatable<ReentrantValue>
+        {
+            internal readonly int content;
+            private readonly Action _duringEquality;
+
+            internal ReentrantValue(int content, Action duringEquality)
+            {
+                this.content = content;
+                _duringEquality = duringEquality;
+            }
+
+            public bool Equals(ReentrantValue other)
+            {
+                _duringEquality?.Invoke();
+                return content == other.content;
+            }
+
+            public override bool Equals(object other)
+            {
+                return other is ReentrantValue value && Equals(value);
             }
 
             public override int GetHashCode()
