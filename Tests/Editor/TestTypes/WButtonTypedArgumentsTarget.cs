@@ -60,6 +60,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         }
 
         [WButton]
+        public void ReceiveNullableLetter(char? value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
         public void ReceiveCircle(Circle value)
         {
             Receive(value);

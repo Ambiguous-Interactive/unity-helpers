@@ -84,7 +84,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         }
 
         [Test]
-        public void AnErrorShowsTheTypeOfItsException()
+        public void AnExceptionAddsALineToItsError()
         {
             Select(2);
             Add(0, WButtonResultKind.Error);

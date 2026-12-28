@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 {
     using System;
     using System.Collections.Generic;
+    using System.Collections.ObjectModel;
     using System.Text.Json.Serialization;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
 
@@ -19,6 +20,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 
         // Text cannot change the members below.
         public IReadOnlyList<int> Prices { get; } = new List<int>();
+
+        public IList<int> Sizes { get; } = new[] { 1 };
+
+        public ReadOnlyDictionary<int, int> Amounts { get; } = new(new Dictionary<int, int>());
 
         public SerializableList<int> Weights { get; } = new();
 

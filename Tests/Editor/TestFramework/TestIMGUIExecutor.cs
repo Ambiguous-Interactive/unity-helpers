@@ -49,7 +49,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
         internal const string OffscreenCursorRectError =
             "EditorGUIUtility.AddCursorRect called outside an editor OnGUI";
 
-        // Dragging the label of a number field asks the window to repaint.
+        // Clicking the label of a number field asks the window to repaint.
         internal const string OffscreenRepaintError =
             "Handles.Repaint called outside an editor OnGUI";
 

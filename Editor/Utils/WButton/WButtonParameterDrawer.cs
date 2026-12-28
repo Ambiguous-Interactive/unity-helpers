@@ -74,11 +74,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             {
                 WButtonParameterState state = states[index].Parameters[parameterIndex];
                 string draft = state.JsonFallback ?? string.Empty;
+                // The same text passes the same value, whatever it replaces.
                 if (
                     !string.Equals(baselineDraft, draft, StringComparison.Ordinal)
-                    || !WButtonValueUtility.ValuesEqual(
-                        GetPassedValue(baseline, state),
-                        GetPassedValue(state, baseline)
+                    || (
+                        draft.Length == 0
+                        && !WButtonValueUtility.ValuesEqual(
+                            GetPassedValue(baseline, state),
+                            GetPassedValue(state, baseline)
+                        )
                     )
                 )
                 {
@@ -114,7 +118,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 string draft = state.GetElementDraft(elementIndex) ?? string.Empty;
                 if (
                     !string.Equals(baselineDraft, draft, StringComparison.Ordinal)
-                    || !ElementsEqual(baseline, array, elementIndex)
+                    || (draft.Length == 0 && !ElementsEqual(baseline, array, elementIndex))
                 )
                 {
                     return true;

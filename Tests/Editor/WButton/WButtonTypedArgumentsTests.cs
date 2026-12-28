@@ -457,6 +457,8 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
 
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveSeparator), " ", ' ', " ")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveSeparator), "", ',', ",")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullableLetter), " ", ' ', " ")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullableLetter), "", null, "")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveUint), "  ", 5u, "5")]
         public void TheFieldShowsWhatBlankTextPasses(
             string methodName,
@@ -501,6 +503,22 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             bool mixed = WButtonParameterDrawer.IsMixedElement(states, 0, 0);
 
             Assert.That(mixed, Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void TypedElementTextReplacesDifferentValues()
+        {
+            Select(nameof(WButtonTypedArgumentsTarget.ReceiveUints), 2);
+            _states[0].Parameters[0].CurrentValue = new[] { 0u, 1u };
+            _states[1].Parameters[0].CurrentValue = new[] { 0u, 2u };
+            WButtonMethodState[] states = _states.ToArray();
+            Assert.That(WButtonParameterDrawer.IsMixedElement(states, 0, 1), Is.True);
+
+            TypeElement("7");
+            Assert.That(WButtonParameterDrawer.IsMixedElement(states, 0, 1), Is.False);
+
+            TypeElement(string.Empty);
+            Assert.That(WButtonParameterDrawer.IsMixedElement(states, 0, 1), Is.True);
         }
 
         private void Resize(int stateIndex, int length)

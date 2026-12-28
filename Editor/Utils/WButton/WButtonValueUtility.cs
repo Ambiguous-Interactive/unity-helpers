@@ -260,8 +260,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                 if (IsFilledInPlace(property, type))
                 {
-                    // Text cannot create a list or an object that is missing.
-                    property.ShouldSerialize = static (_, value) => value != null;
+                    // Text cannot create a missing value or add to a collection of a fixed size.
+                    property.ShouldSerialize = static (_, value) =>
+                        value
+                            is not (
+                                null
+                                or IList { IsFixedSize: true }
+                                or IDictionary { IsFixedSize: true }
+                            );
                 }
                 else
                 {
@@ -279,14 +285,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 && CanFill(property.PropertyType, type.Options);
         }
 
-        // System.Text.Json cannot fill arrays, read-only views or a type with its own converter.
+        // System.Text.Json cannot fill a type such as IReadOnlyList or one with its own converter.
         private static bool CanFill(Type type, JsonSerializerOptions options)
         {
-            if (
-                type.IsValueType
-                || type.IsArray
-                || type.IsDefined(typeof(JsonConverterAttribute), inherit: false)
-            )
+            if (type.IsValueType || type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
             {
                 return false;
             }
