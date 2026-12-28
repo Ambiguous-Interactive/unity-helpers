@@ -244,6 +244,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         [SerializeField]
         internal bool _dangerZoneFoldout;
         internal bool _previewRegenerationScheduled;
+        internal bool _regenerationInProgress;
 
         internal List<SpriteSheetEntry> _discoveredSheets;
 
@@ -292,7 +293,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private PreviewSizeMode _lastPreviewSizeMode;
         private ExtractionMode _lastExtractionMode;
         private bool _lastShowOverlay;
-        private bool _regenerationInProgress;
 
         // Only the last sheet that was read, because many large sheets would fill the memory.
         private Color32[] _sheetPixels;
@@ -3311,54 +3311,64 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     $"RegenerateAllPreviewTextures: setting _regenerationInProgress=true, sheetCount={_discoveredSheets.Count}"
                 );
             }
+            bool wasRegenerating = _regenerationInProgress;
             _regenerationInProgress = true;
-
-            using PooledResource<List<Texture2D>> oldTexturesLease = Buffers<Texture2D>.List.Get(
-                out List<Texture2D> oldTextures
-            );
-
-            foreach (SpriteSheetEntry entry in _discoveredSheets)
+            try
             {
-                if (entry == null)
+                using PooledResource<List<Texture2D>> oldTexturesLease =
+                    Buffers<Texture2D>.List.Get(out List<Texture2D> oldTextures);
+                try
                 {
-                    continue;
-                }
-
-                if (entry._sprites != null)
-                {
-                    foreach (SpriteEntryData sprite in entry._sprites)
+                    foreach (SpriteSheetEntry entry in _discoveredSheets)
                     {
-                        if (sprite != null && sprite._previewTexture != null)
+                        if (entry == null)
                         {
-                            oldTextures.Add(sprite._previewTexture);
-                            sprite._previewTexture = null;
+                            continue;
+                        }
+
+                        if (entry._sprites != null)
+                        {
+                            foreach (SpriteEntryData sprite in entry._sprites)
+                            {
+                                if (sprite != null && sprite._previewTexture != null)
+                                {
+                                    oldTextures.Add(sprite._previewTexture);
+                                    sprite._previewTexture = null;
+                                }
+                            }
+                        }
+
+                        RepopulateSpritesForEntry(entry);
+                        GeneratePreviewTextures(entry);
+
+                        entry._needsRegeneration = false;
+                        entry._lastCacheKey = entry.GetBoundsCacheKey(this);
+                        entry._lastAccessTime = DateTime.UtcNow.Ticks;
+                    }
+                }
+                finally
+                {
+                    // No sprite refers to these any more, so a failed run would leak them.
+                    foreach (Texture2D oldTexture in oldTextures)
+                    {
+                        if (oldTexture != null)
+                        {
+                            DestroyImmediate(oldTexture);
                         }
                     }
                 }
-
-                RepopulateSpritesForEntry(entry);
-                GeneratePreviewTextures(entry);
-
-                entry._needsRegeneration = false;
-                entry._lastCacheKey = entry.GetBoundsCacheKey(this);
-                entry._lastAccessTime = DateTime.UtcNow.Ticks;
             }
-
-            foreach (Texture2D oldTexture in oldTextures)
+            finally
             {
-                if (oldTexture != null)
-                {
-                    DestroyImmediate(oldTexture);
-                }
+                _regenerationInProgress = wasRegenerating;
             }
 
             if (DiagnosticsEnabled)
             {
                 this.Log(
-                    $"RegenerateAllPreviewTextures: END, setting _regenerationInProgress=false"
+                    $"RegenerateAllPreviewTextures: END, _regenerationInProgress={_regenerationInProgress}"
                 );
             }
-            _regenerationInProgress = false;
             Repaint();
         }
 
@@ -3395,18 +3405,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     $"RegeneratePreviewTexturesOnly: setting _regenerationInProgress=true, sheetCount={_discoveredSheets.Count}"
                 );
             }
+            bool wasRegenerating = _regenerationInProgress;
             _regenerationInProgress = true;
-
-            // Batch preview generation keeps old textures visible until their replacements are assigned.
-            GenerateAllPreviewTexturesInBatch(_discoveredSheets);
+            try
+            {
+                // Batch preview generation keeps old textures visible until their replacements are assigned.
+                GenerateAllPreviewTexturesInBatch(_discoveredSheets);
+            }
+            finally
+            {
+                _regenerationInProgress = wasRegenerating;
+            }
 
             if (DiagnosticsEnabled)
             {
                 this.Log(
-                    $"RegeneratePreviewTexturesOnly: END, setting _regenerationInProgress=false"
+                    $"RegeneratePreviewTexturesOnly: END, _regenerationInProgress={_regenerationInProgress}"
                 );
             }
-            _regenerationInProgress = false;
             Repaint();
         }
 
@@ -5530,12 +5546,32 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     $"SchedulePreviewRegenerationForEntry: START for '{entry._assetPath}', setting _regenerationInProgress=true"
                 );
             }
+            bool wasRegenerating = _regenerationInProgress;
             _regenerationInProgress = true;
+            try
+            {
+                RebuildEntryPreviews(entry);
+            }
+            finally
+            {
+                _regenerationInProgress = wasRegenerating;
+            }
 
+            if (DiagnosticsEnabled)
+            {
+                this.Log(
+                    $"SchedulePreviewRegenerationForEntry: END, _regenerationInProgress={_regenerationInProgress}"
+                );
+            }
+        }
+
+        private void RebuildEntryPreviews(SpriteSheetEntry entry)
+        {
             using PooledResource<Dictionary<Rect, Texture2D>> rectToPreviewLease = DictionaryBuffer<
                 Rect,
                 Texture2D
             >.Dictionary.Get(out Dictionary<Rect, Texture2D> rectToPreview);
+            bool replacementPublished = false;
             try
             {
                 // Keep old sprites visible while asset operations can trigger repaint during repopulation.
@@ -5593,6 +5629,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                 // Publish the replacement list before clearing old preview references.
                 entry._sprites = newSprites;
+                replacementPublished = true;
 
                 // After publication, clear old references without destroying textures now owned by replacement sprites.
                 if (oldSprites != null)
@@ -5645,34 +5682,30 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             finally
             {
-                // Destroy untransferred textures even if regeneration fails.
-                using PooledResource<List<Texture2D>> orphanedTexturesLease =
-                    Buffers<Texture2D>.List.Get(out List<Texture2D> orphanedTextures);
-                using (
-                    Dictionary<Rect, Texture2D>.Enumerator enumerator =
-                        rectToPreview.GetEnumerator()
-                )
+                // The old list still shows its previews until the new list replaces it.
+                if (replacementPublished)
                 {
-                    while (enumerator.MoveNext())
+                    using PooledResource<List<Texture2D>> orphanedTexturesLease =
+                        Buffers<Texture2D>.List.Get(out List<Texture2D> orphanedTextures);
+                    using (
+                        Dictionary<Rect, Texture2D>.Enumerator enumerator =
+                            rectToPreview.GetEnumerator()
+                    )
                     {
-                        KeyValuePair<Rect, Texture2D> kvp = enumerator.Current;
-                        if (kvp.Value != null)
+                        while (enumerator.MoveNext())
                         {
-                            orphanedTextures.Add(kvp.Value);
+                            KeyValuePair<Rect, Texture2D> kvp = enumerator.Current;
+                            if (kvp.Value != null)
+                            {
+                                orphanedTextures.Add(kvp.Value);
+                            }
                         }
                     }
+                    foreach (UnityEngine.Texture2D orphanedTexturesElement in orphanedTextures)
+                    {
+                        DestroyImmediate(orphanedTexturesElement);
+                    }
                 }
-                foreach (UnityEngine.Texture2D orphanedTexturesElement in orphanedTextures)
-                {
-                    DestroyImmediate(orphanedTexturesElement);
-                }
-                if (DiagnosticsEnabled)
-                {
-                    this.Log(
-                        $"SchedulePreviewRegenerationForEntry: END, setting _regenerationInProgress=false"
-                    );
-                }
-                _regenerationInProgress = false;
             }
         }
 

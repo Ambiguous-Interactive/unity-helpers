@@ -106,6 +106,7 @@ namespace WallstopStudios.UnityHelpers.Editor.AssetProcessors
                 return;
             }
 
+            bool wasDraining = _draining;
             _draining = true;
             try
             {
@@ -126,7 +127,7 @@ namespace WallstopStudios.UnityHelpers.Editor.AssetProcessors
             }
             finally
             {
-                _draining = false;
+                _draining = wasDraining;
             }
         }
 

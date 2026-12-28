@@ -394,6 +394,7 @@ namespace WallstopStudios.UnityHelpers.Tests.AssetProcessors
         [Test]
         public void BusyDeletionDeduplicatesPendingPaths()
         {
+            bool wasDeleting = LlmArtifactCleaner._isDeleting;
             LlmArtifactCleaner._isDeleting = true;
             try
             {
@@ -404,7 +405,7 @@ namespace WallstopStudios.UnityHelpers.Tests.AssetProcessors
             }
             finally
             {
-                LlmArtifactCleaner._isDeleting = false;
+                LlmArtifactCleaner._isDeleting = wasDeleting;
             }
             LlmArtifactCleaner.DrainPendingDeletions();
             Assert.AreEqual(0, LlmArtifactCleaner.PendingDeletions.Count);
@@ -413,6 +414,7 @@ namespace WallstopStudios.UnityHelpers.Tests.AssetProcessors
         [Test]
         public void BusyDeletionRetainsNewPathsUntilDrain()
         {
+            bool wasDeleting = LlmArtifactCleaner._isDeleting;
             LlmArtifactCleaner._isDeleting = true;
             try
             {
@@ -426,7 +428,7 @@ namespace WallstopStudios.UnityHelpers.Tests.AssetProcessors
             }
             finally
             {
-                LlmArtifactCleaner._isDeleting = false;
+                LlmArtifactCleaner._isDeleting = wasDeleting;
             }
             LlmArtifactCleaner.DrainPendingDeletions();
             Assert.AreEqual(0, LlmArtifactCleaner.PendingDeletions.Count);

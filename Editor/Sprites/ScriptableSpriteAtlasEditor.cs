@@ -568,9 +568,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     );
                     if (scriptProperty != null)
                     {
+                        bool wasEnabled = GUI.enabled;
                         GUI.enabled = false;
-                        EditorGUILayout.PropertyField(scriptProperty);
-                        GUI.enabled = true;
+                        try
+                        {
+                            EditorGUILayout.PropertyField(scriptProperty);
+                        }
+                        finally
+                        {
+                            GUI.enabled = wasEnabled;
+                        }
                     }
 
                     SerializedProperty property = serializedConfig.GetIterator();

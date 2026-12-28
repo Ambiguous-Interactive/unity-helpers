@@ -545,6 +545,68 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             return (filteredCount + pageSize - 1) / pageSize;
         }
 
+        private static void DrawGenericMenuDropDown(
+            Rect position,
+            SerializedProperty property,
+            GUIContent label,
+            object[] options,
+            WValueDropDownAttribute attribute
+        )
+        {
+            Rect fieldRect = EditorGUI.PrefixLabel(position, label);
+            EditorGUI.showMixedValue = property.hasMultipleDifferentValues;
+
+            string displayValue = ResolveDisplayValue(
+                property,
+                options,
+                attribute,
+                out string tooltip
+            );
+            ReusableDropDownButtonContent.text = displayValue;
+            ReusableDropDownButtonContent.tooltip = tooltip;
+
+            if (
+                EditorGUI.DropdownButton(
+                    fieldRect,
+                    ReusableDropDownButtonContent,
+                    FocusType.Keyboard
+                )
+            )
+            {
+                string cacheKey = property.propertyPath;
+                string[] displayLabels = GetOrCreateDisplayLabels(cacheKey, options);
+                int currentIndex = ResolveSelectedIndex(property, attribute.ValueType, options);
+
+                SerializedObject serializedObject = property.serializedObject;
+                string propertyPath = property.propertyPath;
+
+                GenericMenu menu = new();
+                int optionsLength = options.Length;
+                for (int i = 0; i < optionsLength; ++i)
+                {
+                    int capturedIndex = i;
+                    bool isSelected = i == currentIndex && !property.hasMultipleDifferentValues;
+                    menu.AddItem(new GUIContent(displayLabels[i]), isSelected, () =>
+                    {
+                        serializedObject.Update();
+                        SerializedProperty prop = serializedObject.FindProperty(propertyPath);
+                        if (prop == null)
+                        {
+                            return;
+                        }
+
+                        Undo.RecordObjects(
+                            serializedObject.targetObjects,
+                            "Change ValueDropDown Selection"
+                        );
+                        ApplyOption(prop, options[capturedIndex]);
+                        serializedObject.ApplyModifiedProperties();
+                    });
+                }
+                menu.DropDown(fieldRect);
+            }
+        }
+
         private static void DrawPopupDropDown(
             Rect position,
             SerializedProperty property,
@@ -554,9 +616,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             WValueDropDownAttribute attribute
         )
         {
-            EditorGUI.BeginProperty(position, label, property);
             Rect fieldRect = EditorGUI.PrefixLabel(position, label);
-            bool previousMixed = EditorGUI.showMixedValue;
             EditorGUI.showMixedValue = property.hasMultipleDifferentValues;
 
             string displayValue = ResolveDisplayValue(
@@ -614,10 +674,6 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 Rect screenRect = GUIUtility.GUIToScreenRect(fieldRect);
                 WDropDownPopupWindow.Show(screenRect, data);
             }
-
-            EditorGUI.showMixedValue = previousMixed;
-
-            EditorGUI.EndProperty();
         }
 
         private static string ResolveDisplayValue(
@@ -1589,73 +1645,44 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return;
             }
 
-            if (pageSize < options.Length)
-            {
-                DrawPopupDropDown(position, property, label, options, pageSize, dropdownAttribute);
-                return;
-            }
-
-            EditorGUI.BeginProperty(position, label, property);
-            Rect fieldRect = EditorGUI.PrefixLabel(position, label);
             bool previousMixed = EditorGUI.showMixedValue;
-            EditorGUI.showMixedValue = property.hasMultipleDifferentValues;
-
-            string displayValue = ResolveDisplayValue(
-                property,
-                options,
-                dropdownAttribute,
-                out string tooltip
-            );
-            ReusableDropDownButtonContent.text = displayValue;
-            ReusableDropDownButtonContent.tooltip = tooltip;
-
-            if (
-                EditorGUI.DropdownButton(
-                    fieldRect,
-                    ReusableDropDownButtonContent,
-                    FocusType.Keyboard
-                )
-            )
+            try
             {
-                string cacheKey = property.propertyPath;
-                string[] displayLabels = GetOrCreateDisplayLabels(cacheKey, options);
-                int currentIndex = ResolveSelectedIndex(
-                    property,
-                    dropdownAttribute.ValueType,
-                    options
-                );
-
-                SerializedObject serializedObject = property.serializedObject;
-                string propertyPath = property.propertyPath;
-
-                GenericMenu menu = new();
-                int optionsLength = options.Length;
-                for (int i = 0; i < optionsLength; ++i)
+                EditorGUI.BeginProperty(position, label, property);
+                try
                 {
-                    int capturedIndex = i;
-                    bool isSelected = i == currentIndex && !property.hasMultipleDifferentValues;
-                    menu.AddItem(new GUIContent(displayLabels[i]), isSelected, () =>
+                    if (pageSize < options.Length)
                     {
-                        serializedObject.Update();
-                        SerializedProperty prop = serializedObject.FindProperty(propertyPath);
-                        if (prop == null)
-                        {
-                            return;
-                        }
-
-                        Undo.RecordObjects(
-                            serializedObject.targetObjects,
-                            "Change ValueDropDown Selection"
+                        DrawPopupDropDown(
+                            position,
+                            property,
+                            label,
+                            options,
+                            pageSize,
+                            dropdownAttribute
                         );
-                        ApplyOption(prop, options[capturedIndex]);
-                        serializedObject.ApplyModifiedProperties();
-                    });
+                    }
+                    else
+                    {
+                        DrawGenericMenuDropDown(
+                            position,
+                            property,
+                            label,
+                            options,
+                            dropdownAttribute
+                        );
+                    }
                 }
-                menu.DropDown(fieldRect);
+                finally
+                {
+                    EditorGUI.EndProperty();
+                }
             }
-
-            EditorGUI.showMixedValue = previousMixed;
-            EditorGUI.EndProperty();
+            finally
+            {
+                // EndProperty clears this flag, so restore it last.
+                EditorGUI.showMixedValue = previousMixed;
+            }
         }
 
         /// <inheritdoc/>

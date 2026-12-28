@@ -103,6 +103,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 return null;
             }
+            bool wasInvokingCallback = _invokingCallback;
             _invokingCallback = true;
             try
             {
@@ -115,12 +116,13 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             finally
             {
-                _invokingCallback = false;
+                _invokingCallback = wasInvokingCallback;
             }
         }
 
         private bool Reset(T item)
         {
+            bool wasInvokingCallback = _invokingCallback;
             _invokingCallback = true;
             try
             {
@@ -134,7 +136,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             finally
             {
-                _invokingCallback = false;
+                _invokingCallback = wasInvokingCallback;
             }
         }
     }

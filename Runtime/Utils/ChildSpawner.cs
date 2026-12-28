@@ -230,6 +230,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 return;
             }
+            bool wasSpawning = _isSpawning;
             _isSpawning = true;
             try
             {
@@ -251,7 +252,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             finally
             {
-                _isSpawning = false;
+                _isSpawning = wasSpawning;
             }
         }
 

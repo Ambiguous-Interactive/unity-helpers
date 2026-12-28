@@ -82,7 +82,6 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         {
             Rect fieldRect = EditorGUI.PrefixLabel(position, label);
 
-            bool previousMixed = EditorGUI.showMixedValue;
             EditorGUI.showMixedValue = property.hasMultipleDifferentValues;
 
             // Rendering must preserve invalid serialized values until the user makes a selection.
@@ -142,8 +141,6 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 }
                 menu.DropDown(fieldRect);
             }
-
-            EditorGUI.showMixedValue = previousMixed;
         }
 
         /// <summary>
@@ -178,7 +175,6 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 
             EditorGUI.LabelField(labelRect, label);
 
-            bool previousMixed = EditorGUI.showMixedValue;
             EditorGUI.showMixedValue = property.hasMultipleDifferentValues;
 
             // Rendering must preserve invalid serialized values until the user makes a selection.
@@ -209,8 +205,6 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                     pageSize
                 );
             }
-
-            EditorGUI.showMixedValue = previousMixed;
         }
 
         private static string GetTypeMismatchMessage(SerializedProperty property)
@@ -290,28 +284,43 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             int pageSize = Mathf.Max(1, UnityHelpersSettings.GetStringInListPageLimit());
             string[] displayedOptions = GetOrCreateDisplayOptions(options);
 
-            EditorGUI.BeginProperty(position, label, property);
+            bool previousMixed = EditorGUI.showMixedValue;
             try
             {
-                if (pageSize < options.Length)
+                EditorGUI.BeginProperty(position, label, property);
+                try
                 {
-                    DrawPopupDropDown(
-                        position,
-                        property,
-                        label,
-                        options,
-                        displayedOptions,
-                        pageSize
-                    );
+                    if (pageSize < options.Length)
+                    {
+                        DrawPopupDropDown(
+                            position,
+                            property,
+                            label,
+                            options,
+                            displayedOptions,
+                            pageSize
+                        );
+                    }
+                    else
+                    {
+                        DrawGenericMenuDropDown(
+                            position,
+                            property,
+                            label,
+                            options,
+                            displayedOptions
+                        );
+                    }
                 }
-                else
+                finally
                 {
-                    DrawGenericMenuDropDown(position, property, label, options, displayedOptions);
+                    EditorGUI.EndProperty();
                 }
             }
             finally
             {
-                EditorGUI.EndProperty();
+                // EndProperty clears this flag, so restore it last.
+                EditorGUI.showMixedValue = previousMixed;
             }
         }
 
