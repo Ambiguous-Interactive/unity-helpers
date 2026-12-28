@@ -88,6 +88,16 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 new[] { 1, 2 }
             ).SetName("Typed.ReferenceType.ReachesTheMethod");
             yield return new TestCaseData(
+                nameof(WButtonTypedArgumentsTarget.ReceiveLoot),
+                "{\"Items\":[1,2]}",
+                new[] { 1, 2 }
+            ).SetName("Typed.FilledList.ReachesTheMethod");
+            yield return new TestCaseData(
+                nameof(WButtonTypedArgumentsTarget.ReceiveChest),
+                "{\"Items\":[1,2]}",
+                new[] { 1, 2 }
+            ).SetName("Typed.FilledListOfAMarkedType.ReachesTheMethod");
+            yield return new TestCaseData(
                 nameof(WButtonTypedArgumentsTarget.ReceiveDuration),
                 "01:30:00",
                 "01:30:00"

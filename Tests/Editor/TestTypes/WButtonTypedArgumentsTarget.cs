@@ -66,6 +66,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         }
 
         [WButton]
+        public void ReceiveLoot(WButtonLootValue value)
+        {
+            Receive(value.Items);
+        }
+
+        [WButton]
+        public void ReceiveChest(WButtonChestValue value)
+        {
+            Receive(value.Items);
+        }
+
+        [WButton]
         public void ReceivePair(KeyValuePair<int, bool> value)
         {
             Receive(value);
