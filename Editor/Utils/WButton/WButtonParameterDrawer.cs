@@ -511,7 +511,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
         }
 
-        private static void ApplyNewDraft(
+        internal static void ApplyNewDraft(
             WButtonMethodState[] states,
             int parameterIndex,
             string newDraft
@@ -541,7 +541,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
         }
 
-        private static void ResizeArrays(
+        internal static void ResizeArrays(
             WButtonMethodState[] states,
             int parameterIndex,
             Type elementType,

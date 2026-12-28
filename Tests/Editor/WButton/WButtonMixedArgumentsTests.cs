@@ -24,7 +24,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
     {
         private const string FirstDraft = "[1]";
         private const string SecondDraft = "[2]";
-        private const string PastedText = "7";
+        private const string EditedText = "7";
 
         private WButtonMixedArgumentsTarget _firstTarget;
         private WButtonMixedArgumentsTarget _secondTarget;
@@ -75,53 +75,6 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             {
                 ReleaseInput();
             }
-        }
-
-        /*
-            The offscreen panel has no focused window, so a text field ignores typed keys. It still
-            accepts editor commands, so the drag and release of one gesture become select-all and paste.
-        */
-        private static void Paste(Action draw, Vector2 position, string text)
-        {
-            string previousClipboard = GUIUtility.systemCopyBuffer;
-            int focusedControl = 0;
-            try
-            {
-                GUIUtility.systemCopyBuffer = text;
-                Drain(
-                    TestIMGUIExecutor.RunMouseDrag(
-                        () =>
-                        {
-                            Event current = Event.current;
-                            EventType input = current.type;
-                            if (input == EventType.MouseDrag || input == EventType.MouseUp)
-                            {
-                                current.type = EventType.ExecuteCommand;
-                                current.commandName =
-                                    input == EventType.MouseDrag ? "SelectAll" : "Paste";
-                                GUIUtility.keyboardControl = focusedControl;
-                            }
-
-                            draw();
-                            if (input == EventType.MouseDown)
-                            {
-                                focusedControl = GUIUtility.keyboardControl;
-                            }
-
-                            EditorGUIUtility.editingTextField = false;
-                        },
-                        position,
-                        position
-                    )
-                );
-            }
-            finally
-            {
-                GUIUtility.systemCopyBuffer = previousClipboard;
-                ReleaseInput();
-            }
-
-            Assert.That(focusedControl, Is.Not.Zero, "The press must focus a text field.");
         }
 
         private static void ReleaseInput()
@@ -287,31 +240,21 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         }
 
         [Test]
-        public void PasteReachesAPlainTextField()
+        public void EditingADraftReachesEveryTarget([Values] bool reversed)
         {
-            string text = "before";
-            Action draw = () => text = EditorGUILayout.TextField("Plain", text);
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveMixed), reversed);
+            Seed(_first, null, FirstDraft, new[] { "a", "b" });
+            Seed(_second, 42, SecondDraft, new[] { "c" });
 
-            Paste(draw, FindField(draw), PastedText);
+            WButtonParameterDrawer.ApplyNewDraft(_selection, 1, "[7]");
 
-            Assert.That(text, Does.Contain(PastedText));
-        }
-
-        [Test]
-        public void EditingADraftAppliesItToEveryTarget([Values] bool reversed)
-        {
-            Select(nameof(WButtonMixedArgumentsTarget.ReceiveDraft), reversed);
-            _first.Parameters[0].JsonFallback = FirstDraft;
-            _second.Parameters[0].JsonFallback = SecondDraft;
-            Action draw = DrawWith(incoming: false);
-
-            Paste(draw, FindField(draw), PastedText);
-
-            string edited = _first.Parameters[0].JsonFallback;
-            Assert.That(edited, Does.Contain(PastedText));
-            Assert.That(_second.Parameters[0].JsonFallback, Is.EqualTo(edited));
-            Assert.That(_first.Parameters[0].CurrentValue == null, Is.True);
-            Assert.That(_second.Parameters[0].CurrentValue == null, Is.True);
+            Assert.That(_first.Parameters[1].JsonFallback, Is.EqualTo("[7]"));
+            Assert.That(_second.Parameters[1].JsonFallback, Is.EqualTo("[7]"));
+            Assert.That(_first.Parameters[1].CurrentValue == null, Is.True);
+            Assert.That(_second.Parameters[1].CurrentValue == null, Is.True);
+            Invoke();
+            AssertReceived(_firstTarget, null, 7, "a", "b");
+            AssertReceived(_secondTarget, 42, 7, "c");
         }
 
         [Test]
@@ -326,11 +269,11 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
 
             Assert.That(
                 _first.Parameters[0].CurrentValue,
-                Is.EqualTo(new object[] { "a", PastedText })
+                Is.EqualTo(new object[] { "a", EditedText })
             );
             Assert.That(
                 _second.Parameters[0].CurrentValue,
-                Is.EqualTo(new object[] { "b", PastedText, "c" })
+                Is.EqualTo(new object[] { "b", EditedText, "c" })
             );
         }
 
@@ -346,33 +289,72 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
 
             Assert.That(
                 _first.Parameters[0].CurrentValue,
-                Is.EqualTo(new object[] { "a", PastedText })
+                Is.EqualTo(new object[] { "a", EditedText })
             );
             Assert.That(_second.Parameters[0].CurrentValue, Is.SameAs(shorter));
             Assert.That(shorter, Is.EqualTo(new object[] { "c" }));
         }
 
+        [TestCase(
+            4,
+            new[] { "a", "b", "c", null },
+            new[] { "d", null, null, null },
+            TestName = "Resize.Grow.KeepsEveryElement"
+        )]
+        [TestCase(
+            2,
+            new[] { "a", "b" },
+            new[] { "d", null },
+            TestName = "Resize.Shrink.KeepsTheElementsThatFit"
+        )]
+        [TestCase(0, new string[0], new string[0], TestName = "Resize.Zero.EmptiesEveryArray")]
+        public void ResizingKeepsTheElementsThatStillFit(
+            int newLength,
+            string[] expectedFirst,
+            string[] expectedSecond
+        )
+        {
+            string[] firstNames = { "a", "b", "c" };
+            string[] secondNames = { "d" };
+
+            ResizeNames(firstNames, secondNames, newLength);
+
+            Assert.That(_first.Parameters[0].CurrentValue, Is.EqualTo(expectedFirst));
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(expectedSecond));
+            Assert.That(firstNames, Is.EqualTo(new[] { "a", "b", "c" }));
+            Assert.That(secondNames, Is.EqualTo(new[] { "d" }));
+        }
+
         [Test]
-        public void ResizingKeepsTheElementsOfEveryTarget([Values] bool reversed)
+        public void ResizingCreatesAnArrayForATargetWithoutOne()
+        {
+            ResizeNames(null, new[] { "c" }, 2);
+
+            Assert.That(_first.Parameters[0].CurrentValue, Is.EqualTo(new string[2]));
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(new[] { "c", null }));
+        }
+
+        [Test]
+        public void ResizingLeavesAnArrayOfThatLengthUntouched()
         {
             string[] firstNames = { "a", "b" };
-            string[] secondNames = { "c" };
-            Select(nameof(WButtonMixedArgumentsTarget.ReceiveNames), reversed);
-            _first.Parameters[0].CurrentValue = firstNames;
-            _second.Parameters[0].CurrentValue = secondNames;
-            string[] primaryNames = reversed ? secondNames : firstNames;
-            Action draw = DrawWith(incoming: false);
 
-            Paste(draw, FindField(draw, rowsAboveLast: primaryNames.Length), PastedText);
+            ResizeNames(firstNames, new[] { "c" }, 2);
+
+            Assert.That(_first.Parameters[0].CurrentValue, Is.SameAs(firstNames));
+            Assert.That(firstNames, Is.EqualTo(new[] { "a", "b" }));
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(new[] { "c", null }));
+        }
+
+        [Test]
+        public void ResizedTargetsDoNotShareAnArray()
+        {
+            ResizeNames(null, null, 1);
 
             string[] resizedFirst = (string[])_first.Parameters[0].CurrentValue;
             string[] resizedSecond = (string[])_second.Parameters[0].CurrentValue;
-            Assert.That(resizedFirst, Has.Length.EqualTo(int.Parse(PastedText)));
-            Assert.That(resizedSecond, Has.Length.EqualTo(int.Parse(PastedText)));
-            Assert.That(resizedFirst.Take(firstNames.Length), Is.EqualTo(firstNames));
-            Assert.That(resizedFirst.Skip(firstNames.Length), Is.All.Null);
-            Assert.That(resizedSecond.Take(secondNames.Length), Is.EqualTo(secondNames));
-            Assert.That(resizedSecond.Skip(secondNames.Length), Is.All.Null);
+            resizedFirst[0] = "a";
+            Assert.That(resizedSecond, Is.EqualTo(new string[1]));
         }
 
         [Test]
@@ -459,7 +441,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 GUI.changed = true;
             }
 
-            return PastedText;
+            return EditedText;
         }
 
         private static void Seed(
@@ -505,14 +487,31 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             _selection = reversed ? new[] { _second, _first } : new[] { _first, _second };
         }
 
+        private void ResizeNames(string[] firstNames, string[] secondNames, int newLength)
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveNames), reversed: false);
+            _first.Parameters[0].CurrentValue = firstNames;
+            _second.Parameters[0].CurrentValue = secondNames;
+            WButtonParameterDrawer.ResizeArrays(_selection, 0, typeof(string), newLength);
+        }
+
         private Action DrawWith(bool incoming)
         {
             return () =>
             {
-                EditorGUI.showMixedValue = incoming;
-                WButtonParameterDrawer.DrawParameters(_selection);
-                bool outgoing = EditorGUI.showMixedValue;
-                EditorGUI.showMixedValue = false;
+                bool previousMixedValue = EditorGUI.showMixedValue;
+                bool outgoing;
+                try
+                {
+                    EditorGUI.showMixedValue = incoming;
+                    WButtonParameterDrawer.DrawParameters(_selection);
+                    outgoing = EditorGUI.showMixedValue;
+                }
+                finally
+                {
+                    EditorGUI.showMixedValue = previousMixedValue;
+                }
+
                 Assert.That(outgoing, Is.EqualTo(incoming));
             };
         }
