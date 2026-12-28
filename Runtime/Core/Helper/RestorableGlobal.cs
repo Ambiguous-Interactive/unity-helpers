@@ -624,22 +624,25 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <returns>False when the borrow is not the newest, or the getter threw.</returns>
         private bool TryReadForNewest(int slot, long identifier, out T current)
         {
-            current = default;
             if (_newest != slot || !HoldsCore(slot, identifier))
             {
+                current = default;
                 return false;
             }
 
+            T read;
             try
             {
-                current = _read();
+                read = _read();
             }
             catch (Exception)
             {
                 // The caller logs the setter's failure. The requested value stays the best guess.
+                current = default;
                 return false;
             }
 
+            current = read;
             return _newest == slot && HoldsCore(slot, identifier);
         }
 

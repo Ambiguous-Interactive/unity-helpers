@@ -171,7 +171,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             object newValue;
-            string newDraft;
+            string newDraft = null;
             bool changed;
             EditorGUI.showMixedValue = IsMixedValue(states, parameterIndex);
             EditorGUI.BeginChangeCheck();
@@ -182,7 +182,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     effectiveType,
                     currentValue,
                     primaryState.JsonFallback,
-                    out newDraft
+                    ref newDraft
                 );
             }
             finally
@@ -225,18 +225,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 NullableLabelCache[nullKey] = nullLabel;
             }
 
+            bool requested;
             bool changed;
             EditorGUI.showMixedValue = mixedNull;
             EditorGUI.BeginChangeCheck();
             try
             {
-                nullRequested = EditorGUILayout.Toggle(nullLabel, isNull);
+                requested = EditorGUILayout.Toggle(nullLabel, isNull);
             }
             finally
             {
                 changed = EditorGUI.EndChangeCheck();
             }
 
+            nullRequested = requested;
             return changed;
         }
 
@@ -245,11 +247,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             Type effectiveType,
             object currentValue,
             string currentDraft,
-            out string newDraft
+            ref string newDraft
         )
         {
-            newDraft = null;
-
             if (effectiveType == typeof(bool))
             {
                 bool value = currentValue is true;
