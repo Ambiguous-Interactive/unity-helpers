@@ -2177,14 +2177,16 @@ public static class GameSpeed
 ```
 
 - A new borrow is already held when its setter starts, so `Depth` is at least 1 there. A borrow that you
-  release is still held when the comparer starts. The comparer can end it early, for example with
-  `ReleaseAll()`.
+  release below a newer one is still held when the comparer starts. The comparer can end it early, for
+  example with `ReleaseAll()`.
 - If a listener borrows on every write, `Borrow` overflows the stack. Guard it against running again
   inside itself.
 - `ReleaseAll()` also releases borrows that the setter takes. If a listener borrows each time the original
   value returns, `ReleaseAll()` never returns, even with that guard. Stop the listener first.
 - If a setter fails, the owner can call the getter and the comparer again. Release any borrow that the
   getter takes.
+- If a setter fails during a release, an older borrow can still restore the original value. A write that
+  other code made before that release can be lost.
 - `TryBorrow` returns `true` when the getter and the setter finished. If your setter can call
   `ReleaseAll()`, check `IsHeld` on the scope too.
 

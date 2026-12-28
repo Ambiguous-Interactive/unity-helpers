@@ -1041,8 +1041,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             }
 
             bool keeps = equalityKeeps && !releasesAll;
-            // The owner asks once about the restore value and once about the released one.
-            Assert.LessOrEqual(cell.equalityCalls, releasesAll ? EqualityCell.MaxCallbacks - 1 : 2);
+            if (releasesAll)
+            {
+                Assert.Greater(cell.equalityCalls, 0);
+                Assert.Less(cell.equalityCalls, EqualityCell.MaxCallbacks);
+            }
+            else
+            {
+                // The owner asks once about the restore value and once about the released one.
+                Assert.AreEqual(2, cell.equalityCalls);
+            }
+
+            Assert.AreEqual(cell.equalityCalls, nested.Count);
             Assert.AreEqual(22, cell.value.content);
             Assert.IsTrue(nested.TrueForAll(scope => scope.IsHeld == keeps));
             Assert.AreEqual((releasesAll ? 0 : 1) + (keeps ? nested.Count : 0), cell.owner.Depth);
@@ -1078,7 +1088,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
             second.Dispose();
 
-            Assert.LessOrEqual(cell.equalityCalls, 2);
+            Assert.AreEqual(1, cell.equalityCalls);
             Assert.AreEqual(44, cell.value.content);
             cell.duringEquality = null;
             cell.throwAfterEveryWrite = false;

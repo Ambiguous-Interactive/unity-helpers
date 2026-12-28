@@ -81,8 +81,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// <b>The delegates and the comparer can use this owner.</b> Every borrow they see is complete, so
     /// <see cref="Depth"/> and <see cref="Scope.IsHeld"/> agree. The setter must finish its own write
     /// before it borrows, releases or notifies code that might, because a later assignment would
-    /// overwrite the newer value. The getter must read the global after any such call. The borrow being
-    /// released is still held when its comparer starts, and the comparer can end it early.
+    /// overwrite the newer value. The getter must read the global after any such call. A borrow released
+    /// below a newer one is still held when the comparer starts, and the comparer can end it early.
+    /// </para>
+    /// <para>
+    /// <b>A setter that fails during a release can leave the global at another value.</b> The owner can
+    /// then call the getter and the comparer again, so that an older borrow can still restore the
+    /// original value. A write that other code made before the failed release can be lost.
     /// </para>
     /// <para>
     /// <b>A comparer that throws is not trusted for the rest of that release.</b> The same reference,
