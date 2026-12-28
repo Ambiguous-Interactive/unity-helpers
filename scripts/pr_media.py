@@ -4,8 +4,8 @@ Usage:
   npm run pr:media -- check FILE...
   npm run pr:media -- post --topic NAME --row "LABEL" BEFORE AFTER [--row ...] [--remote NAME]
 
-A still is a PNG. Movement is a looping WebP or GIF at 45 fps or more. Use `none` for BEFORE when
-there was nothing to show. `post` checks every file, commits them to the `pr-media` branch without a
+A still is a PNG. Movement is a looping WebP or GIF at 45 fps or more. Use `none` for a side
+that has nothing to show. `post` checks every file, commits them to the `pr-media` branch without a
 checkout, pushes it and prints the Markdown table to paste. That branch never merges and starts no
 workflow. NAME is a Git remote or a GitHub URL. Prefer SSH: an HTTPS push can wait for a dialog.
 """
@@ -86,7 +86,7 @@ class Media:
 class Row:
     label: str
     before: Media | None
-    after: Media
+    after: Media | None
 
 
 def movements(frames: Sequence[int]) -> list[list[int]]:
@@ -108,12 +108,14 @@ def frames_per_second(frames: Sequence[int]) -> float:
 def check_speed(frames: Sequence[int]) -> None:
     parts = movements(frames)
     stops = sum(frame >= STOP_MILLISECONDS for frame in frames[1:-1])
-    if max(map(len, parts), default=0) < MINIMUM_MOVING_FRAMES or stops > len(parts) + 1:
+    if stops > len(parts) + 1:
+        raise MediaError("the clip has too many stops; record one change in each clip")
+    if max(map(len, parts), default=0) < MINIMUM_MOVING_FRAMES:
         raise MediaError("the clip hardly moves; record the movement itself, or use a PNG")
     speed = frames_per_second(frames)
     if speed < MINIMUM_FPS:
         raise MediaError(
-            f"the movement plays at {speed:.0f} fps; use {MINIMUM_FPS} or more, "
+            f"the movement plays at {int(speed)} fps; use {MINIMUM_FPS} or more, "
             f"change the picture in every frame, and hold a stop for {STOP_MILLISECONDS} ms or more"
         )
 
@@ -305,7 +307,7 @@ def publish(git: Git, destination: str, topic: str, media: Sequence[Media]) -> s
     exists = git.run("ls-remote", "--heads", destination, reference)
     parent: str | None = None
     if exists:
-        git.run("fetch", "--quiet", "--no-tags", destination, reference)
+        git.run("fetch", "--quiet", "--no-tags", "--no-write-fetch-head", destination, reference)
         parent = exists.split()[0]
     entries = {f"{topic}/{item.name}": item.data for item in media}
     if parent is None:
@@ -366,10 +368,10 @@ def build_rows(values: Sequence[Sequence[str]], folder: Path) -> list[Row]:
     for label, before, after in values:
         if not label.strip() or re.search(r"[|<>\r\n]", label):
             raise MediaError("write each label as a few plain words")
-        if after == NOTHING:
-            raise MediaError("each row needs an AFTER file")
-        shown = None if before == NOTHING else found[folder / before]
-        rows.append(Row(label.strip(), shown, found[folder / after]))
+        if before == after == NOTHING:
+            raise MediaError("each row needs a file")
+        sides = [None if name == NOTHING else found[folder / name] for name in (before, after)]
+        rows.append(Row(label.strip(), *sides))
     return rows
 
 

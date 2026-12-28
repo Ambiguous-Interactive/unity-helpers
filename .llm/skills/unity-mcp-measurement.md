@@ -30,7 +30,8 @@ let it decide whether the platform can be measured, rather than asserting the su
   has and refuse to print numbers otherwise. For a before/after, that means checking the old sources
   out (`git restore --source=<base> --staged --worktree -- Runtime Editor`, only after
   `git status --porcelain -- Runtime Editor` lists nothing), confirming the _old_ symbol is the loaded one, and
-  measuring it the same way rather than trusting a figure recorded earlier.
+  measuring it the same way rather than trusting a figure recorded earlier. Then go back with the same
+  restore command and `--source=HEAD`, and check `git status`.
 - **Heap and thread-byte probes do not establish allocation.** Session 215
   said the counters "are not implemented on this Mono"; session 216 refuted that. They are
   **quantized to heap blocks**: on `6000.4.6f1`, `Profiler.GetMonoUsedSizeLong()` and

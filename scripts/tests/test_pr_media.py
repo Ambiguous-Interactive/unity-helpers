@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import re
 import shutil
 import struct
 import subprocess
@@ -127,22 +128,23 @@ def test_accepts_stills_and_fast_clips(
     [
         ("thirty.gif", gif([3] * 30), "plays at 33 fps"),
         ("just-slow.webp", webp([23] * 30), "plays at 43 fps"),
-        ("uneven.webp", webp([17, 17, 40] * 10), "plays at 41 fps"),
-        ("half-speed.webp", webp([*[17, 51] * 10, 17]), "plays at 29 fps"),
+        ("almost.webp", webp([17, *[22] * 6, 23, 23, 17]), "plays at 44 fps"),
+        ("uneven.webp", webp([17, 17, 40] * 10), "plays at 40 fps"),
+        ("half-speed.webp", webp([*[17, 51] * 10, 17]), "plays at 28 fps"),
         ("throttled.gif", gif([1] * 30), "browsers slow down frames of 10 ms or less"),
         ("one-throttled.webp", webp([*[17] * 30, 10]), "browsers slow down frames"),
         ("untimed.webp", webp([0] * 30), "browsers slow down frames"),
         ("untimed-frame.gif", gif([*[2] * 30, 0]), "browsers slow down frames"),
         ("slideshow.webp", webp([17, 17, 1003]), "hardly moves"),
         ("many-stops.webp", webp([17, 300] * 10), "hardly moves"),
-        ("quick-stop.webp", webp([*[17] * 8, 299, *[17] * 8]), "plays at 28 fps"),
-        ("slow-middle.webp", webp([*[17] * 30, *[100] * 5, *[17] * 5]), "plays at 36 fps"),
-        ("slideshow-inside.webp", webp([*[17] * 8, *[400] * 5, *[17] * 8]), "hardly moves"),
+        ("quick-stop.webp", webp([*[17] * 8, 299, *[17] * 8]), "plays at 27 fps"),
+        ("slow-middle.webp", webp([*[17] * 30, *[100] * 5, *[17] * 5]), "plays at 35 fps"),
+        ("slideshow-inside.webp", webp([*[17] * 8, *[400] * 5, *[17] * 8]), "too many stops"),
         ("slow-end.webp", webp([*[17] * 30, 500, *[40] * 6]), "plays at 25 fps"),
         ("short-moves.webp", webp([17, *[*[17] * 4, 300] * 5, 17]), "hardly moves"),
         ("doubled.gif", repeated_gif(2), "plays at 25 fps"),
         ("frozen.gif", repeated_gif(24), "hardly moves"),
-        ("stutter.webp", webp([17, 17, 100] * 10), "plays at 23 fps"),
+        ("stutter.webp", webp([17, 17, 100] * 10), "plays at 22 fps"),
         ("one-frame.webp", webp([17]), "use a PNG for a side that does not move"),
         ("one-frame.gif", gif([2]), "use a PNG for a side that does not move"),
         ("plays-once.gif", gif([2] * 30, loops=None), "endless loop"),
@@ -312,9 +314,11 @@ def test_posts_a_table_that_later_posts_cannot_change(project: Path, tmp_path: P
     blob = git(remote, "rev-parse", f"{commit}:drag/before.png")
     assert blob == git(project, "hash-object", "--no-filters", str(before))
 
-    second = media.post(project, "origin", "list", [["New list", media.NOTHING, str(after)]])
+    rows = [["New list", media.NOTHING, str(after)], ["Old list", str(after), media.NOTHING]]
+    second = media.post(project, "origin", "list", rows)
     latest = git(remote, "rev-parse", media.BRANCH)
     assert "| New list | Not available | <img" in second
+    assert re.search(r"\| Old list \| <img [^|]*> \| Not available \|", second)
     assert git(remote, "rev-parse", f"{latest}^") == commit
     assert posted(project, latest) == [*posted(project, commit), "list/after.webp"]
 
@@ -333,14 +337,17 @@ def test_adds_to_a_branch_this_clone_has_never_seen(project: Path, tmp_path: Pat
 
 
 def test_posting_leaves_the_checkout_alone(project: Path, tmp_path: Path) -> None:
+    fetched = write(project, ".git/FETCH_HEAD", b"kept\n")
     write(project, "staged.txt", b"staged\n")
     git(project, "add", "staged.txt")
     write(project, "source.txt", b"edited\n")
     state = git(project, "status", "--porcelain"), git(project, "rev-parse", "HEAD")
 
     after = write(tmp_path, "after.png", png())
-    media.post(project, "origin", "topic", [["Label", media.NOTHING, str(after)]])
+    for topic in ("first", "second"):
+        media.post(project, "origin", topic, [["Label", media.NOTHING, str(after)]])
 
+    assert fetched.read_bytes() == b"kept\n"
     assert (
         git(project, "status", "--porcelain"),
         git(project, "rev-parse", "HEAD"),
@@ -501,8 +508,11 @@ def test_refuses_an_unclear_remote(
 
 
 @pytest.mark.parametrize("remote", [REPOSITORY, "origin"])
-def test_refuses_an_address_that_a_push_changes(remote: str, project: Path, tmp_path: Path) -> None:
-    git(project, "config", "url.https://github.com/someone/fork.pushInsteadOf", REPOSITORY)
+@pytest.mark.parametrize("target", ["https://github.com/someone/fork", "https://example.com/copy"])
+def test_refuses_an_address_that_a_push_changes(
+    remote: str, target: str, project: Path, tmp_path: Path
+) -> None:
+    git(project, "config", f"url.{target}.pushInsteadOf", REPOSITORY)
     git(tmp_path, "init", "--quiet", "--bare", str(hosted(tmp_path, "example/other")))
     after = write(tmp_path, "after.png", png())
     row = [["Label", media.NOTHING, str(after)]]
@@ -563,7 +573,7 @@ def test_reads_files_from_the_folder_that_ran_npm(
         ("topic", "One | two", "a/one.png", "b/two.png", "plain words"),
         ("topic", " ", "a/one.png", "b/two.png", "plain words"),
         ("topic", "Label", "a/one.png", "b/one.png", "share a name"),
-        ("topic", "Label", "a/one.png", "none", "needs an AFTER file"),
+        ("topic", "Label", "none", "none", "needs a file"),
         ("topic", "Label", "a/one.png", "b/slow.gif", "plays at 20 fps"),
     ],
 )
