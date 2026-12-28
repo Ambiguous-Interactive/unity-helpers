@@ -2183,6 +2183,8 @@ public static class GameSpeed
   inside itself.
 - `ReleaseAll()` also releases borrows that the setter takes. If a listener borrows each time the original
   value returns, `ReleaseAll()` never returns, even with that guard. Stop the listener first.
+- After a setter fails during a release, the owner reads the getter once more. Release any borrow that the
+  getter takes, or `ReleaseAll()` may never finish.
 - `TryBorrow` returns `true` when the getter and the setter finished. If your setter can call
   `ReleaseAll()`, check `IsHeld` on the scope too.
 

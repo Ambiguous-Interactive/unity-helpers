@@ -631,21 +631,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                 if (value == null)
                 {
-                    if (parameter.ParameterType.IsValueType && !parameter.IsOptional)
+                    if (!parameter.IsOptional && !parameter.IsParamsArray)
                     {
-                        if (
-                            !WButtonValueUtility.TryCreateInstance(
-                                parameter.ParameterType,
-                                out object createdValue
-                            )
-                        )
-                        {
-                            value = null;
-                        }
-                        else
-                        {
-                            value = createdValue;
-                        }
+                        value = CreateUntouchedValue(parameter.ParameterType);
                     }
                     else if (parameter.IsParamsArray)
                     {
@@ -662,6 +650,45 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             cancellationSource = builtCancellationSource;
             error = null;
             return true;
+        }
+
+        // The method must receive what the field shows before anyone edits it.
+        private static object CreateUntouchedValue(Type type)
+        {
+            if (type == typeof(Color))
+            {
+                return Color.white;
+            }
+
+            if (type == typeof(Quaternion))
+            {
+                return Quaternion.identity;
+            }
+
+            if (type == typeof(AnimationCurve))
+            {
+                return AnimationCurve.Linear(0f, 0f, 1f, 1f);
+            }
+
+            if (!type.IsValueType || Nullable.GetUnderlyingType(type) != null)
+            {
+                return null;
+            }
+
+            if (WButtonValueUtility.TryCreateInstance(type, out object created))
+            {
+                return created;
+            }
+
+            try
+            {
+                return Array.CreateInstance(type, 1).GetValue(0);
+            }
+            catch (NotSupportedException)
+            {
+                // A ref struct such as Span cannot be boxed. The invoker reports it.
+                return null;
+            }
         }
 
         private static bool TryDeserializeFromJson(

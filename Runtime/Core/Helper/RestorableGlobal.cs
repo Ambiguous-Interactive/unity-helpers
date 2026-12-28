@@ -215,6 +215,24 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        private static bool IsSameByDefault(T left, T right)
+        {
+            if (!typeof(T).IsValueType && ReferenceEquals(left, right))
+            {
+                return true;
+            }
+
+            try
+            {
+                return EqualityComparer<T>.Default.Equals(left, right);
+            }
+            catch (Exception)
+            {
+                // Unknown counts as different, which keeps a value that other code may have written.
+                return false;
+            }
+        }
+
         private static void LogFailure(string what, Exception failure)
         {
             string details;
@@ -553,24 +571,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             return IsSameByDefault(captured, applied);
-        }
-
-        private static bool IsSameByDefault(T left, T right)
-        {
-            if (!typeof(T).IsValueType && ReferenceEquals(left, right))
-            {
-                return true;
-            }
-
-            try
-            {
-                return EqualityComparer<T>.Default.Equals(left, right);
-            }
-            catch (Exception)
-            {
-                // Unknown counts as different, which keeps a value that other code may have written.
-                return false;
-            }
         }
 
         private T Retire(int slot)
