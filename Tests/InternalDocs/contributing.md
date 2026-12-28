@@ -1303,6 +1303,7 @@ failed main validation blocks delivery. Fix the cause before running again. **Re
 regenerates the candidate if main moves while checks run. Only the new head can merge. A second
 move stops the run. The App closes obsolete weekly PRs only after their replacement is open.
 A manually edited branch or a closed PR for the requested version needs a maintainer's attention.
+A proposed version with a tag, publication claim, GitHub Release or npm package is blocked.
 The App waits for pending checks and stops on failures before merging.
 
 If npm or GitHub is missing the current release or one of its four assets, the workflow first retries
@@ -1328,8 +1329,10 @@ Automatic publication never moves an existing tag.
 Before dispatch, automation atomically creates a `release-publish-claims/X.Y.Z` tag at the validated
 commit. Duplicate completion events cannot start a second publication even before GitHub lists the
 first run. A lost response or interrupted publisher leaves the claim in place. A retry on an existing
-claim is blocked for 15 minutes after an automatic dispatcher or a weekly retry finishes. This gives a
-queued publication time to appear in Actions. A preview skips the retry job. Check the publication history
+claim is blocked for 15 minutes after an automatic dispatcher or a weekly retry finishes, including
+a [rerun](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+of an older workflow. The check covers the [35-day workflow lifetime](https://docs.github.com/en/actions/reference/limits).
+This gives a queued publication time to appear in Actions. A preview skips the retry job. Check the publication history
 before requesting a retry or using **Release Publish** manually at the claimed commit. Weekly merges
 also require a main branch rule that keeps PRs up to date through the server's final merge check.
 

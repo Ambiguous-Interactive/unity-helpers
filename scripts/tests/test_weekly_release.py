@@ -182,6 +182,9 @@ class Service(release.GitHubApi):
             for commit in (BASE, SOURCE, MOVED)
         }
         self.registry = True
+        self.target_npm = False
+        self.target_release = False
+        self.dispatcher_date = ""
         self.release: dict[str, object] | None = {
             "tag_name": CURRENT,
             "draft": False,
@@ -221,6 +224,10 @@ class Service(release.GitHubApi):
                 if self.release is None:
                     raise api_error(404)
                 return self.release
+            if endpoint.startswith("releases/tags/"):
+                if endpoint == f"releases/tags/{TARGET}" and self.target_release:
+                    return {"tag_name": TARGET, "draft": True}
+                raise api_error(404)
             if endpoint.startswith("contents/"):
                 if endpoint.startswith("contents/package.json?ref="):
                     content = json.dumps({"name": weekly.PACKAGE, "version": CURRENT})
@@ -291,6 +298,13 @@ class Service(release.GitHubApi):
         for name in ("release-weekly.yml", "release-auto-publish.yml"):
             if endpoint.startswith(f"actions/workflows/{name}/runs?status=completed&created="):
                 assert key == "workflow_runs"
+                if self.dispatcher_date:
+                    dates = endpoint.split("created=")[1]
+                    lower, _, upper = dates.partition("..")
+                    if self.dispatcher_date < lower.removeprefix("%3E%3D") or (
+                        upper and self.dispatcher_date > upper
+                    ):
+                        return []
                 return self.dispatchers.get(name, [])
         if endpoint == "pulls?state=open&base=main":
             return list(self.pulls)
@@ -312,8 +326,9 @@ def service(monkeypatch: pytest.MonkeyPatch) -> Service:
     api = Service()
 
     def registry(version: str) -> bool:
-        assert version == CURRENT
-        return api.registry
+        if version == CURRENT:
+            return api.registry
+        return api.target_npm and version == TARGET
 
     monkeypatch.setattr(weekly, "npm_published", registry)
     return api
@@ -725,6 +740,33 @@ def test_async_receipt_is_polled_without_resubmission(
     assert not service.writes
 
 
+@pytest.mark.parametrize("conflict", ["claim", "npm", "release"])
+@pytest.mark.parametrize("resume", [False, True])
+def test_reserved_target_stops_preparation_and_final_merge(
+    service: Service, conflict: str, resume: bool
+) -> None:
+    if resume:
+        service.pulls = [pull_record()]
+    assert weekly.decide(service, REPO).action == ("resume" if resume else "prepare")
+    if conflict == "claim":
+        service.refs[f"tags/release-publish-claims/{TARGET}"] = ref_object(MOVED)
+    elif conflict == "release":
+        service.target_release = True
+    else:
+        service.target_npm = True
+    if resume:
+        app = Service()
+        app.target = service
+        with pytest.raises(ValueError, match="proposed version"):
+            delivery.merge(service, app, REPO, PULL, BASE)
+        assert not app.writes
+    decision = weekly.decide(service, REPO)
+    assert decision.action == "blocked"
+    assert decision.version == TARGET
+    assert "proposed version" in decision.reason
+    assert not service.writes
+
+
 def test_expected_head_squash_and_landed_tree(service: Service) -> None:
     app = Service()
     service.pulls = [pull_record()]
@@ -816,13 +858,15 @@ def test_publication_retry_at_each_checkpoint(service: Service, partial: str) ->
     assert sum(endpoint.endswith("dispatches") for _, endpoint, _ in service.writes) == 1
 
 
+@pytest.mark.parametrize("age", [0, 4, 29])
 @pytest.mark.parametrize("dispatcher", ["release-auto-publish.yml", "release-weekly.yml"])
 def test_prior_dispatcher_reserves_retry_before_queued_run_is_visible(
-    service: Service, dispatcher: str
+    service: Service, dispatcher: str, age: int
 ) -> None:
     service.release = None
     service.refs[f"tags/release-publish-claims/{CURRENT}"] = ref_object(SOURCE)
     now = datetime.now(UTC)
+    service.dispatcher_date = (now - timedelta(days=age)).date().isoformat()
     service.dispatchers[dispatcher] = [
         {"id": 82, "updated_at": now.isoformat(), "status": "completed"}
     ]

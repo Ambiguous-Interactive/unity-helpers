@@ -18,7 +18,7 @@ import release_tools as tools
 from release_automation import field, matches, safe_integer
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
 
 PACKAGE = "com.wallstop-studios.unity-helpers"
 WEEKLY = "<!-- unity-helpers:weekly -->"
@@ -253,6 +253,22 @@ def validation(api: release.Api, repo: str, commit: str) -> tuple[str, str]:
     return state, f"Validation {state} on {commit[:12]}."
 
 
+def completed_dispatchers(api: release.Api, workflow: str, now: datetime) -> Iterator[object]:
+    # Reruns keep the original creation date. Cover the 35-day workflow lifetime
+    # in small ranges because Actions limits each filtered search to 1,000 runs.
+    # The bounds are inclusive, so six-day windows cover today and 35 prior dates.
+    for days in range(0, 36, 6):
+        upper = (now - timedelta(days=days)).date()
+        lower = upper - timedelta(days=5)
+        completed = api.pages(
+            f"actions/workflows/{workflow}/runs?status=completed&created={lower}..{upper}",
+            "workflow_runs",
+        )
+        if len(completed) >= 1000:
+            raise ValueError("Too many recent workflows to confirm the retry reservation.")
+        yield from completed
+
+
 def check_recent_dispatchers(api: release.Api) -> None:
     """Keep a claim reserved across the gap between dispatch and a visible publisher."""
     # Both senders share the same source concurrency group. A previous sender can
@@ -260,15 +276,8 @@ def check_recent_dispatchers(api: release.Api) -> None:
     # workflow as a temporary reservation, even on cancellation or a lost response.
     now = datetime.now(UTC)
     cutoff = now - timedelta(minutes=15)
-    since = (now - timedelta(days=1)).date().isoformat()
     for workflow in ("release-auto-publish.yml", "release-weekly.yml"):
-        completed = api.pages(
-            f"actions/workflows/{workflow}/runs?status=completed&created=%3E%3D{since}",
-            "workflow_runs",
-        )
-        if len(completed) >= 1000:
-            raise ValueError("Too many recent workflows to confirm the retry reservation.")
-        for run in completed:
+        for run in completed_dispatchers(api, workflow, now):
             stamp = datetime.fromisoformat(str(field(run, "updated_at")))
             if stamp.tzinfo is None:
                 raise ValueError("Missing time zone on a previous release dispatcher.")
@@ -349,6 +358,12 @@ def decide(api: release.Api, repo: str) -> Decision:
         elif plan.action == "prepare":
             if optional(api, f"git/ref/tags/{plan.version}") is not None:
                 raise ValueError("The proposed version already has a tag.")
+            if optional(api, f"git/ref/tags/release-publish-claims/{plan.version}") is not None:
+                raise ValueError("The proposed version already has a publication claim.")
+            if optional(api, f"releases/tags/{plan.version}") is not None:
+                raise ValueError("The proposed version already has a GitHub Release.")
+            if npm_published(plan.version):
+                raise ValueError("The proposed version is already on npm.")
             for pull in pulls:
                 if pull.version == plan.version:
                     plan = replace(plan, action="resume", pull=str(pull.number))
