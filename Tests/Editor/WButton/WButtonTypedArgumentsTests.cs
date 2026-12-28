@@ -249,6 +249,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveByte), "300")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveDecimal), "abc")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullable), "abc")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveSeparator), "  ")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveGuid), "abc")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveList), "abc")]
         [TestCase(

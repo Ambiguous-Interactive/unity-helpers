@@ -117,11 +117,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
         // Blank text means the default value, but a space is also a character.
         internal static bool IsBlank(Type type, string text)
         {
-            return string.IsNullOrWhiteSpace(text)
-                && (
-                    text is not { Length: 1 }
-                    || (Nullable.GetUnderlyingType(type) ?? type) != typeof(char)
-                );
+            return (Nullable.GetUnderlyingType(type) ?? type) == typeof(char)
+                ? string.IsNullOrEmpty(text)
+                : string.IsNullOrWhiteSpace(text);
         }
 
         // Returns text that TryParse reads back, or no text when the value has none.
