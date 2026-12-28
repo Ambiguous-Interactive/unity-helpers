@@ -18,12 +18,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
     internal static class WButtonInvocationController
     {
-        private static readonly JsonSerializerOptions JsonOptions = new()
-        {
-            WriteIndented = false,
-            IncludeFields = true,
-        };
-
         private static readonly object MainThreadQueueLock = new();
         private static readonly Queue<Action> MainThreadQueue = new();
         private static bool _isUpdateSubscribed;
@@ -610,10 +604,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 }
 
                 object value = parameterState.CurrentValue;
-                if (value == null && !string.IsNullOrWhiteSpace(parameterState.JsonFallback))
+                // Only a parameter without its own control has text, and blank text keeps its default.
+                if (
+                    !WButtonValueUtility.IsBlank(
+                        parameter.ParameterType,
+                        parameterState.JsonFallback
+                    )
+                )
                 {
                     if (
-                        !TryDeserializeFromJson(
+                        !WButtonValueUtility.TryParse(
                             parameter.ParameterType,
                             parameterState.JsonFallback,
                             out value,
@@ -640,11 +640,29 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     else if (!parameter.IsOptional || parameter.ParameterType.IsValueType)
                     {
                         // Reflection reports null for a struct declared with "= default".
-                        value = CreateUntouchedValue(parameter.ParameterType);
+                        value = WButtonValueUtility.CreateUntouchedValue(parameter.ParameterType);
                     }
                 }
 
-                builtArguments[index] = WButtonValueUtility.CloneValue(value);
+                object argument = WButtonValueUtility.CloneValue(value);
+                if (
+                    argument is Array array
+                    && !TryFillElements(
+                        parameter.Name,
+                        array,
+                        parameterState.ElementDrafts,
+                        out string elementError
+                    )
+                )
+                {
+                    builtCancellationSource?.Dispose();
+                    arguments = null;
+                    cancellationSource = null;
+                    error = elementError;
+                    return false;
+                }
+
+                builtArguments[index] = argument;
             }
 
             arguments = builtArguments;
@@ -653,54 +671,41 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             return true;
         }
 
-        // The method must receive what the field shows before anyone edits it.
-        private static object CreateUntouchedValue(Type type)
-        {
-            if (type == typeof(Color))
-            {
-                return Color.white;
-            }
-
-            if (type == typeof(Quaternion))
-            {
-                return Quaternion.identity;
-            }
-
-            if (type == typeof(AnimationCurve))
-            {
-                return AnimationCurve.Linear(0f, 0f, 1f, 1f);
-            }
-
-            // A ref struct such as Span cannot be boxed. The invoker reports it.
-            if (!type.IsValueType || type.IsByRefLike || Nullable.GetUnderlyingType(type) != null)
-            {
-                return null;
-            }
-
-            return WButtonValueUtility.TryCreateInstance(type, out object created)
-                ? created
-                : Array.CreateInstance(type, 1).GetValue(0);
-        }
-
-        private static bool TryDeserializeFromJson(
-            Type targetType,
-            string json,
-            out object value,
+        private static bool TryFillElements(
+            string parameterName,
+            Array array,
+            string[] drafts,
             out string error
         )
         {
-            try
+            Type elementType = array.GetType().GetElementType();
+            int draftsLength = drafts == null ? 0 : Math.Min(drafts.Length, array.Length);
+            for (int index = 0; index < draftsLength; ++index)
             {
-                value = JsonSerializer.Deserialize(json, targetType, JsonOptions);
-                error = null;
-                return true;
+                string draft = drafts[index];
+                if (WButtonValueUtility.IsBlank(elementType, draft))
+                {
+                    continue;
+                }
+
+                if (
+                    !WButtonValueUtility.TryParse(
+                        elementType,
+                        draft,
+                        out object element,
+                        out string jsonError
+                    )
+                )
+                {
+                    error = $"Failed to deserialize '{parameterName}[{index}]': {jsonError}";
+                    return false;
+                }
+
+                array.SetValue(element, index);
             }
-            catch (Exception ex)
-            {
-                value = null;
-                error = ex.Message;
-                return false;
-            }
+
+            error = null;
+            return true;
         }
 
         private static object ExtractTaskResult(Task task)
@@ -800,7 +805,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                             summary = JsonSerializer.Serialize(
                                 value,
                                 valueType ?? value.GetType(),
-                                JsonOptions
+                                WButtonValueUtility.JsonOptions
                             );
                         }
                         catch (Exception ex)

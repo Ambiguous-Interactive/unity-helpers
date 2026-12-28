@@ -133,6 +133,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
 
         [TestCase("strict-log-policy-probe")]
         [TestCase(TestIMGUIExecutor.OffscreenCursorRectError)]
+        [TestCase(TestIMGUIExecutor.OffscreenRepaintError)]
         public void StrictRunExposesUnexpectedErrors(string probe)
         {
             bool previous = LogAssert.ignoreFailingMessages;

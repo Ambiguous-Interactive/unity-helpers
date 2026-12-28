@@ -158,6 +158,12 @@
     "reason": "Unity managed-reference type names are serializer output and are never blank."
   },
   {
+    "path": "Editor/Utils/WButton/WButtonValueUtility.cs",
+    "sites": ["text"],
+    "category": "formatting",
+    "reason": "A space is a valid character for a char argument, so only empty text means the default."
+  },
+  {
     "path": "Editor/Utils/WGroup/WGroupGUI.cs",
     "sites": ["GroupNameFilter"],
     "category": "formatting",

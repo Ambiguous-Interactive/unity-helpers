@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
 #if UNITY_EDITOR
     using System;
     using System.Collections;
+    using System.Collections.Generic;
     using System.Reflection;
     using System.Runtime.ExceptionServices;
     using NUnit.Framework;
@@ -47,6 +48,10 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
     {
         internal const string OffscreenCursorRectError =
             "EditorGUIUtility.AddCursorRect called outside an editor OnGUI";
+
+        // Clicking the label of a number field asks the window to repaint.
+        internal const string OffscreenRepaintError =
+            "Handles.Repaint called outside an editor OnGUI";
 
         private static readonly Type LogScopeType = typeof(LogAssert).Assembly.GetType(
             "UnityEngine.TestTools.Logging.LogScope"
@@ -146,7 +151,35 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
             yield break;
         }
 
-        internal static IEnumerator RunMouseDrag(Action action, Vector2 start, Vector2 end)
+        /// <summary>Returns the text of the field that the last click started to edit, or null.</summary>
+        internal static string GetEditedText()
+        {
+            if (!EditorGUIUtility.editingTextField)
+            {
+                return null;
+            }
+
+            FieldInfo activeEditor = typeof(EditorGUI).GetField(
+                "activeEditor",
+                BindingFlags.Static | BindingFlags.NonPublic
+            );
+            if (activeEditor == null)
+            {
+                throw new InvalidOperationException(
+                    "EditorGUI exposes no activeEditor. Unity's internal API changed; update TestIMGUIExecutor."
+                );
+            }
+
+            return ((TextEditor)activeEditor.GetValue(null))?.text;
+        }
+
+        // Dragging a number's label needs two drag events: Unity spends the first on leaving its dead zone.
+        internal static IEnumerator RunMouseDrag(
+            Action action,
+            Vector2 start,
+            Vector2 end,
+            int dragEvents = 1
+        )
         {
             if (action == null)
             {
@@ -168,29 +201,37 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                 action();
             }
 
-            Event[] events =
+            List<Event> events = new()
             {
                 new Event { type = EventType.Layout },
                 CreateMouseDownEvent(start),
-                new Event
-                {
-                    type = EventType.MouseDrag,
-                    mousePosition = end,
-                    delta = end - start,
-                    button = 0,
-                },
+            };
+            for (int index = 0; index < dragEvents; ++index)
+            {
+                events.Add(
+                    new Event
+                    {
+                        type = EventType.MouseDrag,
+                        mousePosition = end,
+                        delta = end - start,
+                        button = 0,
+                    }
+                );
+            }
+
+            events.Add(
                 new Event
                 {
                     type = EventType.MouseUp,
                     mousePosition = end,
                     button = 0,
-                },
-                new Event { type = EventType.Repaint },
-            };
+                }
+            );
+            events.Add(new Event { type = EventType.Repaint });
             Execute(
                 RunAtRequestedPosition,
                 TestIMGUIExecutorBudget.Default,
-                events,
+                events.ToArray(),
                 overrideMouseDownPosition: true,
                 mouseDownPosition: start,
                 strictLogs: false
@@ -240,11 +281,9 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                                 object log = logState.Logs[index];
                                 if (
                                     (LogType)LogEventKind.GetValue(log) == LogType.Error
-                                    && string.Equals(
-                                        LogEventMessage.GetValue(log) as string,
-                                        OffscreenCursorRectError,
-                                        StringComparison.Ordinal
-                                    )
+                                    && LogEventMessage.GetValue(log)
+                                        is OffscreenCursorRectError
+                                            or OffscreenRepaintError
                                 )
                                 {
                                     LogEventHandled.SetValue(log, true);
@@ -277,7 +316,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
             )
             {
                 throw new InvalidOperationException(
-                    "The loaded Unity Test Framework must expose its strict log scope for offscreen cursor-error handling."
+                    "The loaded Unity Test Framework must expose its strict log scope to handle the errors of an offscreen panel."
                 );
             }
             return (sync, logs, failing);

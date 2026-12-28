@@ -195,6 +195,32 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         }
 
         [Test]
+        public void TheSameTextIsNotMixedOverDifferentValues()
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveDraft), reversed: false);
+            _first.Parameters[0].CurrentValue = 1;
+            _second.Parameters[0].CurrentValue = 2;
+            Assert.That(WButtonParameterDrawer.IsMixedValue(_selection, 0), Is.True);
+
+            _first.Parameters[0].JsonFallback = FirstDraft;
+            _second.Parameters[0].JsonFallback = FirstDraft;
+            Assert.That(WButtonParameterDrawer.IsMixedValue(_selection, 0), Is.False);
+        }
+
+        [TestCase(false, false, TestName = "Untouched.StoredDefault.IsNotMixed")]
+        [TestCase(true, true, TestName = "Untouched.OtherValue.IsMixed")]
+        public void AnUntouchedArgumentEqualsItsDefault(bool stored, bool expected)
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveFlags), reversed: false);
+            _first.Parameters[0].CurrentValue = null;
+            _second.Parameters[0].CurrentValue = stored;
+
+            Assert.That(WButtonParameterDrawer.IsMixedValue(_selection, 0), Is.EqualTo(expected));
+            Array.Reverse(_selection);
+            Assert.That(WButtonParameterDrawer.IsMixedValue(_selection, 0), Is.EqualTo(expected));
+        }
+
+        [Test]
         public void OnlyTheElementThatDiffersIsDrawnMixed([Values] bool reversed)
         {
             List<bool> differing = new();
@@ -273,6 +299,63 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
 
             Assert.That(_first.Parameters[0].CurrentValue == null, Is.True);
             Assert.That(_second.Parameters[0].CurrentValue == null, Is.True);
+        }
+
+        [Test]
+        public void ClearingANullableDropsItsText([Values] bool reversed)
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveCount), reversed);
+            _first.Parameters[0].JsonFallback = "7";
+            _second.Parameters[0].JsonFallback = "9";
+            Action draw = DrawWith(incoming: false);
+
+            Click(draw, FindField(draw, rowsAboveLast: 1));
+            Invoke();
+
+            Assert.That(_firstTarget.receivedArguments, Is.EqualTo(new object[] { null }));
+            Assert.That(_secondTarget.receivedArguments, Is.EqualTo(new object[] { null }));
+        }
+
+        [Test]
+        public void EnablingANullableWithoutAControlSetsItsDefault([Values] bool reversed)
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveCount), reversed);
+            _first.Parameters[0].CurrentValue = null;
+            _second.Parameters[0].CurrentValue = null;
+            Action draw = DrawWith(incoming: false);
+
+            Click(draw, FindField(draw));
+
+            Assert.That(_first.Parameters[0].CurrentValue, Is.EqualTo(5u));
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(5u));
+        }
+
+        [Test]
+        public void AnEditOfAMixedNullableEnablesEveryTarget()
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveEdited), reversed: false);
+            _first.Parameters[0].CurrentValue = new WButtonEditedValue();
+            _second.Parameters[0].CurrentValue = null;
+
+            Run(DrawWith(incoming: false));
+
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(new WButtonEditedValue()));
+            Assert.That(_first.Parameters[0].JsonFallback, Is.EqualTo("{\"Amount\":7}"));
+            Assert.That(_second.Parameters[0].JsonFallback, Is.EqualTo("{\"Amount\":7}"));
+        }
+
+        [Test]
+        public void ArrayElementsUseTheControlOfTheirType([Values] bool reversed)
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveSwitches), reversed);
+            _first.Parameters[0].CurrentValue = new[] { true, false };
+            _second.Parameters[0].CurrentValue = new[] { false, false };
+            Action draw = DrawWith(incoming: false);
+
+            Click(draw, FindField(draw));
+
+            Assert.That(_first.Parameters[0].CurrentValue, Is.EqualTo(new[] { true, true }));
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(new[] { false, true }));
         }
 
         [Test]
