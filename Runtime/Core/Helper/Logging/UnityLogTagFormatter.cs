@@ -77,7 +77,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
     ///     i -> Italic text
     ///     italic -> Italic text
     ///     _ -> Italic text
-    ///     json -> format as JSON, or plain text if serialization fails
+    ///     json -> format as JSON, or the JSON string "[unavailable]" on failure
     ///     #color-hex -> Colored text
     ///     #color-name -> Colored text
     ///     color=value -> Colored text
@@ -250,15 +250,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             }
             catch (Exception)
             {
-                // A missing AOT converter or a failing getter must not erase the log message.
-                try
-                {
-                    return ToSafeString(value);
-                }
-                catch (Exception)
-                {
-                    return "<unavailable>";
-                }
+                // A fallback must itself be valid JSON. Avoid calling the failing value again.
+                return "\"[unavailable]\"";
             }
         }
 

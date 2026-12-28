@@ -348,6 +348,7 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
             TestContext.Out.WriteLine(typeof(Compilation).Assembly.FullName);
         }
 
+        /// <summary>Checks each bundled DLL for types already defined in .NET Standard 2.1.</summary>
         [Test]
         public void BundledAssembliesDoNotRedefinePublicNetStandardTypes()
         {
@@ -378,6 +379,7 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
             CollectionAssert.IsEmpty(duplicates, string.Join("\n", duplicates));
         }
 
+        /// <summary>Compiles a consumer that shares the async disposal interface with the JSON writer.</summary>
         [Test]
         public void ConsumerSharesAsyncDisposableWithTheBundledJsonWriter()
         {

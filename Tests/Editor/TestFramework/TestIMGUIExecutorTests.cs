@@ -178,6 +178,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
             );
         }
 
+        /// <summary>A failed GUI pass restores the incoming event and leaves the next draw usable.</summary>
         [TestCase(EventType.Layout)]
         [TestCase(EventType.MouseDown)]
         [TestCase(EventType.MouseDrag)]
