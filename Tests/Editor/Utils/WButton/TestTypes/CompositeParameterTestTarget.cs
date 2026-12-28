@@ -25,7 +25,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Utils.WButton
         {
             MethodInfo method = typeof(CompositeParameterTestTarget).GetMethod(
                 methodName,
-                BindingFlags.Public | BindingFlags.Static
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
             );
             return method.GetParameters()[0];
         }

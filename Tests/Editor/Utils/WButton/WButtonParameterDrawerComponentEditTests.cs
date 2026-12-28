@@ -12,6 +12,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Utils.WButton
     [NUnit.Framework.Category("Fast")]
     public sealed class WButtonParameterDrawerComponentEditTests
     {
+        private static WButtonParameterState[] BuildStates(
+            string methodName,
+            params object[] values
+        )
+        {
+            System.Reflection.ParameterInfo parameter =
+                CompositeParameterTestTarget.GetParameterInfo(methodName);
+            WButtonParameterMetadata metadata = new(parameter, 0);
+            WButtonParameterState[] states = new WButtonParameterState[values.Length];
+            for (int index = 0; index < values.Length; ++index)
+            {
+                states[index] = new WButtonParameterState(metadata);
+                states[index].CurrentValue = values[index];
+            }
+
+            return states;
+        }
+
         [Test]
         public void ComponentEditChangesOnlyTheEditedComponentForVector2()
         {
@@ -169,24 +187,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Utils.WButton
             WButtonParameterDrawer.ApplyComponentEdit(states, 1, 2f);
             Assert.AreEqual(new Vector3(0f, 2f, 0f), states[0].CurrentValue);
             Assert.AreEqual(new Vector3(0f, 2f, 0f), states[1].CurrentValue);
-        }
-
-        private static WButtonParameterState[] BuildStates(
-            string methodName,
-            params object[] values
-        )
-        {
-            System.Reflection.ParameterInfo parameter =
-                CompositeParameterTestTarget.GetParameterInfo(methodName);
-            WButtonParameterMetadata metadata = new(parameter, 0);
-            WButtonParameterState[] states = new WButtonParameterState[values.Length];
-            for (int index = 0; index < values.Length; ++index)
-            {
-                states[index] = new WButtonParameterState(metadata);
-                states[index].CurrentValue = values[index];
-            }
-
-            return states;
         }
     }
 }
