@@ -162,7 +162,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private int _slotsCreated;
         private int _freeHead = NoSlot;
         private int _newest = NoSlot;
-        private bool _ignoreFailedRestores;
+        private bool _skipRestoreRecovery;
 
         /// <summary>
         /// Creates an owner over the global that <paramref name="read"/> and
@@ -398,7 +398,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 Recovery from a setter that throws runs the caller's code, which can take another borrow each
                 time. Stop recovering when the passes outnumber the borrows held at the start, so this ends.
             */
-            bool previous = _ignoreFailedRestores;
+            bool previous = _skipRestoreRecovery;
             int recoveringPasses = DepthCore() + MaxExtraPasses;
             try
             {
@@ -410,7 +410,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     }
                     else
                     {
-                        _ignoreFailedRestores = true;
+                        _skipRestoreRecovery = true;
                     }
 
                     ReleaseCore(_newest, _entries[_newest].identifier);
@@ -418,7 +418,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             finally
             {
-                _ignoreFailedRestores = previous;
+                _skipRestoreRecovery = previous;
             }
         }
 
@@ -468,6 +468,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             bool wasNewest = _newest == slot;
+            T applied = _entries[slot].applied;
             T restore = Retire(slot);
             if (!wasNewest)
             {
@@ -478,61 +479,90 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             long olderIdentifier = older < 0 ? 0 : _entries[older].identifier;
             if (!TryWrite(restore, out Exception writeFailure))
             {
-                RecoverFromFailedRestore(older, olderIdentifier, restore, writeFailure);
+                RecoverFromFailedRestore(older, olderIdentifier, applied, restore, writeFailure);
             }
         }
 
         private void RecoverFromFailedBorrow(int slot, long identifier, Exception writeFailure)
         {
-            if (TryReadForNewest(slot, identifier, out T current))
+            // Every refused borrow needs this, also one that a comparison took. Only the getter runs here.
+            bool previous = _skipRestoreRecovery;
+            _skipRestoreRecovery = true;
+            try
             {
-                _entries[slot].applied = current;
+                if (TryReadForNewest(slot, identifier, out T current))
+                {
+                    _entries[slot].applied = current;
+                }
+            }
+            finally
+            {
+                _skipRestoreRecovery = previous;
             }
 
             LogFailure("The setter threw while taking a borrow", writeFailure);
         }
 
+        /// <summary>
+        /// Keeps the restore value of the older borrow in <paramref name="slot"/> reachable when the global
+        /// still holds the value of the borrow that was just released.
+        /// </summary>
         private void RecoverFromFailedRestore(
             int slot,
             long identifier,
+            T released,
             T restore,
             Exception writeFailure
         )
         {
             /*
-                A setter can throw after it assigns. Then the value may be another writer's, not this borrow's.
-                Do not ask the caller's comparer: it can borrow, and while the setter keeps throwing, each of
-                those releases would come back here. The cost: default equality calls equal copies different,
-                so an outside write can be lost when the setter assigns such a copy and then throws.
+                The getter and the comparer run here, and both can use this owner. A release that they start
+                does not come back here, so a setter that keeps throwing cannot nest these recoveries.
             */
-            if (
-                !_ignoreFailedRestores
-                && TryReadForNewest(slot, identifier, out T current)
-                && !IsSameAfterFailedRestore(current, restore)
-                && HoldsCore(slot, identifier)
-            )
+            if (!_skipRestoreRecovery)
             {
-                _entries[slot].applied = current;
+                _skipRestoreRecovery = true;
+                try
+                {
+                    if (
+                        TryReadForNewest(slot, identifier, out T current)
+                        && IsStillReleasedValue(current, released, restore)
+                        && HoldsCore(slot, identifier)
+                    )
+                    {
+                        _entries[slot].applied = current;
+                    }
+                }
+                finally
+                {
+                    _skipRestoreRecovery = false;
+                }
             }
 
             LogFailure("The setter threw while giving a borrow back", writeFailure);
         }
 
-        private bool IsSameAfterFailedRestore(T current, T restore)
+        /// <summary>
+        /// Tells the value of the borrow that was just released from a value that was restored before the
+        /// setter threw, and from a value that other code wrote.
+        /// </summary>
+        private bool IsStillReleasedValue(T current, T released, T restore)
         {
-            /*
-                Default equality can run the value's own Equals. If that borrows while the setter keeps
-                throwing, its release must not ask again, and must not change the borrow compared here.
-            */
-            _ignoreFailedRestores = true;
-            try
+            if (IsSameByDefault(current, restore))
             {
-                return IsSameByDefault(current, restore);
+                return false;
             }
-            finally
+
+            if (IsSameByDefault(current, released))
             {
-                _ignoreFailedRestores = false;
+                return true;
             }
+
+            // Default equality calls copies with equal contents different, so ask the caller's comparer too.
+            bool comparerFailed = false;
+            return !ReferenceEquals(_comparer, EqualityComparer<T>.Default)
+                && IsSameValue(current, released, ref comparerFailed)
+                && !IsSameValue(current, restore, ref comparerFailed);
         }
 
         /// <summary>

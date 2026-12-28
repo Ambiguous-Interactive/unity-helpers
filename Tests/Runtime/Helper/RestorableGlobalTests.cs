@@ -1018,15 +1018,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             EqualityCell cell = new(7);
             RestorableGlobal<ReentrantValue>.Scope first = cell.owner.Borrow(cell.Create(11));
             RestorableGlobal<ReentrantValue>.Scope second = cell.owner.Borrow(cell.Create(22));
-            RestorableGlobal<ReentrantValue>.Scope nested = default;
+            List<RestorableGlobal<ReentrantValue>.Scope> nested = new();
             using WarningRecorder recorder = new();
             cell.refuseEveryWrite = true;
             cell.duringEquality = () =>
             {
-                nested = cell.owner.Borrow(cell.Create(33));
+                RestorableGlobal<ReentrantValue>.Scope scope = cell.owner.Borrow(cell.Create(33));
+                nested.Add(scope);
                 if (!equalityKeeps)
                 {
-                    nested.Dispose();
+                    scope.Dispose();
                 }
             };
 
@@ -1040,15 +1041,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             }
 
             bool keeps = equalityKeeps && !releasesAll;
-            Assert.Less(cell.equalityCalls, releasesAll ? EqualityCell.MaxCallbacks : 2);
+            // The owner asks once about the restore value and once about the released one.
+            Assert.LessOrEqual(cell.equalityCalls, releasesAll ? EqualityCell.MaxCallbacks - 1 : 2);
             Assert.AreEqual(22, cell.value.content);
-            Assert.AreEqual(keeps, nested.IsHeld);
-            Assert.AreEqual((releasesAll ? 0 : 1) + (keeps ? 1 : 0), cell.owner.Depth);
+            Assert.IsTrue(nested.TrueForAll(scope => scope.IsHeld == keeps));
+            Assert.AreEqual((releasesAll ? 0 : 1) + (keeps ? nested.Count : 0), cell.owner.Depth);
 
             cell.duringEquality = null;
             cell.refuseEveryWrite = false;
             first.Dispose();
-            nested.Dispose();
+            foreach (RestorableGlobal<ReentrantValue>.Scope scope in nested)
+            {
+                scope.Dispose();
+            }
+
             Assert.AreEqual(0, cell.owner.Depth);
             Assert.AreEqual(releasesAll ? 22 : 7, cell.value.content);
         }
@@ -1072,7 +1078,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
             second.Dispose();
 
-            Assert.AreEqual(1, cell.equalityCalls);
+            Assert.LessOrEqual(cell.equalityCalls, 2);
             Assert.AreEqual(44, cell.value.content);
             cell.duringEquality = null;
             cell.throwAfterEveryWrite = false;
@@ -1082,6 +1088,96 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
             Assert.AreEqual(0, cell.owner.Depth);
             Assert.AreEqual(44, cell.value.content);
+        }
+
+        [Test]
+        public void ARefusedReleaseKeepsAnOutsideWrite()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            using WarningRecorder recorder = new();
+            cell.value = 44;
+            cell.refuseNextWrite = true;
+
+            second.Dispose();
+            RestorableGlobal<int>.Scope third = cell.owner.Borrow(55);
+            first.Dispose();
+            third.Dispose();
+
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(44, cell.value);
+        }
+
+        [TestCase(false, 7, TestName = "FailedRestore.Copies.NoOutsideWrite")]
+        [TestCase(true, 44, TestName = "FailedRestore.Copies.OutsideWrite")]
+        public void ARefusedReleaseComparesTheContentsOfCopies(bool writesOutside, int expected)
+        {
+            int[] storage = { 7 };
+            bool refuse = false;
+            RestorableGlobal<ReadOnlyMemory<int>?> owner = new(
+                () => (int[])storage.Clone(),
+                value =>
+                {
+                    if (refuse)
+                    {
+                        throw new InvalidOperationException(
+                            "the setter refused before it assigned"
+                        );
+                    }
+
+                    storage = value.Value.ToArray();
+                },
+                new SameContents()
+            );
+            RestorableGlobal<ReadOnlyMemory<int>?>.Scope first = owner.Borrow(new[] { 11 });
+            RestorableGlobal<ReadOnlyMemory<int>?>.Scope second = owner.Borrow(new[] { 22 });
+            using WarningRecorder recorder = new();
+            if (writesOutside)
+            {
+                storage = new[] { 44 };
+            }
+
+            refuse = true;
+            second.Dispose();
+            refuse = false;
+            RestorableGlobal<ReadOnlyMemory<int>?>.Scope third = owner.Borrow(new[] { 55 });
+            first.Dispose();
+            third.Dispose();
+
+            Assert.AreEqual(0, owner.Depth);
+            CollectionAssert.AreEqual(new[] { expected }, storage);
+        }
+
+        [Test]
+        public void AGetterThatReleasesItsBorrowDoesNotNestRecoveries()
+        {
+            const int MaxCallbacks = 64;
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            using WarningRecorder recorder = new();
+            cell.refuseEveryWrite = true;
+            int callbacks = 0;
+            void BorrowDuringRead()
+            {
+                ++callbacks;
+                RestorableGlobal<int>.Scope nested = cell.owner.Borrow(33);
+                // Listen again before the release, so a recovery that nests would come back here.
+                cell.duringRead = callbacks < MaxCallbacks ? BorrowDuringRead : null;
+                nested.Dispose();
+            }
+
+            cell.duringRead = BorrowDuringRead;
+
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+
+            Assert.Less(callbacks, 8);
+            cell.duringRead = null;
+            cell.refuseEveryWrite = false;
+            second.Dispose();
+            first.Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(7, cell.value);
         }
 
         [Test]
