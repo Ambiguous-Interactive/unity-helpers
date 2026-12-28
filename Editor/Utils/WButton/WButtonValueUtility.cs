@@ -285,10 +285,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 && CanFill(property.PropertyType, type.Options);
         }
 
-        // System.Text.Json cannot fill a type such as IReadOnlyList or one with its own converter.
+        // System.Text.Json cannot fill an array, a type such as IReadOnlyList or one with its own converter.
         private static bool CanFill(Type type, JsonSerializerOptions options)
         {
-            if (type.IsValueType || type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
+            if (
+                type.IsValueType
+                || type.IsArray
+                || type.IsDefined(typeof(JsonConverterAttribute), inherit: false)
+            )
             {
                 return false;
             }
