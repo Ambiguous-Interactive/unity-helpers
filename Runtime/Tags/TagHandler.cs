@@ -946,7 +946,11 @@ namespace WallstopStudios.UnityHelpers.Tags
                 return;
             }
 
-            _ = _tagCount.TryGetValue(effectTag, out TagCount counts);
+            if (!_tagCount.TryGetValue(effectTag, out TagCount counts))
+            {
+                counts = default;
+            }
+
             ++counts.total;
             if (applied != null)
             {

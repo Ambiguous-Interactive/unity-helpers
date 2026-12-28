@@ -151,7 +151,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(!releaseNested, nested.IsActive);
             if (!accepted)
             {
-                Assert.AreEqual(default(EffectHandle), outer);
+                Assert.IsTrue(default(EffectHandle).Equals(outer));
             }
 
             int expectedHolds = independent ? 2 : 1;
@@ -197,7 +197,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             {
                 ++removals;
                 Assert.LessOrEqual(removals, 2);
-                Assert.AreEqual(current, removed);
+                Assert.IsTrue(current.Equals(removed));
                 Assert.IsFalse(removed.IsActive);
                 Assert.IsEmpty(handler.GetActiveEffects());
                 AssertCount(tags, 0);
@@ -212,7 +212,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 {
                     EffectHandle prior = current;
                     Assert.IsFalse(handler.TryApplyEffect(effect, out EffectHandle superseded));
-                    Assert.AreEqual(default(EffectHandle), superseded);
+                    Assert.IsTrue(default(EffectHandle).Equals(superseded));
                     Assert.IsFalse(prior.IsActive);
                     Assert.AreEqual(attempt, removals);
                     Assert.AreEqual(attempt + 1, applications);
@@ -823,7 +823,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             void UpdateDefinition(EffectHandle removed)
             {
                 ++removals;
-                Assert.AreEqual(prior, removed);
+                Assert.IsTrue(prior.Equals(removed));
                 if (change)
                 {
                     effect.durationType = ModifierDurationType.Instant;
@@ -853,7 +853,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(change ? 100f : 107f, stats.health.CurrentValue);
             if (change)
             {
-                Assert.AreEqual(default(EffectHandle), next);
+                Assert.IsTrue(default(EffectHandle).Equals(next));
                 Assert.IsEmpty(handler.GetActiveEffects());
             }
             else
@@ -871,7 +871,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             effect.durationType = ModifierDurationType.Instant;
             Assert.IsFalse(handler.TryApplyEffect(effect, 6f, out _));
             Assert.IsTrue(handler.TryApplyEffect(effect, out EffectHandle direct));
-            Assert.AreEqual(default(EffectHandle), direct);
+            Assert.IsTrue(default(EffectHandle).Equals(direct));
             Assert.AreEqual(107f, stats.health.BaseValue);
             Assert.IsEmpty(handler.GetActiveEffects());
             AssertCount(tags, 1);
@@ -1784,7 +1784,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 }
 
                 Assert.IsTrue(handler.TryApplyEffect(instant, out EffectHandle result));
-                Assert.AreEqual(default(EffectHandle), result);
+                Assert.IsTrue(default(EffectHandle).Equals(result));
                 Assert.IsFalse(target.activeInHierarchy);
                 Assert.IsTrue(stats != null);
                 Assert.AreEqual(107f, stats.health.BaseValue);
@@ -1837,7 +1837,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 }
 
                 Assert.IsTrue(handler.TryApplyEffect(instant, out EffectHandle result));
-                Assert.AreEqual(default(EffectHandle), result);
+                Assert.IsTrue(default(EffectHandle).Equals(result));
                 Assert.IsTrue(target == null);
                 Assert.IsTrue(handler == null);
                 Assert.AreEqual(applications, ReentrantCosmeticComponent.AppliedCount);
@@ -1881,7 +1881,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 }
                 Assert.AreEqual(100f, stats.health.BaseValue);
                 Assert.IsTrue(handler.TryApplyEffect(instant, out EffectHandle result));
-                Assert.AreEqual(default(EffectHandle), result);
+                Assert.IsTrue(default(EffectHandle).Equals(result));
                 Assert.AreEqual(107f, stats.health.BaseValue);
             }
 
@@ -1992,7 +1992,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             TestAttributesComponent replacement = target.AddComponent<TestAttributesComponent>();
             replacement.health = retained;
             target.SetActive(true);
-            Assert.AreEqual(original, handler.ApplyEffect(effect).Value);
+            Assert.IsTrue(original.Equals(handler.ApplyEffect(effect).Value));
             Assert.AreEqual(107f, retained.CurrentValue);
             original.Remove();
             Assert.AreEqual(100f, retained.CurrentValue);
