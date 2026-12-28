@@ -318,6 +318,20 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         }
 
         [Test]
+        public void TypingIntoAMixedNullableEnablesEveryTarget()
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveEdited), reversed: false);
+            _first.Parameters[0].CurrentValue = new WButtonEditedValue();
+            _second.Parameters[0].CurrentValue = null;
+
+            Run(DrawWith(incoming: false));
+
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(new WButtonEditedValue()));
+            Assert.That(_first.Parameters[0].JsonFallback, Is.EqualTo("{\"Amount\":7}"));
+            Assert.That(_second.Parameters[0].JsonFallback, Is.EqualTo("{\"Amount\":7}"));
+        }
+
+        [Test]
         public void ArrayElementsUseTheControlOfTheirType([Values] bool reversed)
         {
             Select(nameof(WButtonMixedArgumentsTarget.ReceiveSwitches), reversed);

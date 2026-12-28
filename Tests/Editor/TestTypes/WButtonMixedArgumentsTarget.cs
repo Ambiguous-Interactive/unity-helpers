@@ -56,6 +56,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         }
 
         [WButton]
+        public void ReceiveEdited(WButtonEditedValue? value)
+        {
+            receivedArguments = new object[] { value };
+        }
+
+        [WButton]
         public void ReceiveObjects(object[] values)
         {
             receivedArguments = new object[] { values };

@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
     using System.Collections.Generic;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Attributes;
+    using WallstopStudios.UnityHelpers.Core.DataStructure;
 
     public sealed class WButtonTypedArgumentsTarget : ScriptableObject
     {
@@ -54,6 +55,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 
         [WButton]
         public void ReceiveSeparator(char value = ',')
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveCircle(Circle value)
         {
             Receive(value);
         }

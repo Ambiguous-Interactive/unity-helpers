@@ -288,6 +288,22 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             return ((Array)state.Parameters[1].CurrentValue).GetValue(0);
         }
 
+        private static Rect FindLastRow(Action draw)
+        {
+            Rect row = default;
+            Drain(
+                TestIMGUIExecutor.Run(() =>
+                {
+                    draw();
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        row = GUILayoutUtility.GetLastRect();
+                    }
+                })
+            );
+            return row;
+        }
+
         [TestCaseSource(nameof(ComponentCases))]
         public void AnEditChangesOnlyItsComponentOnEachTarget(
             string methodName,
@@ -395,6 +411,21 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 Assert.That(edited, Is.EqualTo(copyEditedField(first, edited)));
                 Assert.That(GetElement(_second), Is.EqualTo(copyEditedField(second, edited)));
             }
+        }
+
+        [Test]
+        public void OnlyTheComponentThatDiffersIsDrawnMixed([Values] bool reversed)
+        {
+            Select(nameof(WButtonComponentArgumentsTarget.ReceiveNullable), reversed);
+            _first.Parameters[0].CurrentValue = new Vector3(1, 2, 3);
+            _second.Parameters[0].CurrentValue = new Vector3(1, 5, 3);
+
+            List<string> texts = ClickAcrossTheLastRow();
+
+            Assert.That(texts, Has.Count.EqualTo(3), string.Join(", ", texts));
+            Assert.That(texts[0], Is.EqualTo("1"));
+            Assert.That(texts[1], Is.Not.EqualTo("2").And.Not.EqualTo("5"));
+            Assert.That(texts[2], Is.EqualTo("3"));
         }
 
         [TestCaseSource(nameof(LayoutCases))]
@@ -567,19 +598,45 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             }
         }
 
+        // Clicking a field starts an edit of the text that it shows, and a mixed field shows no value.
+        private List<string> ClickAcrossTheLastRow()
+        {
+            Action draw = () => DrawParameters(wideMode: true);
+            Rect row = FindLastRow(draw);
+            List<string> texts = new();
+            string previous = null;
+            for (float x = row.x + 2f; x < row.xMax; x += 8f)
+            {
+                string text;
+                try
+                {
+                    Vector2 position = new(x, row.center.y);
+                    Drain(TestIMGUIExecutor.RunMouseDrag(draw, position, position));
+                    text = TestIMGUIExecutor.GetEditedText();
+                }
+                finally
+                {
+                    GUIUtility.hotControl = 0;
+                    GUIUtility.keyboardControl = 0;
+                    EditorGUIUtility.editingTextField = false;
+                }
+
+                if (text != null && !string.Equals(text, previous, StringComparison.Ordinal))
+                {
+                    texts.Add(text);
+                }
+
+                previous = text;
+            }
+
+            return texts;
+        }
+
         // Drags across the last row until a label reacts, so the test does not repeat Unity's layout.
         private bool DragComponentLabels(bool wideMode, Func<bool> hasChanged)
         {
-            Rect row = default;
-            Action draw = () =>
-            {
-                DrawParameters(wideMode);
-                if (Event.current.type == EventType.Repaint)
-                {
-                    row = GUILayoutUtility.GetLastRect();
-                }
-            };
-            Drain(TestIMGUIExecutor.Run(draw));
+            Action draw = () => DrawParameters(wideMode);
+            Rect row = FindLastRow(draw);
 
             float y = row.yMax - EditorGUIUtility.singleLineHeight * 0.5f;
             for (float x = row.x + 2f; x < row.xMax && !hasChanged(); x += 4f)

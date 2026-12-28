@@ -147,6 +147,28 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
             yield break;
         }
 
+        /// <summary>Returns the text of the field that the last click started to edit, or null.</summary>
+        internal static string GetEditedText()
+        {
+            if (!EditorGUIUtility.editingTextField)
+            {
+                return null;
+            }
+
+            FieldInfo activeEditor = typeof(EditorGUI).GetField(
+                "activeEditor",
+                BindingFlags.Static | BindingFlags.NonPublic
+            );
+            if (activeEditor == null)
+            {
+                throw new InvalidOperationException(
+                    "EditorGUI exposes no activeEditor. Unity's internal API changed; update TestIMGUIExecutor."
+                );
+            }
+
+            return ((TextEditor)activeEditor.GetValue(null))?.text;
+        }
+
         // Dragging a number's label needs two drag events: Unity spends the first on leaving its dead zone.
         internal static IEnumerator RunMouseDrag(
             Action action,

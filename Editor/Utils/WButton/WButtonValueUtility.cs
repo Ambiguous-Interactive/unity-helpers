@@ -6,7 +6,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 #if UNITY_EDITOR
     using System;
     using System.Collections.Concurrent;
+    using System.Reflection;
     using System.Text.Json;
+    using System.Text.Json.Serialization;
+    using System.Text.Json.Serialization.Metadata;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
@@ -19,11 +22,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             IncludeFields = true,
         };
 
-        // Text shows only what can be typed back. Without converters, a Rect also lists values that undo an edit.
+        // Without converters, a Rect also lists values that undo an edit.
         private static readonly JsonSerializerOptions TextOptions = new(JsonOptions)
         {
-            IgnoreReadOnlyProperties = true,
-            IgnoreReadOnlyFields = true,
+            TypeInfoResolver = new DefaultJsonTypeInfoResolver
+            {
+                Modifiers = { HideMembersThatTextCannotSet },
+            },
             Converters =
             {
                 QuaternionConverter.Instance,
@@ -232,6 +237,71 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 value = null;
                 return false;
             }
+        }
+
+        private static void HideMembersThatTextCannotSet(JsonTypeInfo type)
+        {
+            if (type.Kind != JsonTypeInfoKind.Object)
+            {
+                return;
+            }
+
+            ParameterInfo[] parameters = GetJsonConstructorParameters(type.Type);
+            foreach (JsonPropertyInfo property in type.Properties)
+            {
+                if (property.Set == null && !IsSetByConstructor(property, parameters))
+                {
+                    property.ShouldSerialize = static (_, _) => false;
+                }
+            }
+        }
+
+        // A constructor can set a read-only member, as in Circle.
+        private static bool IsSetByConstructor(
+            JsonPropertyInfo property,
+            ParameterInfo[] parameters
+        )
+        {
+            string name = (property.AttributeProvider as MemberInfo)?.Name;
+            foreach (ParameterInfo parameter in parameters)
+            {
+                if (
+                    parameter.ParameterType == property.PropertyType
+                    && string.Equals(parameter.Name, name, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Follows the rules of System.Text.Json. Unity 6000.6 has version 8, which does not report its choice.
+        private static ParameterInfo[] GetJsonConstructorParameters(Type type)
+        {
+            ConstructorInfo[] constructors = type.GetConstructors(
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic
+            );
+            ConstructorInfo chosen = null;
+            int publicCount = 0;
+            foreach (ConstructorInfo constructor in constructors)
+            {
+                if (constructor.IsDefined(typeof(JsonConstructorAttribute), inherit: false))
+                {
+                    return constructor.GetParameters();
+                }
+
+                if (constructor.IsPublic)
+                {
+                    chosen = constructor;
+                    ++publicCount;
+                }
+            }
+
+            return !type.IsValueType && publicCount == 1
+                ? chosen.GetParameters()
+                : Array.Empty<ParameterInfo>();
         }
 
         /*

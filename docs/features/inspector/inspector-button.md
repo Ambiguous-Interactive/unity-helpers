@@ -59,7 +59,9 @@ public class PlayerController : MonoBehaviour
 
 A method with parameters gets a field for each one above its button. Common types have their own control: `int`, `long`, `float`, `double`, `bool`, text, enums, objects, colors, curves, vectors, `Rect`, `Bounds`, `Quaternion`, `RectInt` and `BoundsInt`.
 
-Other types, such as `uint`, `decimal`, `Guid` and your own structs, take JSON text: `7`, `1.5` or `{"x": 1}`. The field starts with the value that the method gets if you change nothing. You can type a `Guid` or a date without quotes. JSON names must match the case of your fields, and a name that matches no field is ignored. Read-only fields are not shown, because text cannot set them.
+Other types, such as `uint`, `decimal`, `Guid` and your own structs, take JSON text: `7`, `1.5` or `{"x": 1}`. The field starts with the value that the method gets if you change nothing. You can type a `Guid` or a date without quotes. JSON names must match the case of your fields, and a name that matches no field is ignored. The field does not show members that text cannot set, such as a read-only field without a constructor parameter.
+
+A `Rect`, `RectInt`, `Bounds`, `BoundsInt` or `Quaternion` inside your own struct is stricter. It accepts only the names that the field shows, and each vector of a `Bounds` or `BoundsInt` needs all three numbers.
 
 An array gets one field for each element, and the same rules apply to it. The elements of an `object[]` stay plain text.
 

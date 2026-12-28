@@ -1377,11 +1377,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 out List<int> order
             );
             int errors = OrderLatestResults(states, order);
-            int shown = Math.Min(order.Count, MaxLatestResults);
-            for (int position = 0; position < shown; ++position)
+            int shown = 0;
+            foreach (int index in order)
             {
-                int index = order[position];
+                if (shown == MaxLatestResults)
+                {
+                    break;
+                }
+
                 DrawHistoryEntry(states[index].History[^1], targets[index]);
+                ++shown;
             }
 
             int hidden = order.Count - shown;

@@ -360,6 +360,10 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             nameof(WButtonTypedArgumentsTarget.ReceiveCrop),
             "{\"area\":{\"x\":0,\"y\":0,\"width\":0,\"height\":0}}"
         )]
+        [TestCase(
+            nameof(WButtonTypedArgumentsTarget.ReceiveCircle),
+            "{\"center\":{\"x\":0,\"y\":0},\"radius\":0}"
+        )]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveLetter), "")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveList), "")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullableRange), "")]
