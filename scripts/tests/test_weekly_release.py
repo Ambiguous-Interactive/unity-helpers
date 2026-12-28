@@ -583,6 +583,23 @@ def test_later_checks_do_not_hide_a_red_or_incomplete_head(service: Service, out
     assert not service.writes
 
 
+@pytest.mark.parametrize("state", ["absent", "queued", "in_progress"])
+def test_preview_names_the_checks_still_needed_on_main(service: Service, state: str) -> None:
+    if state == "absent":
+        del service.runs[BASE][1]
+    else:
+        service.runs[BASE][1].update(status=state, conclusion=None)
+    service.runs[BASE][0].update(status="queued", conclusion=None)
+    plan = weekly.decide(service, REPO)
+    assert plan.action == "blocked"
+    assert plan.version == TARGET
+    assert "waiting" in plan.reason
+    assert "unity-compatibility.yml" in plan.reason
+    assert "unity-tests.yml" in plan.reason
+    assert "repo-lint.yml" not in plan.reason
+    assert not service.writes
+
+
 def test_newest_failed_validation_on_page_two_blocks_delivery() -> None:
     pages: list[str] = []
 

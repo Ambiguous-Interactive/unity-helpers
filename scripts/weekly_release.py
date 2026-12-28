@@ -240,6 +240,14 @@ def validation(api: release.Api, repo: str, commit: str) -> tuple[str, str]:
     if failures:
         return "failed", f"Validation failed on {commit[:12]} in {', '.join(sorted(failures))}."
     state = release.validation_state(runs, commit, "main", repo)
+    if state == "waiting":
+        waiting = {
+            Path(path).name for path, run in latest.items() if run.get("status") != "completed"
+        }
+        waiting.update(
+            name for name in release.REQUIRED_WORKFLOWS if f".github/workflows/{name}" not in latest
+        )
+        return state, f"Validation waiting on {commit[:12]} for {', '.join(sorted(waiting))}."
     return state, f"Validation {state} on {commit[:12]}."
 
 
