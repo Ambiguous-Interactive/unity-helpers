@@ -6,11 +6,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 #if UNITY_EDITOR
     using System;
     using System.Collections.Concurrent;
+    using System.Text.Json;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
 
     internal static class WButtonValueUtility
     {
+        internal static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            WriteIndented = false,
+            IncludeFields = true,
+        };
+
         private static readonly ConcurrentDictionary<Type, Func<object>> ParameterlessFactoryCache =
             new();
         private static readonly ConcurrentDictionary<Type, byte> UnsupportedFactoryTypes = new();
@@ -71,6 +78,64 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             return true;
         }
 
+        internal static bool TryParse(
+            Type targetType,
+            string text,
+            out object value,
+            out string error
+        )
+        {
+            bool parsed = TryDeserialize(
+                targetType,
+                text,
+                out object parsedValue,
+                out string parseError
+            );
+            // JSON stores values such as Guid and DateTime as strings, but nobody types the quotes.
+            if (!parsed && targetType.IsValueType)
+            {
+                parsed = TryDeserialize(
+                    targetType,
+                    JsonSerializer.Serialize(text),
+                    out parsedValue,
+                    out _
+                );
+            }
+
+            value = parsedValue;
+            error = parsed ? null : parseError;
+            return parsed;
+        }
+
+        // The method must receive what the field shows before anyone edits it.
+        internal static object CreateUntouchedValue(Type type)
+        {
+            if (type == typeof(Color))
+            {
+                return Color.white;
+            }
+
+            if (type == typeof(Quaternion))
+            {
+                return Quaternion.identity;
+            }
+
+            if (type == typeof(AnimationCurve))
+            {
+                return AnimationCurve.Linear(0f, 0f, 1f, 1f);
+            }
+
+            // A ref struct such as Span cannot be boxed. The invoker reports it.
+            if (!type.IsValueType || type.IsByRefLike || Nullable.GetUnderlyingType(type) != null)
+            {
+                return null;
+            }
+
+            return TryCreateInstance(type, out object created)
+                ? created
+                : Array.CreateInstance(type, 1).GetValue(0);
+        }
+
         internal static bool TryCreateInstance(Type type, out object value)
         {
             if (type == null)
@@ -104,6 +169,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             {
                 UnsupportedFactoryTypes.TryAdd(type, 0);
                 value = null;
+                return false;
+            }
+        }
+
+        private static bool TryDeserialize(
+            Type targetType,
+            string json,
+            out object value,
+            out string error
+        )
+        {
+            try
+            {
+                value = JsonSerializer.Deserialize(json, targetType, JsonOptions);
+                error = null;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                value = null;
+                error = ex.Message;
                 return false;
             }
         }

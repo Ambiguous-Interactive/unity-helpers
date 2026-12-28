@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 #if UNITY_EDITOR
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Extension;
@@ -98,6 +99,28 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
         }
 
+        internal static void ApplyNewElementText(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            int elementIndex,
+            Type elementType,
+            string text
+        )
+        {
+            foreach (WButtonMethodState inputState in states)
+            {
+                WButtonParameterState state = inputState.Parameters[parameterIndex];
+                if (
+                    state.CurrentValue is Array array
+                    && elementIndex < array.Length
+                    && TryReadElement(elementType, text, out object element)
+                )
+                {
+                    array.SetValue(element, elementIndex);
+                }
+            }
+        }
+
         internal static void ResizeArrays(
             WButtonMethodState[] states,
             int parameterIndex,
@@ -148,6 +171,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     if (nullRequested)
                     {
                         ApplyNewValue(states, parameterIndex, null);
+                        ApplyNewDraft(states, parameterIndex, null);
                         return true;
                     }
 
@@ -177,22 +201,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             EditorGUI.BeginChangeCheck();
             try
             {
-                newValue = DrawValueField(
-                    label,
-                    effectiveType,
-                    currentValue,
-                    primaryState.JsonFallback,
-                    ref newDraft
-                );
+                if (!TryDrawControl(label, effectiveType, currentValue, out newValue))
+                {
+                    newDraft = EditorGUILayout.TextField(
+                        label,
+                        primaryState.JsonFallback ?? string.Empty
+                    );
+                }
             }
             finally
             {
                 changed = EditorGUI.EndChangeCheck();
             }
 
-            if (nullableEnabled)
+            // Text typed for a mixed nullable must also enable the targets that were null.
+            if (nullableEnabled || (changed && nullableUnderlying != null && newDraft != null))
             {
-                ReplaceNullValues(states, parameterIndex, newValue);
+                object enabledValue =
+                    newDraft == null
+                        ? newValue
+                        : WButtonValueUtility.CreateUntouchedValue(effectiveType);
+                ReplaceNullValues(states, parameterIndex, enabledValue);
             }
 
             if (changed)
@@ -242,54 +271,59 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             return changed;
         }
 
-        private static object DrawValueField(
+        private static bool TryDrawControl(
             GUIContent label,
             Type effectiveType,
             object currentValue,
-            string currentDraft,
-            ref string newDraft
+            out object newValue
         )
         {
             if (effectiveType == typeof(bool))
             {
                 bool value = currentValue is true;
                 bool updated = EditorGUILayout.Toggle(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(int))
             {
                 int value = currentValue is int integer ? integer : 0;
                 int updated = EditorGUILayout.IntField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(long))
             {
                 long value = currentValue is long longValue ? longValue : 0L;
                 long updated = EditorGUILayout.LongField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(float))
             {
                 float value = currentValue is float floatValue ? floatValue : 0f;
                 float updated = EditorGUILayout.FloatField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(double))
             {
                 double value = currentValue is double doubleValue ? doubleValue : 0d;
                 double updated = EditorGUILayout.DoubleField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(string))
             {
                 string value = currentValue as string ?? string.Empty;
                 string updated = EditorGUILayout.TextField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType.IsEnum)
@@ -303,7 +337,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     label,
                     enumValue ?? (Enum)Enum.ToObject(effectiveType, 0)
                 );
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (typeof(UnityEngine.Object).IsAssignableFrom(effectiveType))
@@ -315,49 +350,56 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     effectiveType,
                     true
                 );
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(Vector2))
             {
                 Vector2 value = currentValue is Vector2 vector ? vector : Vector2.zero;
                 Vector2 updated = EditorGUILayout.Vector2Field(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(Vector3))
             {
                 Vector3 value = currentValue is Vector3 vector ? vector : Vector3.zero;
                 Vector3 updated = EditorGUILayout.Vector3Field(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(Vector4))
             {
                 Vector4 value = currentValue is Vector4 vector ? vector : Vector4.zero;
                 Vector4 updated = EditorGUILayout.Vector4Field(label.text, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(Vector2Int))
             {
                 Vector2Int value = currentValue is Vector2Int vector ? vector : Vector2Int.zero;
                 Vector2Int updated = EditorGUILayout.Vector2IntField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(Vector3Int))
             {
                 Vector3Int value = currentValue is Vector3Int vector ? vector : Vector3Int.zero;
                 Vector3Int updated = EditorGUILayout.Vector3IntField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(Color))
             {
                 Color value = currentValue is Color color ? color : Color.white;
                 Color updated = EditorGUILayout.ColorField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(AnimationCurve))
@@ -365,21 +407,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 AnimationCurve value =
                     currentValue as AnimationCurve ?? AnimationCurve.Linear(0f, 0f, 1f, 1f);
                 AnimationCurve updated = EditorGUILayout.CurveField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(Rect))
             {
                 Rect value = currentValue is Rect rect ? rect : new Rect();
                 Rect updated = EditorGUILayout.RectField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(Bounds))
             {
                 Bounds value = currentValue is Bounds bounds ? bounds : new Bounds();
                 Bounds updated = EditorGUILayout.BoundsField(label, value);
-                return updated;
+                newValue = updated;
+                return true;
             }
 
             if (effectiveType == typeof(Quaternion))
@@ -390,11 +435,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 Vector4 vector = new(value.x, value.y, value.z, value.w);
                 Vector4 updated = EditorGUILayout.Vector4Field(label.text, vector);
                 Quaternion converted = new(updated.x, updated.y, updated.z, updated.w);
-                return converted.normalized;
+                newValue = converted.normalized;
+                return true;
             }
 
-            newDraft = EditorGUILayout.TextField(label, currentDraft ?? string.Empty);
-            return currentValue;
+            newValue = currentValue;
+            return false;
         }
 
         /*
@@ -454,71 +500,50 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     static idx => new GUIContent($"Element {idx}")
                 );
                 object updatedElement;
+                string updatedText = null;
                 bool elementChanged;
                 EditorGUI.showMixedValue = IsMixedElement(states, parameterIndex, elementIndex);
                 EditorGUI.BeginChangeCheck();
                 try
                 {
-                    updatedElement = DrawElementField(elementLabel, elementType, elementValue);
+                    if (
+                        !TryDrawControl(elementLabel, elementType, elementValue, out updatedElement)
+                    )
+                    {
+                        updatedText = EditorGUILayout.TextField(
+                            elementLabel,
+                            Convert.ToString(elementValue, CultureInfo.InvariantCulture)
+                        );
+                    }
                 }
                 finally
                 {
                     elementChanged = EditorGUI.EndChangeCheck();
                 }
 
-                if (elementChanged)
+                if (!elementChanged)
+                {
+                    continue;
+                }
+
+                anyChanged = true;
+                if (updatedText != null)
+                {
+                    ApplyNewElementText(
+                        states,
+                        parameterIndex,
+                        elementIndex,
+                        elementType,
+                        updatedText
+                    );
+                }
+                else
                 {
                     ApplyNewElement(states, parameterIndex, elementIndex, updatedElement);
-                    anyChanged = true;
                 }
             }
 
             return anyChanged;
-        }
-
-        private static object DrawElementField(
-            GUIContent label,
-            Type elementType,
-            object elementValue
-        )
-        {
-            if (elementType == typeof(int))
-            {
-                int value = elementValue is int integer ? integer : 0;
-                return EditorGUILayout.IntField(label, value);
-            }
-
-            if (elementType == typeof(float))
-            {
-                float value = elementValue is float single ? single : 0f;
-                return EditorGUILayout.FloatField(label, value);
-            }
-
-            if (elementType == typeof(string))
-            {
-                string value = elementValue as string ?? string.Empty;
-                return EditorGUILayout.TextField(label, value);
-            }
-
-            if (elementType.IsEnum)
-            {
-                Enum enumValue = elementValue as Enum;
-                return EditorGUILayout.EnumPopup(
-                    label,
-                    enumValue ?? (Enum)Enum.ToObject(elementType, 0)
-                );
-            }
-
-            if (typeof(UnityEngine.Object).IsAssignableFrom(elementType))
-            {
-                UnityEngine.Object value = elementValue as UnityEngine.Object;
-                return EditorGUILayout.ObjectField(label, value, elementType, true);
-            }
-
-            return EditorGUILayout.TextField(
-                label,
-                elementValue != null ? elementValue.ToString() : string.Empty
-            );
         }
 
         private static void ApplyNewValue(
@@ -566,6 +591,25 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     array.SetValue(element, elementIndex);
                 }
             }
+        }
+
+        private static bool TryReadElement(Type elementType, string text, out object element)
+        {
+            if (elementType.IsAssignableFrom(typeof(string)))
+            {
+                element = text;
+                return true;
+            }
+
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                // Array.SetValue turns null into the default of a value type.
+                element = null;
+                return true;
+            }
+
+            // Text that does not parse yet, such as a half-typed Guid, leaves the element as it was.
+            return WButtonValueUtility.TryParse(elementType, text, out element, out _);
         }
 
         private static bool IsMixedNull(WButtonMethodState[] states, int parameterIndex)

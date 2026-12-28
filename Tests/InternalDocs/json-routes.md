@@ -107,7 +107,7 @@ See the [editor JSON guide](../../docs/features/editor-tools/editor-tools-guide.
 
 `OdinMigrationApplyRecord` writes UTF-8 and uses a Try read with fields, case-insensitive names, comments, trailing commas, quoted numbers and named floating-point values. A migration journal can contain files, assemblies, documents, fields, entries and references. Preserve versions, strict size bounds, state, backup identity and recovery. Changing the journal requires a migration rehearsal with the old reader and writer. `OdinMigrationNodeReader` separately uses System.Text.Json to unescape a single string.
 
-`WButtonParameterDrawer` and `WButtonStateRepository` retain JSON fallback text. The drawer compares this text across the selected objects and writes an edit to all of them. `WButtonInvocationController` reads a dynamic argument by target type and can render a return value by runtime type. These direct System.Text.Json calls use compact output with fields enabled. Preserve arbitrary user types, the simpler non-JSON display paths and their error handling.
+`WButtonParameterDrawer` and `WButtonStateRepository` retain JSON fallback text. The drawer compares this text across the selected objects and writes an edit to all of them. `WButtonValueUtility` reads a dynamic argument or array element by target type. When that fails for a struct, it reads the text again as a JSON string, so a `Guid` needs no quotes. `WButtonInvocationController` passes the text to it before the stored value, and can render a return value by runtime type. These direct System.Text.Json calls use compact output with fields enabled. Preserve arbitrary user types, the simpler non-JSON display paths and their error handling.
 
 ## JSON sample
 

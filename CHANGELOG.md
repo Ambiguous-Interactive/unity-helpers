@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix `[WButton]` ignoring text typed for `uint`, `decimal` and other struct arguments with a default value, and throwing when an array element such as `bool[]` or `long[]` was edited ([guide](./docs/features/inspector/inspector-button.md#method-arguments), [#1825](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1825)).
 - Fix `[WButton]` methods throwing when a number, bool, enum or other struct argument was never edited. An untouched `AnimationCurve` argument without a default value now passes the curve its field shows ([#1831](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1831)).
 - Fix `[WButton]` arguments being overwritten while several objects with different values are selected. Editing one array element now changes only that element, and resizing keeps the elements that still fit ([#1823](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1823)).
 - Fix the Sprite Sheet Extractor window repainting without end after a preview refresh failed, and keep a sheet's previews when an error stops the refresh of that sheet while its overlay is off ([#1820](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1820)).

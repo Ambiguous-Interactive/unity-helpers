@@ -276,6 +276,49 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         }
 
         [Test]
+        public void ClearingANullableDropsItsText([Values] bool reversed)
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveCount), reversed);
+            _first.Parameters[0].JsonFallback = "7";
+            _second.Parameters[0].JsonFallback = "9";
+            Action draw = DrawWith(incoming: false);
+
+            Click(draw, FindField(draw, rowsAboveLast: 1));
+            Invoke();
+
+            Assert.That(_firstTarget.receivedArguments, Is.EqualTo(new object[] { null }));
+            Assert.That(_secondTarget.receivedArguments, Is.EqualTo(new object[] { null }));
+        }
+
+        [Test]
+        public void EnablingANullableWithoutAControlSetsItsDefault([Values] bool reversed)
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveCount), reversed);
+            _first.Parameters[0].CurrentValue = null;
+            _second.Parameters[0].CurrentValue = null;
+            Action draw = DrawWith(incoming: false);
+
+            Click(draw, FindField(draw));
+
+            Assert.That(_first.Parameters[0].CurrentValue, Is.EqualTo(0u));
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(0u));
+        }
+
+        [Test]
+        public void ArrayElementsUseTheControlOfTheirType([Values] bool reversed)
+        {
+            Select(nameof(WButtonMixedArgumentsTarget.ReceiveSwitches), reversed);
+            _first.Parameters[0].CurrentValue = new[] { true, false };
+            _second.Parameters[0].CurrentValue = new[] { false, false };
+            Action draw = DrawWith(incoming: false);
+
+            Click(draw, FindField(draw));
+
+            Assert.That(_first.Parameters[0].CurrentValue, Is.EqualTo(new[] { true, true }));
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(new[] { false, true }));
+        }
+
+        [Test]
         public void EditingADraftReachesEveryTarget([Values] bool reversed)
         {
             Select(nameof(WButtonMixedArgumentsTarget.ReceiveMixed), reversed);
