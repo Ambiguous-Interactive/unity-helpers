@@ -92,34 +92,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
         }
 
-        private static IEnumerable<TestCaseData> SavedRoots()
-        {
-            yield return new TestCaseData(
-                true,
-                Raw,
-                new byte[] { 10, 3, 128, 1, 255, 16, 3 },
-                2
-            ).SetName("Bounds.Raw.CyclicBuffer");
-            yield return new TestCaseData(
-                false,
-                Packed,
-                new byte[] { 10, 5, 128, 1, 1, 255, 1, 16, 3 },
-                2
-            ).SetName("Bounds.Packed.Deque");
-            yield return new TestCaseData(
-                true,
-                Individual,
-                new byte[] { 8, 3, 16, 3, 24, 128, 1, 24, 1, 24, 255, 1 },
-                5
-            ).SetName("Bounds.Individual.CyclicBuffer");
-            yield return new TestCaseData(
-                false,
-                Individual,
-                new byte[] { 8, 128, 1, 8, 1, 8, 255, 1, 32, 3, 40, 3 },
-                5
-            ).SetName("Bounds.Individual.Deque");
-        }
-
 #if UNITY_EDITOR && !WALLSTOP_PROTO_ONLY
         private static void AssertBeforeRegistration<T>(T value, byte[] erased)
             where T : IEnumerable<byte>
@@ -237,7 +209,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 
-        [TestCaseSource(nameof(SavedRoots))]
+        // Attribute arguments survive High stripping, which removes a source method that only NUnit calls.
+        [TestCase(
+            true,
+            Raw,
+            new byte[] { 10, 3, 128, 1, 255, 16, 3 },
+            2,
+            TestName = "Bounds.Raw.CyclicBuffer"
+        )]
+        [TestCase(
+            false,
+            Packed,
+            new byte[] { 10, 5, 128, 1, 1, 255, 1, 16, 3 },
+            2,
+            TestName = "Bounds.Packed.Deque"
+        )]
+        [TestCase(
+            true,
+            Individual,
+            new byte[] { 8, 3, 16, 3, 24, 128, 1, 24, 1, 24, 255, 1 },
+            5,
+            TestName = "Bounds.Individual.CyclicBuffer"
+        )]
+        [TestCase(
+            false,
+            Individual,
+            new byte[] { 8, 128, 1, 8, 1, 8, 255, 1, 32, 3, 40, 3 },
+            5,
+            TestName = "Bounds.Individual.Deque"
+        )]
         public void RejectsTruncationAndLimitsBeforePublishingItems(
             bool cyclic,
             Encoding source,
