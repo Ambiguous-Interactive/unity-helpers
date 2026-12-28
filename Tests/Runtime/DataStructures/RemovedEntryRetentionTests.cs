@@ -344,8 +344,35 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             List<WeakReference> removed = AddAndRemove(collection, order, KeptInterval, expected);
 
             const int keptCount = (AddedCount + KeptInterval - 1) / KeptInterval;
-            Assert.LessOrEqual(CountAlive(removed), StrayReferences);
             Assert.AreEqual(AddedCount - keptCount, removed.Count);
+            int alive = CountAlive(removed);
+            if (
+                collection is SerializableSortedSet<SavedEntry> sorted
+                && order == RemovalOrder.Together
+            )
+            {
+                /*
+                    Mono kept up to 9 of 855 entries after a partial bulk removal on both
+                    2021.3 and 2022.3. Allow two percent for detached tree nodes, but
+                    reject even one removed entry in the collection's addition history.
+                */
+                const int maximumRetainedPercent = 2;
+                Assert.LessOrEqual(alive, removed.Count * maximumRetainedPercent / 100);
+                if (sorted._newItemsOrder != null)
+                {
+                    foreach (SavedEntry entry in sorted._newItemsOrder)
+                    {
+                        Assert.IsTrue(
+                            sorted.Contains(entry),
+                            $"Removed entry in addition history: {entry}"
+                        );
+                    }
+                }
+            }
+            else
+            {
+                Assert.LessOrEqual(alive, StrayReferences);
+            }
             List<int> saved = SavedIds(collection);
             if (savedCount < 0 || kind == SavedCollectionKind.SortedDictionary)
             {

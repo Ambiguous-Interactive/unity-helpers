@@ -110,6 +110,16 @@ every `Unity.AI.Assistant.*` assembly still compiles.
 Only add the defines for names that actually resolve to the wrong file. `System.Text.Json` frequently
 resolves to this package's copy already, in which case `EXCLUDE_TEXT_JSON` changes nothing.
 
+## Duplicate async types
+
+If `CS0433` names both `Microsoft.Bcl.AsyncInterfaces` and `netstandard` for
+`IAsyncDisposable` or `IAsyncEnumerable<T>`, check which copy of the async DLL Unity selected.
+Its .NET Standard 2.0 build defines types already in .NET Standard 2.1.
+
+Use the .NET Standard 2.1 build of `Microsoft.Bcl.AsyncInterfaces` bundled with Unity Helpers.
+It forwards those types to the framework. Keep the DLL available on Unity versions before
+`6000.5`. Removing it can cause `CS0012` because the bundled `Utf8JsonWriter` still references it.
+
 ## Unity 6000.5 and newer
 
 Unity `6000.5` began shipping `System.Text.Json`, `System.Text.Encodings.Web`, and
@@ -140,8 +150,9 @@ and the relevant plugin/asmdef settings. Do not include credentials or unrelated
 
 ## Bundled dependency versions
 
-The four BCL assemblies under `Runtime/Binaries/` use official NuGet **10.0.16**
-.NET Standard 2.0 assets. DLL/XML provenance is recorded in the
+The four BCL assemblies under `Runtime/Binaries/` use official NuGet **10.0.16** packages.
+Only `Microsoft.Bcl.AsyncInterfaces` targets .NET Standard 2.1. The other three target
+.NET Standard 2.0. DLL/XML provenance is recorded in the
 [bundled BCL inventory](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Runtime/Binaries/README.md).
 The Unity-version constraints and importer GUIDs remain fixed.
 Newer Unity versions continue to use their own JSON, encodings and async-interface assemblies.

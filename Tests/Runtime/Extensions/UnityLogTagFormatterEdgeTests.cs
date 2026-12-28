@@ -391,16 +391,46 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         public void EditorOnlyTagKeepsTheFormattingOfTheValueInPlayers()
         {
             UnityLogTagFormatter formatter = new();
-            FormattableString nested = $"{new List<int> { 1, 2 }:json}";
+            List<int> values = new() { 1, 2 };
+            FormattableString nested = $"{values:json}";
 
             Assert.AreEqual(
                 Application.isEditor ? "<b>readable</b>" : "readable",
                 formatter.Format("b", new FormatOnlyValue(), formatter)
             );
-            Assert.AreEqual(
-                Application.isEditor ? $"<b>{nested}</b>" : "[1,2]",
-                formatter.Format("b", nested, formatter)
-            );
+            string expected = Application.isEditor ? $"<b>{nested}</b>" : "[1,2]";
+#if ENABLE_IL2CPP && !UNITY_EDITOR
+            try
+            {
+                Assert.AreEqual(expected, ((object)values).ToJson());
+            }
+            catch (System.Reflection.TargetInvocationException error)
+                when (string.Equals(
+                        error.InnerException?.GetType().FullName,
+                        "System.ExecutionEngineException",
+                        StringComparison.Ordinal
+                    ) && error.InnerException.Message.Contains("ListOfTConverter")
+                )
+            {
+                // Older IL2CPP players can lack generated code for the list converter.
+                expected = "\"[unavailable]\"";
+            }
+#endif
+            Assert.AreEqual(expected, formatter.Format("b", nested, formatter));
+        }
+
+        /// <summary>A failed JSON argument stays valid JSON without dropping adjacent text.</summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UnavailableJsonKeepsTheRestOfTheMessage(bool textFails)
+        {
+            UnityLogTagFormatter formatter = new();
+            UnreadableValue value = new(textFails);
+            FormattableString message = $"start {value:json} end {42:json}";
+            Assert.AreEqual("start \"[unavailable]\" end 42", message.ToString(formatter));
+            Assert.IsFalse(value.TextRequested);
+            Assert.AreEqual("{}", formatter.Format("json", null, formatter));
+            Assert.AreEqual("\"next\"", formatter.Format("json", "next", formatter));
         }
 
         [Test]
@@ -701,6 +731,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 {
                     worker.Join();
                 }
+            }
+        }
+
+        private sealed class UnreadableValue : System.Collections.IEnumerable
+        {
+            internal bool TextRequested { get; private set; }
+
+            private readonly bool _textFails;
+
+            internal UnreadableValue(bool textFails)
+            {
+                _textFails = textFails;
+            }
+
+            public System.Collections.IEnumerator GetEnumerator()
+            {
+                throw new InvalidOperationException("Cannot enumerate.");
+            }
+
+            public override string ToString()
+            {
+                TextRequested = true;
+                return _textFails ? throw new InvalidOperationException("No text.") : "readable";
             }
         }
 

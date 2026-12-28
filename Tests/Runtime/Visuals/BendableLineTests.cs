@@ -717,33 +717,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
             BendableLine line = CreateLine();
             Assert.IsTrue(line.TryRefresh());
             Vector2 end = new(8f, 0f);
-            line.AnimationDuration = 1000f;
-            line.End = end;
-            yield return null;
-            yield return null;
-            Assert.IsTrue(line.TryRefresh());
-            Assert.That(line.CurrentEnd.Value.x, Is.GreaterThan(4f).And.LessThan(8f));
-            if (interruptByDisabling)
+            const float frameSeconds = 0.125f;
+            float previousCaptureDeltaTime = Time.captureDeltaTime;
+            try
             {
-                line.gameObject.SetActive(false);
+                Time.captureDeltaTime = frameSeconds;
+                yield return null;
+                yield return null;
+                line.AnimationDuration = 8f * frameSeconds;
+                line.End = end;
+                yield return null;
+                yield return null;
+                Assert.IsTrue(line.TryRefresh());
+                Assert.That(line.CurrentEnd.Value.x, Is.GreaterThan(4f).And.LessThan(8f));
+                if (interruptByDisabling)
+                {
+                    line.gameObject.SetActive(false);
+                }
+                else
+                {
+                    line.AnimationDuration = 0f;
+                }
+
+                line.SetEndImmediate(end);
+                AssertNear(end, line.CurrentEnd.Value);
+
+                line.gameObject.SetActive(true);
+                line.AnimationDuration = 8f * frameSeconds;
+                line.End = new Vector2(20f, 0f);
+                Assert.IsTrue(line.TryRefresh());
+                AssertNear(end, line.CurrentEnd.Value);
+                yield return null;
+                yield return null;
+                Assert.IsTrue(line.TryRefresh());
+                Assert.That(line.CurrentEnd.Value.x, Is.GreaterThan(8f).And.LessThan(20f));
             }
-            else
+            finally
             {
-                line.AnimationDuration = 0f;
+                Time.captureDeltaTime = previousCaptureDeltaTime;
             }
-
-            line.SetEndImmediate(end);
-            AssertNear(end, line.CurrentEnd.Value);
-
-            line.gameObject.SetActive(true);
-            line.AnimationDuration = 1000f;
-            line.End = new Vector2(20f, 0f);
-            Assert.IsTrue(line.TryRefresh());
-            AssertNear(end, line.CurrentEnd.Value);
-            yield return null;
-            yield return null;
-            Assert.IsTrue(line.TryRefresh());
-            Assert.That(line.CurrentEnd.Value.x, Is.GreaterThan(8f).And.LessThan(20f));
         }
 
         [Test]
@@ -781,16 +793,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
             BendableLine line = CreateLine();
             Assert.IsTrue(line.TryRefresh());
             Vector2 end = new(8f, 0f);
-            line.AnimationDuration = 1000f;
-            line.End = end;
-            yield return null;
-            yield return null;
-            Mesh mesh = line.GetComponent<MeshFilter>().sharedMesh;
-            Assert.That(DrawnEnd(mesh).x, Is.GreaterThan(4f).And.LessThan(8f));
-            line.SetEndImmediate(end);
-            yield return null;
-            yield return null;
-            AssertNear(end, DrawnEnd(mesh));
+            const float frameSeconds = 0.125f;
+            float previousCaptureDeltaTime = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = frameSeconds;
+                yield return null;
+                yield return null;
+                line.AnimationDuration = 8f * frameSeconds;
+                line.End = end;
+                yield return null;
+                yield return null;
+                Mesh mesh = line.GetComponent<MeshFilter>().sharedMesh;
+                Assert.That(DrawnEnd(mesh).x, Is.GreaterThan(4f).And.LessThan(8f));
+                line.SetEndImmediate(end);
+                yield return null;
+                yield return null;
+                AssertNear(end, DrawnEnd(mesh));
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCaptureDeltaTime;
+            }
         }
 
         [UnityTest]

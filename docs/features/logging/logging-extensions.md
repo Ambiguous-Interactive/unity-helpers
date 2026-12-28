@@ -155,11 +155,12 @@ Offline output goes directly to Unity's logger with no click target or tag decor
 | --------------------------------------- | ------------------------------- | ------------------------------------------------------------------ |
 | `:b`, `:bold`, `:!`                     | Wraps value in `<b>`            | Editor-only (uses Unity rich text)                                 |
 | `:i`, `:italic`, `:_`                   | Wraps value in `<i>`            | Editor-only                                                        |
-| `:json`                                 | Serializes value via `ToJson()` | Works in player builds                                             |
+| `:json`                                 | Serializes value via `ToJson()` | Writes `"[unavailable]"` on failure                                |
 | `:#color`, `:color=name`, `:color=#hex` | Wraps with `<color=...>`        | Editor-only. Named colors resolve to `UnityEngine.Color` constants |
 | `:42`, `:size=42`                       | Wraps with `<size=42>`          | Editor-only. Integers 1–100 (or any positive int)                  |
 
 - Combine tags using commas: `$"{stats:json,b,color=yellow}"` emits bold, colored JSON.
+- If a getter throws or an IL2CPP player lacks a converter, `:json` writes the JSON string `"[unavailable]"`. It skips `ToString()` so the fallback cannot throw or insert unescaped text. Other arguments still appear. This fallback applies only to the log tag. Direct calls to `ToJson()` still report serialization errors.
 - Tags are applied in priority order and deduplicate automatically, so repeating `:b` has no effect.
 - Players drop editor-only tags and print the plain value, so `$"{42:color=red}"` logs `42`. A custom tag registered with `editorOnly: true` behaves the same way, even if its name is also a number format such as `x`.
 - Number formats that resemble a color or size tag, such as `$"{score:#,##0}"` and `$"{id:000}"`, still format numbers in players. The Editor treats them as tags.

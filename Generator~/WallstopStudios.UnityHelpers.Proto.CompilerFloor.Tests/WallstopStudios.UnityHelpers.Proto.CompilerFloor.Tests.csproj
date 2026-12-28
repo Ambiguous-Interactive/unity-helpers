@@ -22,9 +22,9 @@
       CopyToOutputDirectory="PreserveNewest"
     />
     <None
-      Include="../../Runtime/Binaries/System.Text.Json.dll"
-      Link="JsonReferences/%(Filename)%(Extension)"
-      CopyToOutputDirectory="PreserveNewest"
+      Include="../../Runtime/Binaries/*.dll"
+      Link="BundledReferences/%(Filename)%(Extension)"
+      CopyToOutputDirectory="Always"
     />
     <None
       Include="../WallstopStudios.UnityHelpers.Proto.Generator.Tests/JsonShapes/*.cs"

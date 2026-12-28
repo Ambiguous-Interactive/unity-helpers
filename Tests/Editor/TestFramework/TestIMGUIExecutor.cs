@@ -342,11 +342,16 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                 );
             }
 
-            // Preserve the action’s exception and stack even if IMGUIContainer swallows or wraps it.
-            Exception actionError = null;
+            // Unity 2021.3 and 2022.3 skip EndContainerGUI when a non-layout callback throws.
+            ExceptionDispatchInfo actionError = null;
             bool handlerRan = false;
             Action wrapped = () =>
             {
+                if (actionError != null)
+                {
+                    return;
+                }
+
                 handlerRan = true;
                 try
                 {
@@ -367,8 +372,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                 }
                 catch (Exception e)
                 {
-                    actionError = e;
-                    throw;
+                    actionError = ExceptionDispatchInfo.Capture(e);
                 }
             };
 
@@ -422,6 +426,11 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                 double start = EditorApplication.timeSinceStartup;
                 foreach (Event evt in events)
                 {
+                    if (actionError != null)
+                    {
+                        break;
+                    }
+
                     double elapsed = EditorApplication.timeSinceStartup - start;
                     if (budget.MaxFrames <= passes || budget.MaxSeconds <= elapsed)
                     {
@@ -447,17 +456,9 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                     }
 
                     ++passes;
-                    if (actionError != null)
-                    {
-                        break;
-                    }
                 }
 
-                if (actionError != null)
-                {
-                    ExceptionDispatchInfo.Capture(actionError).Throw();
-                }
-
+                actionError?.Throw();
                 if (!handlerRan)
                 {
                     throw new InvalidOperationException(

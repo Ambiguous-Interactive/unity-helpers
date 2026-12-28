@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
     using System.Collections.Immutable;
     using System.IO;
     using System.Linq;
+    using System.Reflection;
     using System.Reflection.Metadata;
     using System.Reflection.PortableExecutable;
     using System.Runtime.InteropServices;
@@ -50,6 +51,14 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
                 deterministic: true
             );
         private static readonly MetadataReference[] References = CreateReferences();
+        private static readonly string BundledDirectory = Path.Combine(
+            AppContext.BaseDirectory,
+            "BundledReferences"
+        );
+        private static readonly string[] BundledPaths = Directory.GetFiles(
+            BundledDirectory,
+            "*.dll"
+        );
 
         private static IEnumerable<TestCaseData> AttributeCases()
         {
@@ -179,11 +188,30 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
             return false;
         }
 
+        private static HashSet<string> PublicTypeDefinitions(string path)
+        {
+            using FileStream stream = File.OpenRead(path);
+            using PEReader reader = new PEReader(stream);
+            MetadataReader metadata = reader.GetMetadataReader();
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (TypeDefinitionHandle handle in metadata.TypeDefinitions)
+            {
+                TypeDefinition type = metadata.GetTypeDefinition(handle);
+                if ((type.Attributes & TypeAttributes.VisibilityMask) == TypeAttributes.Public)
+                {
+                    names.Add(
+                        metadata.GetString(type.Namespace) + "." + metadata.GetString(type.Name)
+                    );
+                }
+            }
+            return names;
+        }
+
         private static (CSharpCompilation Compilation, GeneratorDriverRunResult Run) Generate(
             string dependencyAttribute,
             string sourceAttribute,
             string consumerSource = ConsumerSource,
-            string referenceDirectory = null
+            IEnumerable<string> referencePaths = null
         )
         {
             SaveArtifact(
@@ -192,9 +220,9 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
             );
             SaveArtifact("dependency.cs.txt", Encoding.UTF8.GetBytes(dependencyAttribute));
             List<MetadataReference> references = new List<MetadataReference>(References);
-            if (referenceDirectory != null)
+            if (referencePaths != null)
             {
-                foreach (string path in Directory.GetFiles(referenceDirectory, "*.dll"))
+                foreach (string path in referencePaths)
                 {
                     references.Add(MetadataReference.CreateFromFile(path));
                 }
@@ -278,6 +306,7 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
                 generator = FileIdentity(typeof(WProtoGenerator).Assembly.Location),
                 fixture = FileIdentity(typeof(CompilerFloorTests).Assembly.Location),
                 references,
+                bundled = BundledPaths.Select(FileIdentity).ToArray(),
             };
             string path = Path.Combine(EvidenceDirectory, "compiler-inputs.json");
             File.WriteAllText(
@@ -319,6 +348,58 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
             TestContext.Out.WriteLine(typeof(Compilation).Assembly.FullName);
         }
 
+        /// <summary>Checks each bundled DLL for types already defined in .NET Standard 2.1.</summary>
+        [Test]
+        public void BundledAssembliesDoNotRedefinePublicNetStandardTypes()
+        {
+            CollectionAssert.AreEquivalent(
+                new[]
+                {
+                    "Microsoft.Bcl.AsyncInterfaces.dll",
+                    "System.IO.Pipelines.dll",
+                    "System.Text.Encodings.Web.dll",
+                    "System.Text.Json.dll",
+                },
+                BundledPaths.Select(Path.GetFileName)
+            );
+            HashSet<string> framework = PublicTypeDefinitions(
+                Path.Combine(AppContext.BaseDirectory, "NetStandardReferences", "netstandard.dll")
+            );
+            CollectionAssert.Contains(framework, typeof(IAsyncDisposable).FullName);
+            List<string> duplicates = new List<string>();
+            foreach (string path in BundledPaths)
+            {
+                HashSet<string> definitions = PublicTypeDefinitions(path);
+                definitions.IntersectWith(framework);
+                foreach (string name in definitions)
+                {
+                    duplicates.Add(Path.GetFileName(path) + " defines " + name);
+                }
+            }
+            CollectionAssert.IsEmpty(duplicates, string.Join("\n", duplicates));
+        }
+
+        /// <summary>Compiles a consumer that shares the async disposal interface with the JSON writer.</summary>
+        [Test]
+        public void ConsumerSharesAsyncDisposableWithTheBundledJsonWriter()
+        {
+            const string source =
+                "namespace Consumer { using System; using System.Text.Json; using System.Threading.Tasks; "
+                + "public sealed class Resource : IAsyncDisposable { "
+                + "public ValueTask DisposeAsync() => default; "
+                + "public IAsyncDisposable AsResource(Utf8JsonWriter writer) => writer; } }";
+
+            (CSharpCompilation compilation, GeneratorDriverRunResult run) = Generate(
+                string.Empty,
+                string.Empty,
+                source,
+                BundledPaths
+            );
+
+            Emit(compilation);
+            CollectionAssert.IsEmpty(run.Diagnostics);
+        }
+
         [Test]
         public void GeneratedJsonCodeCompilesAgainstTheShippedSystemTextJson()
         {
@@ -332,7 +413,7 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
                 string.Empty,
                 string.Empty,
                 shapes,
-                Path.Combine(AppContext.BaseDirectory, "JsonReferences")
+                new[] { Path.Combine(BundledDirectory, "System.Text.Json.dll") }
             );
 
             Emit(compilation);

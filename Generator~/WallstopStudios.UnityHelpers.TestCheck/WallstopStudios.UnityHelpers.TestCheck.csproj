@@ -115,8 +115,9 @@
     <!--
       `System.Text.Encodings.Web` is bound by Tests/Runtime/Serialization/JsonWriterPoolContractTests.cs
       (JavaScriptEncoder), and its asmdef declares the DLL, so this project must always reference it.
-      `Microsoft.Bcl.AsyncInterfaces` stays RUNTIME-ONLY: no test asmdef declares it, so nothing in
-      `Tests/**` may bind it; `Runtime/**` needs it for IAsyncDisposable in Serializer.cs.
+      `Microsoft.Bcl.AsyncInterfaces` forwards IAsyncDisposable to .NET Standard 2.1.
+      The bundled Utf8JsonWriter still names the forwarding assembly. No test asmdef
+      declares it, so the test assembly probe omits it.
     -->
     <Reference Include="System.Text.Encodings.Web">
       <HintPath>$(RepoRoot)/Runtime/Binaries/System.Text.Encodings.Web.dll</HintPath>
