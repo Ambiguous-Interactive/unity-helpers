@@ -39,6 +39,8 @@ MINIMUM_FPS = 45
 MAXIMUM_BYTES = 2 * 1024 * 1024
 MAXIMUM_WIDTH = 340
 MAXIMUM_PIXELS = 16_000_000
+# More than ten seconds of 1920 x 1080 at 60 fps.
+MAXIMUM_CLIP_PIXELS = 1_500_000_000
 # Browsers play a frame this short, or shorter, for 100 ms.
 THROTTLED_MILLISECONDS = 10
 # A frame this long is a pause, not a part of the movement.
@@ -132,11 +134,15 @@ def decode_clip(data: bytes, kind: str) -> tuple[int, tuple[int, ...]]:
         raise MediaError("the clip has one frame; use a PNG for a side that does not move")
     if image.info.get("loop") != 0:
         raise MediaError("the clip stops after it plays; save it with an endless loop")
+    pixels = 0
     frames: list[int] = []
     for index in range(count):
         image.seek(index)
         # A later frame of a GIF can be larger than the first one.
         check_size(image)
+        pixels += image.width * image.height
+        if pixels > MAXIMUM_CLIP_PIXELS:
+            raise MediaError("the clip has too many pixels; crop it to the change")
         image.load()
         frames.append(round(cast("float", image.info.get("duration", 0))))
         if frames[-1] <= THROTTLED_MILLISECONDS:
@@ -232,19 +238,17 @@ def repository_of(url: str) -> str:
 
 
 def push_url(git: Git, remote: str) -> str:
-    """Find where a push to the remote goes, which can differ from a fetch."""
+    """Ask Git where a push goes. Its settings can name another repository than for a fetch."""
     if REMOTE_URL.fullmatch(remote) is not None:
         return remote
-    settings = git.run("config", "--null", "--list").split("\0")
-    for key in ("pushurl", "url"):
-        prefix = f"remote.{remote}.{key}\n"
-        urls = [text.removeprefix(prefix) for text in settings if text.startswith(prefix)]
-        if len(urls) > 1:
-            raise MediaError(f"the remote {remote} pushes to several places; name one URL")
-        if urls:
-            return urls[0]
-    # The value could be an address that holds a password, so do not repeat it.
-    raise MediaError("there is no remote with that name")
+    try:
+        urls = git.run("remote", "get-url", "--push", "--all", remote).splitlines()
+    except MediaError:
+        # The value could be an address that holds a password, so do not repeat it.
+        raise MediaError("there is no remote with that name") from None
+    if len(urls) != 1:
+        raise MediaError(f"the remote {remote} pushes to several places; name one URL")
+    return urls[0]
 
 
 def linked_repository(git: Git, pushed: str, commit: str) -> str:
@@ -259,7 +263,7 @@ def linked_repository(git: Git, pushed: str, commit: str) -> str:
             "ls-remote", f"https://github.com/{named}", f"refs/heads/{BRANCH}"
         ):
             return named
-    except (KeyError, OSError, ValueError, MediaError):
+    except (KeyError, OSError, TypeError, ValueError, MediaError):
         return pushed
     return pushed
 

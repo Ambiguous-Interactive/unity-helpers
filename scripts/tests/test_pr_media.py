@@ -9,12 +9,14 @@ import subprocess
 import sys
 import zlib
 from pathlib import Path
+from typing import cast
 
 import pytest
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pr_media as media
+from push_validation import child_environment
 
 REPOSITORY = "https://github.com/example/project"
 NAMED_REPOSITORY = "https://github.com/example/named"
@@ -176,6 +178,17 @@ def test_refuses_a_file_that_was_cut_short(tmp_path: Path, kind: str, data: byte
             media.read_media(path)
 
 
+def test_refuses_a_clip_with_too_many_pixels(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = write(tmp_path, "clip.webp", webp([17] * 30))
+    monkeypatch.setattr(media, "MAXIMUM_CLIP_PIXELS", 30 * 64)
+    media.read_media(path)
+    monkeypatch.setattr(media, "MAXIMUM_CLIP_PIXELS", 30 * 64 - 1)
+    with pytest.raises(media.MediaError, match="too many pixels"):
+        media.read_media(path)
+
+
 def test_reports_every_bad_file_at_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     slow = write(tmp_path, "slow.gif", gif([5] * 30))
     missing = tmp_path / "missing.png"
@@ -209,6 +222,10 @@ def no_caller_folder(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("INIT_CWD", raising=False)
 
 
+def hosted(tmp_path: Path, name: str = "example/project") -> Path:
+    return tmp_path / "github" / f"{name}.git"
+
+
 @pytest.fixture
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Make a repository whose GitHub remote is really a local folder."""
@@ -217,13 +234,17 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.setenv(f"GIT_COMMITTER_{key}", value)
     for scope in ("GLOBAL", "SYSTEM"):
         monkeypatch.setenv(f"GIT_CONFIG_{scope}", str(write(tmp_path, scope, b"")))
-    remote = tmp_path / "remote.git"
+    # Git turns gh: into the GitHub address, and then finds that address in a local folder.
+    for address, short in (
+        ("https://github.com/", "gh:"),
+        (f"{(tmp_path / 'github').as_uri()}/", "https://github.com/"),
+    ):
+        git(tmp_path, "config", "--global", f"url.{address}.insteadOf", short)
+    git(tmp_path, "init", "--quiet", "--bare", str(hosted(tmp_path)))
     root = tmp_path / "project"
     root.mkdir()
-    git(tmp_path, "init", "--quiet", "--bare", str(remote))
     git(root, "init", "--quiet")
-    git(root, "remote", "add", "origin", f"{REPOSITORY}.git")
-    git(root, "config", f"url.{remote.as_uri()}.insteadOf", f"{REPOSITORY}.git")
+    git(root, "remote", "add", "origin", "gh:example/project.git")
     write(root, "source.txt", b"source\n")
     git(root, "add", "source.txt")
     git(root, "commit", "--quiet", "-m", "Add source")
@@ -238,18 +259,20 @@ def git(root: Path, *arguments: str) -> str:
         check=True,
         capture_output=True,
         text=True,
+        # A Git hook names its own repository, which these commands must not change.
+        env=child_environment(),
     )
     return result.stdout.strip()
 
 
 def posted(root: Path, commit: str) -> list[str]:
-    return git(root.parent / "remote.git", "ls-tree", "-r", "--name-only", commit).splitlines()
+    return git(hosted(root.parent), "ls-tree", "-r", "--name-only", commit).splitlines()
 
 
 def test_posts_a_table_that_later_posts_cannot_change(project: Path, tmp_path: Path) -> None:
     before = write(tmp_path, "before.png", png(width=200))
     after = write(tmp_path, "after.webp", webp([17] * 30, width=900))
-    remote = tmp_path / "remote.git"
+    remote = hosted(tmp_path)
 
     first = media.post(project, "origin", "drag", [["Drag X", str(before), str(after)]])
     commit = git(remote, "rev-parse", media.BRANCH)
@@ -282,10 +305,8 @@ def test_adds_to_a_branch_this_clone_has_never_seen(project: Path, tmp_path: Pat
     media.post(project, "origin", "first", row)
 
     other = tmp_path / "other"
-    remote = tmp_path / "remote.git"
     git(tmp_path, "init", "--quiet", str(other))
-    git(other, "remote", "add", "shared", f"{REPOSITORY}.git")
-    git(other, "config", f"url.{remote.as_uri()}.insteadOf", f"{REPOSITORY}.git")
+    git(other, "remote", "add", "shared", "gh:example/project.git")
     media.post(other, "shared", "second", row)
 
     assert posted(project, media.BRANCH) == ["README.md", "first/after.png", "second/after.png"]
@@ -327,7 +348,7 @@ def test_keeps_pictures_that_someone_else_posts_meanwhile(
 ) -> None:
     after = write(tmp_path, "after.png", png())
     media.post(project, "origin", "first", [["Label", media.NOTHING, str(after)]])
-    remote = tmp_path / "remote.git"
+    remote = hosted(tmp_path)
     run = media.Git.run
 
     def run_after_a_rival(
@@ -350,29 +371,37 @@ def test_keeps_pictures_that_someone_else_posts_meanwhile(
 
 def test_shows_what_git_says_about_a_branch_it_cannot_write(project: Path, tmp_path: Path) -> None:
     commit = git(project, "rev-parse", "HEAD")
-    remote = (tmp_path / "remote.git").as_uri()
+    remote = hosted(tmp_path).as_uri()
     git(project, "push", "--quiet", remote, f"{commit}:refs/heads/{media.BRANCH}/other")
     after = write(tmp_path, "after.png", png())
     with pytest.raises(media.MediaError, match=r"run the command again\n(.*\n)*.*cannot lock ref"):
         media.post(project, "origin", "topic", [["Label", media.NOTHING, str(after)]])
 
 
-def test_uses_the_repository_that_receives_the_push(project: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "setting",
+    [
+        ("remote.origin.pushurl", "gh:someone/fork.git"),
+        ("url.https://github.com/someone/fork.git.pushInsteadOf", "gh:example/project.git"),
+    ],
+)
+def test_uses_the_repository_that_receives_the_push(
+    setting: tuple[str, str], project: Path, tmp_path: Path
+) -> None:
     after = write(tmp_path, "after.png", png())
     row = [["Label", media.NOTHING, str(after)]]
     media.post(project, "origin", "upstream", row)
-    upstream = git(tmp_path / "remote.git", "rev-parse", media.BRANCH)
+    upstream = git(hosted(tmp_path), "rev-parse", media.BRANCH)
 
-    fork = "https://github.com/someone/fork"
-    local = tmp_path / "fork.git"
-    git(tmp_path, "init", "--quiet", "--bare", str(local))
-    git(project, "config", "remote.origin.pushurl", fork)
-    git(project, "config", f"url.{local.as_uri()}.insteadOf", fork)
+    fork = hosted(tmp_path, "someone/fork")
+    git(tmp_path, "init", "--quiet", "--bare", str(fork))
+    git(project, "config", *setting)
     media.post(project, "origin", "first", row)
-    assert f'src="{fork}/blob/' in media.post(project, "origin", "second", row)
+    table = media.post(project, "origin", "second", row)
+    assert 'src="https://github.com/someone/fork/blob/' in table
 
-    assert git(tmp_path / "remote.git", "rev-parse", media.BRANCH) == upstream
-    names = git(local, "ls-tree", "-r", "--name-only", media.BRANCH).splitlines()
+    assert git(hosted(tmp_path), "rev-parse", media.BRANCH) == upstream
+    names = git(fork, "ls-tree", "-r", "--name-only", media.BRANCH).splitlines()
     assert names == ["README.md", "first/after.png", "second/after.png"]
 
 
@@ -381,7 +410,7 @@ def test_uses_the_repository_that_receives_the_push(project: Path, tmp_path: Pat
     [
         ("missing.git", REPOSITORY),
         ("without-the-new-commit.git", REPOSITORY),
-        ("remote.git", NAMED_REPOSITORY),
+        ("github/example/project.git", NAMED_REPOSITORY),
     ],
 )
 def test_links_the_named_repository_only_when_it_has_the_commit(
@@ -397,9 +426,33 @@ def test_links_the_named_repository_only_when_it_has_the_commit(
     local = (tmp_path / folder).as_uri()
     git(project, "config", "--add", f"url.{local}.insteadOf", NAMED_REPOSITORY)
     media.post(project, "origin", "first", row)
-    git(tmp_path, "clone", "--quiet", "--bare", "remote.git", "without-the-new-commit.git")
+    git(tmp_path, "clone", "--quiet", "--bare", str(hosted(tmp_path)), "without-the-new-commit.git")
 
     assert f'src="{linked}/blob/' in media.post(project, "origin", "second", row)
+
+
+@pytest.mark.parametrize("package", [b'{"repository": "github:example/other"}', b"[]", b"{"])
+def test_links_the_push_target_when_the_package_names_no_url(
+    package: bytes, project: Path, tmp_path: Path
+) -> None:
+    write(project, "package.json", package)
+    after = write(tmp_path, "after.png", png())
+    text = media.post(project, "origin", "topic", [["Label", media.NOTHING, str(after)]])
+    assert f'src="{REPOSITORY}/blob/' in text
+
+
+def test_never_changes_the_repository_of_a_git_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    caller = tmp_path / "caller"
+    git(tmp_path, "init", "--quiet", str(caller))
+    monkeypatch.setenv("GIT_DIR", str(caller / ".git"))
+    before = (caller / ".git/config").read_bytes()
+    project = cast("Path", request.getfixturevalue("project"))
+    after = write(tmp_path, "after.png", png())
+    media.post(project, "origin", "topic", [["Label", media.NOTHING, str(after)]])
+    assert (caller / ".git/config").read_bytes() == before
+    assert list((caller / ".git/refs/heads").iterdir()) == []
 
 
 def test_accepts_a_url_and_a_label_with_quotes(project: Path, tmp_path: Path) -> None:
@@ -489,7 +542,7 @@ def test_posts_nothing_when_one_part_is_wrong(
     captured = capsys.readouterr()
     assert captured.out == ""
     assert reason in captured.err
-    assert git(tmp_path / "remote.git", "branch", "--list") == ""
+    assert git(hosted(tmp_path), "branch", "--list") == ""
 
 
 def test_explains_a_failed_push(
@@ -497,7 +550,7 @@ def test_explains_a_failed_push(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    shutil.rmtree(tmp_path / "remote.git")
+    shutil.rmtree(hosted(tmp_path))
     after = write(tmp_path, "after.png", png())
     arguments = [
         "post",

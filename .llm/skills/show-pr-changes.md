@@ -64,7 +64,8 @@ writes a PNG. It needs a graphics device, so CI cannot run it. It is internal to
 
 1. Write a temporary test in `Tests/Editor/Capture`. Do not commit it.
 2. Run it with [unity-mcp-fixture-runner](./unity-mcp-fixture-runner.md) for the after side.
-3. Commit your work. Then load the old code with
+3. Commit your work. Stop if `git status --porcelain -- Runtime Editor` still lists a file: the
+   next command overwrites edits that are not in a commit. Then load the old code with
    `git restore --source=<base> --staged --worktree -- Runtime Editor`. Keep `Tests`, because the
    harness must stay the same.
 4. Wait until Unity compiles without errors, then run the test again for the before side. After a

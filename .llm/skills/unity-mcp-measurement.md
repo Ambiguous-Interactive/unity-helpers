@@ -28,7 +28,8 @@ let it decide whether the platform can be measured, rather than asserting the su
   and would have shipped. Take **best of three trials** on each side, and gate each measurement on
   the loaded assembly actually being the variant under test -- probe for a member only that variant
   has and refuse to print numbers otherwise. For a before/after, that means checking the old sources
-  out (`git restore --source=<base> --staged --worktree -- Runtime Editor`), confirming the _old_ symbol is the loaded one, and
+  out (`git restore --source=<base> --staged --worktree -- Runtime Editor`, only after
+  `git status --porcelain -- Runtime Editor` lists nothing), confirming the _old_ symbol is the loaded one, and
   measuring it the same way rather than trusting a figure recorded earlier.
 - **Heap and thread-byte probes do not establish allocation.** Session 215
   said the counters "are not implemented on this Mono"; session 216 refuted that. They are
