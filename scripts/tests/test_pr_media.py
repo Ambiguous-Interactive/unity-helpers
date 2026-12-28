@@ -69,6 +69,15 @@ def raw_png(width: int, height: int, packed: bytes) -> bytes:
     )
 
 
+def repeated_gif(times: int) -> bytes:
+    """Store each picture several times, as a converter does that raises the frame rate."""
+    data = gif([2] * 24)
+    header, *frames = data[:-1].split(b"\x21\xf9\x04")
+    assert len(frames) == 24
+    kept = [frame for frame in frames[::times] for _ in range(times)]
+    return header + b"".join(b"\x21\xf9\x04" + frame for frame in kept) + b";"
+
+
 def growing_gif() -> bytes:
     """Place the second of two frames far outside the picture that the file starts with."""
     data = bytearray(gif([2, 2]))
@@ -125,6 +134,10 @@ def test_accepts_stills_and_fast_clips(
         ("many-stops.webp", webp([17, 300] * 10), "hardly moves"),
         ("quick-stop.webp", webp([*[17] * 8, 299, *[17] * 8]), "plays at 28 fps"),
         ("slow-middle.webp", webp([*[17] * 30, *[100] * 5, *[17] * 5]), "plays at 36 fps"),
+        ("slow-end.webp", webp([*[17] * 30, 500, *[40] * 6]), "plays at 25 fps"),
+        ("short-end.webp", webp([*[17] * 30, 500, *[17] * 5]), "hardly moves"),
+        ("doubled.gif", repeated_gif(2), "plays at 25 fps"),
+        ("frozen.gif", repeated_gif(24), "hardly moves"),
         ("stutter.webp", webp([17, 17, 100] * 10), "plays at 23 fps"),
         ("one-frame.webp", webp([17]), "use a PNG for a side that does not move"),
         ("one-frame.gif", gif([2]), "use a PNG for a side that does not move"),
@@ -480,6 +493,16 @@ def test_refuses_an_unclear_remote(
     after = write(tmp_path, "after.png", png())
     with pytest.raises(media.MediaError, match=reason):
         media.post(project, remote, "topic", [["Label", media.NOTHING, str(after)]])
+
+
+def test_refuses_an_address_that_a_push_changes(project: Path, tmp_path: Path) -> None:
+    git(project, "config", "url.https://github.com/someone/fork.pushInsteadOf", REPOSITORY)
+    git(tmp_path, "init", "--quiet", "--bare", str(hosted(tmp_path, "example/other")))
+    after = write(tmp_path, "after.png", png())
+    row = [["Label", media.NOTHING, str(after)]]
+    with pytest.raises(media.MediaError, match="pushInsteadOf"):
+        media.post(project, REPOSITORY, "topic", row)
+    assert media.post(project, "https://github.com/example/other", "topic", row)
 
 
 def test_does_not_repeat_a_password(project: Path, tmp_path: Path) -> None:

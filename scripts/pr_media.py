@@ -89,20 +89,24 @@ class Row:
     after: Media
 
 
-def movement(frames: Sequence[int]) -> list[int]:
-    """Leave out the stops, which encoders store as one long frame. The ends may hold still."""
-    return [frame for frame in frames[1:-1] if frame < STOP_MILLISECONDS]
+def movements(frames: Sequence[int]) -> list[list[int]]:
+    """Split a clip at its stops. The first and the last frame may hold still."""
+    parts: list[list[int]] = [[]]
+    for frame in frames[1:-1]:
+        if frame < STOP_MILLISECONDS:
+            parts[-1].append(frame)
+        else:
+            parts.append([])
+    return [part for part in parts if part]
 
 
 def frames_per_second(frames: Sequence[int]) -> float:
-    moving = movement(frames)
-    return 1000 * len(moving) / sum(moving)
+    """Return the speed of the slowest movement."""
+    return min(1000 * len(part) / sum(part) for part in movements(frames))
 
 
 def check_speed(frames: Sequence[int]) -> None:
-    moving = len(movement(frames))
-    stops = len(frames[1:-1]) - moving
-    if moving < MINIMUM_MOVING_FRAMES * (1 + stops):
+    if min(map(len, movements(frames)), default=0) < MINIMUM_MOVING_FRAMES:
         raise MediaError("the clip hardly moves; record the movement itself, or use a PNG")
     speed = frames_per_second(frames)
     if speed < MINIMUM_FPS:
@@ -130,7 +134,7 @@ def decode_still(data: bytes) -> int:
 
 
 def decode_clip(data: bytes, kind: str) -> tuple[int, tuple[int, ...]]:
-    """Decode every frame of a clip and return its width and the time of each frame."""
+    """Decode every frame of a clip and return its width and the time of each picture."""
     image = Image.open(io.BytesIO(data), formats=[kind])
     check_size(image)
     count = cast("int", getattr(image, "n_frames", 1))
@@ -139,6 +143,7 @@ def decode_clip(data: bytes, kind: str) -> tuple[int, tuple[int, ...]]:
     if image.info.get("loop") != 0:
         raise MediaError("the clip stops after it plays; save it with an endless loop")
     pixels = 0
+    shown = b""
     frames: list[int] = []
     for index in range(count):
         image.seek(index)
@@ -148,12 +153,18 @@ def decode_clip(data: bytes, kind: str) -> tuple[int, tuple[int, ...]]:
         if pixels > MAXIMUM_CLIP_PIXELS:
             raise MediaError("the clip has too many pixels; crop it to the change")
         image.load()
-        frames.append(round(cast("float", image.info.get("duration", 0))))
-        if frames[-1] <= THROTTLED_MILLISECONDS:
+        duration = round(cast("float", image.info.get("duration", 0)))
+        if duration <= THROTTLED_MILLISECONDS:
             raise MediaError(
                 f"browsers slow down frames of {THROTTLED_MILLISECONDS} ms or less; "
                 "use 17 ms for WebP or 20 ms for GIF"
             )
+        # A repeated picture is not movement, so it only makes the frame before it longer.
+        before, shown = shown, image.convert("RGBA").tobytes()
+        if shown == before:
+            frames[-1] += duration
+        else:
+            frames.append(duration)
         if sum(frames) > MAXIMUM_SECONDS * 1000:
             raise MediaError(f"the clip is over {MAXIMUM_SECONDS} seconds; show only the change")
     return image.width, tuple(frames)
@@ -244,7 +255,14 @@ def repository_of(url: str) -> str:
 def push_url(git: Git, remote: str) -> str:
     """Ask Git where a push goes. Its settings can name another repository than for a fetch."""
     if REMOTE_URL.fullmatch(remote) is not None:
-        return remote.removeprefix("git+")
+        address = remote.removeprefix("git+")
+        for setting in git.run("config", "--null", "--list").split("\0"):
+            key, _, start = setting.partition("\n")
+            if key.endswith(".pushinsteadof") and address.startswith(start):
+                raise MediaError(
+                    "a pushInsteadOf setting changes this address; use --remote with a remote's name"
+                )
+        return address
     try:
         urls = git.run("remote", "get-url", "--push", "--all", remote).splitlines()
     except MediaError:
