@@ -1,9 +1,9 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
-#if UNITY_EDITOR
 namespace WallstopStudios.UnityHelpers.Tests.WButton
 {
+#if UNITY_EDITOR
     using System;
     using System.Collections;
     using System.Collections.Generic;
@@ -377,6 +377,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         )]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceivePair), "{\"Key\":0,\"Value\":false}")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveBag), "{\"amount\":0}")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveCode), "\"0\"")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveLetter), "")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveList), "")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullableRange), "")]
@@ -428,6 +429,13 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             {
                 AssertReadsBack(_metadata.Parameters[0].ParameterType.GetElementType(), shown);
             }
+        }
+
+        [TestCase(typeof(WButtonLootValue), "{\"Items\":[1]}")]
+        [TestCase(typeof(WButtonChestValue), "{\"Items\":[1],\"Tags\":[2]}")]
+        public void OnlyListsThatTextFillsAreShown(Type type, string text)
+        {
+            AssertReadsBack(type, text);
         }
 
         [Test]
@@ -556,5 +564,5 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             );
         }
     }
-}
 #endif
+}

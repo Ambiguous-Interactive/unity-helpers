@@ -90,6 +90,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         }
 
         [WButton]
+        public void ReceiveCode(WButtonCodeValue value)
+        {
+            Receive(value.number);
+        }
+
+        [WButton]
         public void ReceiveCrop(WButtonCropValue value)
         {
             Receive(value.area);

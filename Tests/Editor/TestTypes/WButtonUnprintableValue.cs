@@ -5,9 +5,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 {
     using System;
 
-    public struct WButtonUnprintableValue
+    public struct WButtonUnprintableValue : IEquatable<WButtonUnprintableValue>
     {
         public int amount;
+
+        public bool Equals(WButtonUnprintableValue other)
+        {
+            return amount == other.amount;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return obj is WButtonUnprintableValue other && Equals(other);
+        }
+
+        public override int GetHashCode()
+        {
+            return amount;
+        }
 
         public override string ToString()
         {

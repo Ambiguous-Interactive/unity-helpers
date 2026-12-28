@@ -318,7 +318,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         }
 
         [Test]
-        public void TypingIntoAMixedNullableEnablesEveryTarget()
+        public void AnEditOfAMixedNullableEnablesEveryTarget()
         {
             Select(nameof(WButtonMixedArgumentsTarget.ReceiveEdited), reversed: false);
             _first.Parameters[0].CurrentValue = new WButtonEditedValue();

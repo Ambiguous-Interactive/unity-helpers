@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Reflection;
@@ -134,9 +135,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             {
                 Type type = value.GetType();
                 string json = JsonSerializer.Serialize(value, type, TextOptions);
-                return type.IsValueType && json[0] == '"'
-                    ? JsonSerializer.Deserialize<string>(json)
-                    : json;
+                if (json[0] != '"')
+                {
+                    return json;
+                }
+
+                string unquoted = JsonSerializer.Deserialize<string>(json);
+                return IsUnquotedText(type, unquoted) ? unquoted : json;
             }
             catch (Exception)
             {
@@ -271,8 +276,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             JsonObjectCreationHandling? handling = property.ObjectCreationHandling
                 ?? type.PreferredPropertyObjectCreationHandling;
             return handling == JsonObjectCreationHandling.Populate
-                && !property.PropertyType.IsValueType
-                && property.PropertyType != typeof(string);
+                && CanGrow(property.PropertyType);
+        }
+
+        // System.Text.Json adds to collections. It leaves arrays, read-only views and other objects as they are.
+        private static bool CanGrow(Type type)
+        {
+            if (type.IsValueType || type.IsArray)
+            {
+                return false;
+            }
+
+            return typeof(ICollection).IsAssignableFrom(type)
+                || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ICollection<>))
+                || ReflectionHelpers.TryGetImplementedGenericInterface(
+                    type,
+                    typeof(ICollection<>),
+                    out _
+                );
         }
 
         // A constructor can set a read-only member, as in Circle.

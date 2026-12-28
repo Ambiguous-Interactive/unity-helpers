@@ -9,6 +9,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
     [JsonObjectCreationHandling(JsonObjectCreationHandling.Populate)]
     public sealed class WButtonChestValue
     {
-        public List<int> Items { get; } = new();
+        public ICollection<int> Items { get; } = new List<int>();
+
+        public HashSet<int> Tags { get; } = new();
+
+        public IReadOnlyList<int> Prices { get; } = new List<int>();
     }
 }

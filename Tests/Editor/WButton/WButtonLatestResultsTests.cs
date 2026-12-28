@@ -1,9 +1,9 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
-#if UNITY_EDITOR
 namespace WallstopStudios.UnityHelpers.Tests.WButton
 {
+#if UNITY_EDITOR
     using System;
     using System.Collections;
     using System.Collections.Generic;
@@ -59,32 +59,40 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         }
 
         [Test]
-        public void AResultOfAnySelectedObjectIsDrawn([Values(0, 1)] int index)
+        public void EachObjectAddsARowUpToTheLimit([Values] bool reversed)
         {
-            Select(2);
-            float withoutResults = MeasureHeight();
+            Select(WButtonGUI.MaxLatestResults + 3);
+            float height = MeasureHeight();
+            int count = _states.Count;
+            for (int added = 0; added < count; ++added)
+            {
+                Add(reversed ? count - 1 - added : added, WButtonResultKind.Success);
+                float grown = MeasureHeight();
 
-            Add(index, WButtonResultKind.Error);
+                // One more row counts the hidden results.
+                if (added <= WButtonGUI.MaxLatestResults)
+                {
+                    Assert.That(grown, Is.GreaterThan(height), $"Result {added + 1}");
+                }
+                else
+                {
+                    Assert.That(grown, Is.EqualTo(height), $"Result {added + 1}");
+                }
 
-            Assert.That(MeasureHeight(), Is.GreaterThan(withoutResults));
+                height = grown;
+            }
         }
 
         [Test]
-        public void ALongSelectionStaysShort()
+        public void AnErrorShowsTheTypeOfItsException()
         {
-            Select(WButtonGUI.MaxLatestResults * 2);
-            for (int index = 0; index <= WButtonGUI.MaxLatestResults; ++index)
-            {
-                Add(index, WButtonResultKind.Success);
-            }
+            Select(2);
+            Add(0, WButtonResultKind.Error);
+            float withoutException = MeasureHeight();
 
-            float oneHidden = MeasureHeight();
-            for (int index = WButtonGUI.MaxLatestResults + 1; index < _states.Count; ++index)
-            {
-                Add(index, WButtonResultKind.Success);
-            }
+            Add(0, WButtonResultKind.Error, new InvalidOperationException());
 
-            Assert.That(MeasureHeight(), Is.EqualTo(oneHidden));
+            Assert.That(MeasureHeight(), Is.GreaterThan(withoutException));
         }
 
         [Test]
@@ -131,11 +139,18 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             _editor = Track(Editor.CreateEditor(targets.ToArray<UnityEngine.Object>()));
         }
 
-        private void Add(int index, WButtonResultKind kind)
+        private void Add(int index, WButtonResultKind kind, Exception exception = null)
         {
             _states[index]
                 .AddResult(
-                    new WButtonResultEntry(kind, DateTime.UtcNow, null, nameof(kind), null),
+                    new WButtonResultEntry(
+                        kind,
+                        DateTime.UtcNow,
+                        null,
+                        nameof(kind),
+                        null,
+                        exception
+                    ),
                     historyCapacity: 5
                 );
         }
@@ -171,5 +186,5 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             return height;
         }
     }
-}
 #endif
+}
