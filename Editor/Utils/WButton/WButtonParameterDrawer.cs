@@ -194,6 +194,26 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 return DrawArrayField(label, effectiveType, states, parameterIndex);
             }
 
+            if (
+                1 < states.Length
+                && WButtonComponentDrawer.TryGetDefault(effectiveType, out object defaultValue)
+            )
+            {
+                if (nullableEnabled)
+                {
+                    ReplaceNullValues(states, parameterIndex, defaultValue);
+                }
+
+                bool componentChanged = WButtonComponentDrawer.Draw(
+                    label,
+                    effectiveType,
+                    states,
+                    parameterIndex,
+                    WButtonComponentDrawer.WholeValue
+                );
+                return componentChanged || nullableEnabled;
+            }
+
             object newValue;
             string newDraft = null;
             bool changed;
@@ -491,14 +511,34 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 return anyChanged;
             }
 
+            bool drawComponents =
+                1 < states.Length && WButtonComponentDrawer.TryGetDefault(elementType, out _);
             int valueLength = value.Length;
             for (int elementIndex = 0; elementIndex < valueLength; ++elementIndex)
             {
-                object elementValue = value.GetValue(elementIndex);
                 GUIContent elementLabel = ElementLabelCache.GetOrAdd(
                     elementIndex,
                     static idx => new GUIContent($"Element {idx}")
                 );
+                if (drawComponents)
+                {
+                    if (
+                        WButtonComponentDrawer.Draw(
+                            elementLabel,
+                            elementType,
+                            states,
+                            parameterIndex,
+                            elementIndex
+                        )
+                    )
+                    {
+                        anyChanged = true;
+                    }
+
+                    continue;
+                }
+
+                object elementValue = value.GetValue(elementIndex);
                 object updatedElement;
                 string updatedText = null;
                 bool elementChanged;
