@@ -129,19 +129,92 @@ head still load with their spare capacity, subject to
 `SerializationCapacityLimits.MaximumRestoredCapacity`. A null root deque or cyclic buffer
 writes an empty payload.
 
-When saving byte buffers, use the concrete type and record which backend wrote the file.
-The typed protobuf-net wrapper stores raw bytes. The generated wrapper packs integers.
-The encodings can overlap. For example, the raw bytes `80 01` represent two items, but the
-packed reader sees one item with value 128. To migrate a typed save, keep a backup, read
-it with the original backend and verify the items before saving with the new backend.
-
-The protobuf-net fallback for `object` or interface writes stores individual integer
-fields. The typed protobuf-net wrapper can reject these files. Keep the originals and
-verify the item count and contents with a reader that supports those fields before
-migrating. See [the byte buffer compatibility issue](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1796).
-
 A save in the older layout whose item count does not match its items is refused. A save that was cut
 short cannot always be recognized, so it can load with missing items.
+
+### Migrate byte collection saves
+
+**Keep the original file and identify its writer before converting it.** The same root
+message `0A 02 80 01 10 03` can mean two bytes `[128, 1]` or one byte `[128]`, both
+with capacity three. A successful decode cannot tell you which interpretation is right.
+Identify the collection and writer from the save version, original build and call site.
+The value of `forceRuntimeType` alone cannot identify the encoding. If the source is
+unknown, retain the backup and verify the contents with the original build.
+
+`ProtoByteCollectionMigration` (unreleased) reads these three `CyclicBuffer<byte>` and
+`Deque<byte>` root layouts in regular and `WALLSTOP_PROTO_ONLY` builds. It leaves the
+existing `Serializer` readers and writers unchanged. Pass the `ProtoByteCollectionEncoding`
+that matches the original save.
+
+| Writer                                                                                              | Encoding            |
+| --------------------------------------------------------------------------------------------------- | ------------------- |
+| Typed protobuf-net wrapper with a byte string in field 1                                            | `RawBytes`          |
+| Generated wrapper with packed field 1, including registered writes through `object` or an interface | `PackedVarints`     |
+| Direct protobuf-net fields, including fallback through `object` or an interface                     | `IndividualVarints` |
+
+Version 3.3.0 also wrote individual fields for typed byte collections. Use
+`IndividualVarints` for those files. The typed wrapper reader can reject them.
+Pass only the written portion of a reusable buffer, such as `storage.AsSpan(0, written)`.
+
+The example limits input to 64 KiB and 16,384 items. Choose limits for your save format.
+Naming these concrete types in your code can register their generated writers in the
+new build. Test the new writer before converting any saves.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.DataStructure;
+using WallstopStudios.UnityHelpers.Core.Serialization;
+using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
+
+public static class ByteSaveRecovery
+{
+    private static readonly WProtoReadLimits Limits =
+        new WProtoReadLimits(maximumMessageBytes: 65536).WithCollectionElementCount(16384);
+
+    public static CyclicBuffer<byte> ReadHistory(
+        ReadOnlySpan<byte> payload, ProtoByteCollectionEncoding source, int? expectedCount)
+    {
+        return ProtoByteCollectionMigration.TryReadCyclicBuffer(
+            payload, source, out byte[] items, out int capacity, expectedCount, Limits)
+            ? new CyclicBuffer<byte>(capacity, items)
+            : null;
+    }
+
+    public static Deque<byte> ReadQueue(
+        ReadOnlySpan<byte> payload, ProtoByteCollectionEncoding source, int? expectedCount)
+    {
+        if (!ProtoByteCollectionMigration.TryReadDeque(
+            payload, source, out byte[] items, out int capacity, expectedCount, Limits))
+        {
+            return null;
+        }
+
+        Deque<byte> deque = new Deque<byte>(capacity);
+        foreach (byte item in items)
+        {
+            deque.PushBack(item);
+        }
+        return deque;
+    }
+}
+```
+
+The methods return the bytes in logical order, even after wrapping. A deque's spare capacity
+is subject to `SerializationCapacityLimits.MaximumRestoredCapacity`. A cyclic buffer retains
+its logical capacity and grows storage as items arrive. A typed wrapper always gets room
+for every delivered item. Individual fields must agree with their saved count and capacity.
+Each item consumes one collection element and one decoded byte from the optional limits.
+
+A failed read returns `false`, null items and zero capacity. Empty input can mean either
+a null root or a zero-capacity cyclic buffer, so migration refuses it. An individual-field
+cyclic buffer cut off after its capacity looks like a valid empty buffer. Supply an
+independent `expectedCount` when available, otherwise pass `null`.
+
+Check any checksum and the recovered values. Write a separate file with the concrete
+collection type and record the new encoding. Read it with the target build and verify its
+capacity, order and contents before replacing the original.
 
 ### Protobuf equality and hashing
 
@@ -544,6 +617,24 @@ int length = Serializer.JsonSerializeFast(networkMessage, ref buffer);
 | Read-only scalars     | ✅            | ❌       |
 | Reference handling    | Safe          | Disabled |
 | Unity type converters | ✅            | ✅       |
+
+### Keeping Unity fields in JSON saves
+
+For a plain save class, `[SerializeField]` tells Unity to persist a field. Add `[JsonInclude]`
+to include a private or internal field in the default JSON contract. Without it, `Serializer`
+skips the value when loading an old save and omits it on the next write. Normal and Pretty
+include public fields by default. Fast and FastPOCO need `[JsonInclude]` even on public fields.
+
+To move a public `level` field to a private `_currentLevel` field, keep the old JSON key with
+`[SerializeField, JsonInclude, JsonPropertyName("level")] private int _currentLevel;`.
+Import `System.Text.Json.Serialization` for the JSON attributes. If Unity assets also store
+the old name, add `[FormerlySerializedAs("level")]` from `UnityEngine.Serialization` too.
+For a field you want to keep out of JSON, use `[JsonIgnore]`.
+
+Check a copy of an old save before overwriting it. Load `{"level":95}`, verify the value
+is 95, increment it and check that the next save contains `"level":96`. For a stripped player,
+preserve members used through reflection and run this check in the player. If a previous write
+already dropped the key, recover the value from a backup.
 
 ### Read-Only Data in Fast Mode
 
