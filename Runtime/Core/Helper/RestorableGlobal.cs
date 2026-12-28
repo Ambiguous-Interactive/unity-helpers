@@ -475,10 +475,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             Exception writeFailure
         )
         {
-            // A setter can throw after it assigns. Then the value may be another writer's, not this borrow's.
-            // Do not ask the caller's comparer: it can borrow, and while the setter keeps throwing, each of
-            // those releases would come back here. The cost: default equality calls equal copies different,
-            // so an outside write can be lost when the setter assigns such a copy and then throws.
+            /*
+                A setter can throw after it assigns. Then the value may be another writer's, not this borrow's.
+                Do not ask the caller's comparer: it can borrow, and while the setter keeps throwing, each of
+                those releases would come back here. The cost: default equality calls equal copies different,
+                so an outside write can be lost when the setter assigns such a copy and then throws.
+            */
             if (
                 TryReadForNewest(slot, identifier, out T current)
                 && !IsSameByDefault(current, restore)

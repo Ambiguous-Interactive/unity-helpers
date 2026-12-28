@@ -64,7 +64,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         }
 
         [WButton]
-        public void ReceivePoint(Point value)
+        public void ReceiveRange(RangeInt value)
         {
             Receive(value);
         }
@@ -88,7 +88,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         }
 
         [WButton]
-        public void ReceiveDefaultPoint(Point value = default)
+        public void ReceiveDefaultRange(RangeInt value = default)
         {
             Receive(value);
         }
@@ -103,11 +103,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         {
             ++calls;
             received = value;
-        }
-
-        public struct Point
-        {
-            public int x;
         }
     }
 }

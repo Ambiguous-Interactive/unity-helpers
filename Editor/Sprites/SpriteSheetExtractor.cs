@@ -5827,8 +5827,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int regeneratedCount = 0;
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
-                // A sheet with some settings of its own follows the global values of the others.
-                // New sprites lose the user's choices, so sheets that the edit does not reach keep theirs.
+                /*
+                    A sheet with some settings of its own follows the global values of the others.
+                    New sprites lose the user's choices, so sheets that the edit does not reach keep theirs.
+                */
                 if (IsEntryStale(entry))
                 {
                     if (DiagnosticsEnabled)

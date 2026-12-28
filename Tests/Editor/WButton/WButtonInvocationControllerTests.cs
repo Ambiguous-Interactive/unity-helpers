@@ -56,8 +56,8 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 Guid.Empty
             ).SetName("Untouched.Guid.PassesEmpty");
             yield return new TestCaseData(
-                nameof(WButtonUntouchedArgumentsTarget.ReceivePoint),
-                new WButtonUntouchedArgumentsTarget.Point()
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveRange),
+                new RangeInt()
             ).SetName("Untouched.Struct.PassesItsDefault");
             yield return new TestCaseData(
                 nameof(WButtonUntouchedArgumentsTarget.ReceiveNullable),
@@ -72,8 +72,8 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 Vector3.zero
             ).SetName("Untouched.Vector3DeclaredDefault.PassesZero");
             yield return new TestCaseData(
-                nameof(WButtonUntouchedArgumentsTarget.ReceiveDefaultPoint),
-                new WButtonUntouchedArgumentsTarget.Point()
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveDefaultRange),
+                new RangeInt()
             ).SetName("Untouched.StructDeclaredDefault.PassesItsDefault");
             yield return new TestCaseData(
                 nameof(WButtonUntouchedArgumentsTarget.ReceiveOptionalCurve),
