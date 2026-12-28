@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
 #if UNITY_EDITOR
     using System;
     using System.Collections;
+    using System.Collections.Generic;
     using System.Reflection;
     using System.Runtime.ExceptionServices;
     using NUnit.Framework;
@@ -146,7 +147,13 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
             yield break;
         }
 
-        internal static IEnumerator RunMouseDrag(Action action, Vector2 start, Vector2 end)
+        // Dragging a number's label needs two drag events: Unity spends the first on leaving its dead zone.
+        internal static IEnumerator RunMouseDrag(
+            Action action,
+            Vector2 start,
+            Vector2 end,
+            int dragEvents = 1
+        )
         {
             if (action == null)
             {
@@ -168,29 +175,37 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
                 action();
             }
 
-            Event[] events =
+            List<Event> events = new()
             {
                 new Event { type = EventType.Layout },
                 CreateMouseDownEvent(start),
-                new Event
-                {
-                    type = EventType.MouseDrag,
-                    mousePosition = end,
-                    delta = end - start,
-                    button = 0,
-                },
+            };
+            for (int index = 0; index < dragEvents; ++index)
+            {
+                events.Add(
+                    new Event
+                    {
+                        type = EventType.MouseDrag,
+                        mousePosition = end,
+                        delta = end - start,
+                        button = 0,
+                    }
+                );
+            }
+
+            events.Add(
                 new Event
                 {
                     type = EventType.MouseUp,
                     mousePosition = end,
                     button = 0,
-                },
-                new Event { type = EventType.Repaint },
-            };
+                }
+            );
+            events.Add(new Event { type = EventType.Repaint });
             Execute(
                 RunAtRequestedPosition,
                 TestIMGUIExecutorBudget.Default,
-                events,
+                events.ToArray(),
                 overrideMouseDownPosition: true,
                 mouseDownPosition: start,
                 strictLogs: false

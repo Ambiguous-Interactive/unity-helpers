@@ -19,6 +19,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
         private const float ComponentLabelWidth = 13f;
         private const float ComponentSpacing = 4f;
+        private const float NarrowRowLabelWidth = 60f;
+
+        // Unity gives a pair of components the width that it gives two of three.
+        private const int ColumnsForPairs = 3;
 
         private static readonly GUIContent BlankLabel = new(" ");
         private static readonly GUIContent[] VectorLabels =
@@ -36,49 +40,46 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             new("H"),
         };
         private static readonly GUIContent[] BoundsRows = { new("Center"), new("Extents") };
+        private static readonly GUIContent[] BoundsIntRows = { new("Position"), new("Size") };
 
         private static readonly Dictionary<Type, Layout> Layouts = new()
         {
-            [typeof(Vector2)] = new Layout(
+            [typeof(Vector2)] = new Layout<Vector2>(
                 Vector2.zero,
                 2,
-                static (value, index) => ((Vector2)value)[index],
-                static (value, index, component) =>
+                static (vector, index) => vector[index],
+                static (vector, index, component) =>
                 {
-                    Vector2 vector = (Vector2)value;
                     vector[index] = (float)component;
                     return vector;
                 }
             ),
-            [typeof(Vector3)] = new Layout(
+            [typeof(Vector3)] = new Layout<Vector3>(
                 Vector3.zero,
                 3,
-                static (value, index) => ((Vector3)value)[index],
-                static (value, index, component) =>
+                static (vector, index) => vector[index],
+                static (vector, index, component) =>
                 {
-                    Vector3 vector = (Vector3)value;
                     vector[index] = (float)component;
                     return vector;
                 }
             ),
-            [typeof(Vector4)] = new Layout(
+            [typeof(Vector4)] = new Layout<Vector4>(
                 Vector4.zero,
                 4,
-                static (value, index) => ((Vector4)value)[index],
-                static (value, index, component) =>
+                static (vector, index) => vector[index],
+                static (vector, index, component) =>
                 {
-                    Vector4 vector = (Vector4)value;
                     vector[index] = (float)component;
                     return vector;
                 }
             ),
-            [typeof(Vector2Int)] = new Layout(
+            [typeof(Vector2Int)] = new Layout<Vector2Int>(
                 Vector2Int.zero,
                 2,
-                static (value, index) => ((Vector2Int)value)[index],
-                static (value, index, component) =>
+                static (vector, index) => vector[index],
+                static (vector, index, component) =>
                 {
-                    Vector2Int vector = (Vector2Int)value;
                     vector[index] = (int)component;
                     return vector;
                 }
@@ -86,13 +87,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             {
                 IsInteger = true,
             },
-            [typeof(Vector3Int)] = new Layout(
+            [typeof(Vector3Int)] = new Layout<Vector3Int>(
                 Vector3Int.zero,
                 3,
-                static (value, index) => ((Vector3Int)value)[index],
-                static (value, index, component) =>
+                static (vector, index) => vector[index],
+                static (vector, index, component) =>
                 {
-                    Vector3Int vector = (Vector3Int)value;
                     vector[index] = (int)component;
                     return vector;
                 }
@@ -101,24 +101,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 IsInteger = true,
             },
             // Each target's rotation is normalized after an edit, as it is for a single selection.
-            [typeof(Quaternion)] = new Layout(
+            [typeof(Quaternion)] = new Layout<Quaternion>(
                 Quaternion.identity,
                 4,
-                static (value, index) => ((Quaternion)value)[index],
-                static (value, index, component) =>
+                static (rotation, index) => rotation[index],
+                static (rotation, index, component) =>
                 {
-                    Quaternion rotation = (Quaternion)value;
                     rotation[index] = (float)component;
                     return rotation.normalized;
                 }
             ),
-            [typeof(Rect)] = new Layout(
+            [typeof(Rect)] = new Layout<Rect>(
                 new Rect(),
                 2,
-                static (value, index) => ToVector((Rect)value)[index],
-                static (value, index, component) =>
+                static (rect, index) => ToVector(rect)[index],
+                static (rect, index, component) =>
                 {
-                    Vector4 vector = ToVector((Rect)value);
+                    Vector4 vector = ToVector(rect);
                     vector[index] = (float)component;
                     return new Rect(vector.x, vector.y, vector.z, vector.w);
                 }
@@ -127,17 +126,38 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 Labels = RectLabels,
                 Rows = 2,
             },
-            [typeof(Bounds)] = new Layout(
+            [typeof(RectInt)] = new Layout<RectInt>(
+                new RectInt(),
+                2,
+                static (rect, index) => index < 2 ? rect.position[index] : rect.size[index - 2],
+                static (rect, index, component) =>
+                {
+                    Vector2Int position = rect.position;
+                    Vector2Int size = rect.size;
+                    if (index < 2)
+                    {
+                        position[index] = (int)component;
+                    }
+                    else
+                    {
+                        size[index - 2] = (int)component;
+                    }
+
+                    return new RectInt(position, size);
+                }
+            )
+            {
+                IsInteger = true,
+                Labels = RectLabels,
+                Rows = 2,
+            },
+            [typeof(Bounds)] = new Layout<Bounds>(
                 new Bounds(),
                 3,
-                static (value, index) =>
+                static (bounds, index) =>
+                    index < 3 ? bounds.center[index] : bounds.extents[index - 3],
+                static (bounds, index, component) =>
                 {
-                    Bounds bounds = (Bounds)value;
-                    return index < 3 ? bounds.center[index] : bounds.extents[index - 3];
-                },
-                static (value, index, component) =>
-                {
-                    Bounds bounds = (Bounds)value;
                     Vector3 center = bounds.center;
                     Vector3 extents = bounds.extents;
                     if (index < 3)
@@ -154,6 +174,32 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             )
             {
                 RowLabels = BoundsRows,
+                Rows = 2,
+            },
+            [typeof(BoundsInt)] = new Layout<BoundsInt>(
+                new BoundsInt(),
+                3,
+                static (bounds, index) =>
+                    index < 3 ? bounds.position[index] : bounds.size[index - 3],
+                static (bounds, index, component) =>
+                {
+                    Vector3Int position = bounds.position;
+                    Vector3Int size = bounds.size;
+                    if (index < 3)
+                    {
+                        position[index] = (int)component;
+                    }
+                    else
+                    {
+                        size[index - 3] = (int)component;
+                    }
+
+                    return new BoundsInt(position, size);
+                }
+            )
+            {
+                IsInteger = true,
+                RowLabels = BoundsIntRows,
                 Rows = 2,
             },
         };
@@ -178,11 +224,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
             int incomingIndent = EditorGUI.indentLevel;
             float incomingLabelWidth = EditorGUIUtility.labelWidth;
+            bool wideMode = EditorGUIUtility.wideMode;
             bool anyChanged = false;
             EditorGUI.showMixedValue = false;
             try
             {
-                if (layout.RowLabels != null)
+                if (layout.RowLabels != null || !wideMode)
                 {
                     EditorGUILayout.LabelField(label);
                     EditorGUI.indentLevel = incomingIndent + 1;
@@ -192,17 +239,32 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 int rows = layout.Rows;
                 for (int row = 0; row < rows; ++row)
                 {
-                    GUIContent rowLabel =
-                        layout.RowLabels != null ? layout.RowLabels[row]
-                        : row < 1 ? label
-                        : BlankLabel;
                     EditorGUI.indentLevel = rowIndent;
                     EditorGUIUtility.labelWidth = incomingLabelWidth;
                     EditorGUI.showMixedValue = false;
-                    Rect fields = EditorGUI.PrefixLabel(EditorGUILayout.GetControlRect(), rowLabel);
+                    Rect fields = EditorGUILayout.GetControlRect();
+                    if (layout.RowLabels != null)
+                    {
+                        if (!wideMode)
+                        {
+                            EditorGUIUtility.labelWidth =
+                                EditorGUI.IndentedRect(fields).x - fields.x + NarrowRowLabelWidth;
+                        }
+
+                        fields = EditorGUI.PrefixLabel(fields, layout.RowLabels[row]);
+                    }
+                    else if (wideMode)
+                    {
+                        fields = EditorGUI.PrefixLabel(fields, row < 1 ? label : BlankLabel);
+                    }
+                    else
+                    {
+                        fields = EditorGUI.IndentedRect(fields);
+                    }
+
                     EditorGUI.indentLevel = 0;
                     EditorGUIUtility.labelWidth = ComponentLabelWidth;
-                    if (DrawRow(fields, row, type, layout, states, parameterIndex, elementIndex))
+                    if (DrawRow(fields, row, layout, states, parameterIndex, elementIndex))
                     {
                         anyChanged = true;
                     }
@@ -225,28 +287,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             int component
         )
         {
-            if (
-                !Layouts.TryGetValue(type, out Layout layout)
-                || !TryRead(states[0], parameterIndex, elementIndex, layout, out object primary)
-            )
-            {
-                return false;
-            }
-
-            double baseline = layout.Read(primary, component);
-            int statesLength = states.Length;
-            for (int index = 1; index < statesLength; ++index)
-            {
-                if (
-                    TryRead(states[index], parameterIndex, elementIndex, layout, out object value)
-                    && !baseline.Equals(layout.Read(value, component))
+            return Layouts.TryGetValue(type, out Layout layout)
+                && layout.TryRead(
+                    states[0].Parameters[parameterIndex],
+                    elementIndex,
+                    component,
+                    out double baseline
                 )
-                {
-                    return true;
-                }
-            }
-
-            return false;
+                && IsMixed(states, parameterIndex, elementIndex, layout, component, baseline);
         }
 
         internal static void ApplyNewComponent(
@@ -258,35 +306,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             double newComponent
         )
         {
-            if (!Layouts.TryGetValue(type, out Layout layout))
+            if (Layouts.TryGetValue(type, out Layout layout))
             {
-                return;
-            }
-
-            foreach (WButtonMethodState state in states)
-            {
-                if (!TryRead(state, parameterIndex, elementIndex, layout, out object value))
-                {
-                    continue;
-                }
-
-                WButtonParameterState parameter = state.Parameters[parameterIndex];
-                object updated = layout.Write(value, component, newComponent);
-                if (elementIndex < 0)
-                {
-                    parameter.CurrentValue = updated;
-                }
-                else if (parameter.CurrentValue is Array array)
-                {
-                    array.SetValue(updated, elementIndex);
-                }
+                Write(states, parameterIndex, elementIndex, layout, component, newComponent);
             }
         }
 
         private static bool DrawRow(
             Rect fields,
             int row,
-            Type type,
             Layout layout,
             WButtonMethodState[] states,
             int parameterIndex,
@@ -295,16 +323,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
         {
             bool anyChanged = false;
             int columns = layout.Columns;
-            float pitch = (fields.width + ComponentSpacing) / columns;
+            int widthColumns =
+                columns < ColumnsForPairs && EditorGUIUtility.wideMode ? ColumnsForPairs : columns;
+            float pitch = (fields.width + ComponentSpacing) / widthColumns;
             for (int column = 0; column < columns; ++column)
             {
                 int component = row * columns + column;
-                if (!TryRead(states[0], parameterIndex, elementIndex, layout, out object primary))
+                if (
+                    !layout.TryRead(
+                        states[0].Parameters[parameterIndex],
+                        elementIndex,
+                        component,
+                        out double updated
+                    )
+                )
                 {
                     break;
                 }
 
-                double updated = layout.Read(primary, component);
                 Rect field = new(
                     fields.x + pitch * column,
                     fields.y,
@@ -317,8 +353,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     states,
                     parameterIndex,
                     elementIndex,
-                    type,
-                    component
+                    layout,
+                    component,
+                    updated
                 );
                 EditorGUI.BeginChangeCheck();
                 try
@@ -334,14 +371,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                 if (changed)
                 {
-                    ApplyNewComponent(
-                        states,
-                        parameterIndex,
-                        elementIndex,
-                        type,
-                        component,
-                        updated
-                    );
+                    Write(states, parameterIndex, elementIndex, layout, component, updated);
                     anyChanged = true;
                 }
             }
@@ -349,29 +379,49 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             return anyChanged;
         }
 
-        private static bool TryRead(
-            WButtonMethodState state,
+        private static bool IsMixed(
+            WButtonMethodState[] states,
             int parameterIndex,
             int elementIndex,
             Layout layout,
-            out object value
+            int component,
+            double baseline
         )
         {
-            object current = state.Parameters[parameterIndex].CurrentValue;
-            if (elementIndex < 0)
+            int statesLength = states.Length;
+            for (int index = 1; index < statesLength; ++index)
             {
-                value = current ?? layout.DefaultValue;
-                return true;
+                WButtonParameterState state = states[index].Parameters[parameterIndex];
+                if (
+                    layout.TryRead(state, elementIndex, component, out double value)
+                    && !baseline.Equals(value)
+                )
+                {
+                    return true;
+                }
             }
 
-            if (current is Array array && elementIndex < array.Length)
-            {
-                value = array.GetValue(elementIndex);
-                return true;
-            }
-
-            value = null;
             return false;
+        }
+
+        private static void Write(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            int elementIndex,
+            Layout layout,
+            int component,
+            double newComponent
+        )
+        {
+            foreach (WButtonMethodState state in states)
+            {
+                layout.Write(
+                    state.Parameters[parameterIndex],
+                    elementIndex,
+                    component,
+                    newComponent
+                );
+            }
         }
 
         private static Vector4 ToVector(Rect rect)
@@ -379,10 +429,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             return new Vector4(rect.x, rect.y, rect.width, rect.height);
         }
 
-        private sealed class Layout
+        private abstract class Layout
         {
-            internal object DefaultValue { get; }
-
             internal int Columns { get; }
 
             internal int Rows { get; set; } = 1;
@@ -393,21 +441,89 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
             internal GUIContent[] RowLabels { get; set; }
 
-            internal Func<object, int, double> Read { get; }
+            protected Layout(int columns)
+            {
+                Columns = columns;
+            }
 
-            internal Func<object, int, double, object> Write { get; }
+            internal abstract bool TryRead(
+                WButtonParameterState state,
+                int elementIndex,
+                int component,
+                out double value
+            );
+
+            internal abstract void Write(
+                WButtonParameterState state,
+                int elementIndex,
+                int component,
+                double newComponent
+            );
+        }
+
+        // Typed access keeps array elements unboxed, because every field reads them on every event.
+        private sealed class Layout<T> : Layout
+            where T : struct
+        {
+            private readonly T _defaultValue;
+            private readonly Func<T, int, double> _read;
+            private readonly Func<T, int, double, T> _write;
 
             internal Layout(
-                object defaultValue,
+                T defaultValue,
                 int columns,
-                Func<object, int, double> read,
-                Func<object, int, double, object> write
+                Func<T, int, double> read,
+                Func<T, int, double, T> write
+            )
+                : base(columns)
+            {
+                _defaultValue = defaultValue;
+                _read = read;
+                _write = write;
+            }
+
+            internal override bool TryRead(
+                WButtonParameterState state,
+                int elementIndex,
+                int component,
+                out double value
             )
             {
-                DefaultValue = defaultValue;
-                Columns = columns;
-                Read = read;
-                Write = write;
+                if (elementIndex < 0)
+                {
+                    value = _read(
+                        state.CurrentValue is T current ? current : _defaultValue,
+                        component
+                    );
+                    return true;
+                }
+
+                if (state.CurrentValue is T[] array && elementIndex < array.Length)
+                {
+                    value = _read(array[elementIndex], component);
+                    return true;
+                }
+
+                value = 0d;
+                return false;
+            }
+
+            internal override void Write(
+                WButtonParameterState state,
+                int elementIndex,
+                int component,
+                double newComponent
+            )
+            {
+                if (elementIndex < 0)
+                {
+                    T current = state.CurrentValue is T value ? value : _defaultValue;
+                    state.CurrentValue = _write(current, component, newComponent);
+                }
+                else if (state.CurrentValue is T[] array && elementIndex < array.Length)
+                {
+                    array[elementIndex] = _write(array[elementIndex], component, newComponent);
+                }
             }
         }
     }

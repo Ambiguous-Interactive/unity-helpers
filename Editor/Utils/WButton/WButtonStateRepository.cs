@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 #if UNITY_EDITOR
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using System.Reflection;
     using System.Runtime.CompilerServices;
     using System.Threading;
@@ -143,6 +144,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
         // Text typed into the elements of an array without a control of their own. Null when nobody has typed any.
         internal string[] ElementDrafts { get; set; }
 
+        // Text of the values that nobody has typed over. Text fields read it on every event.
+        private object _textSource;
+        private string _text;
+        private string[] _elementTexts;
+
         internal WButtonParameterState(WButtonParameterMetadata metadata)
         {
             Metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
@@ -193,6 +199,61 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             return defaultValue;
+        }
+
+        internal string GetText()
+        {
+            if (JsonFallback != null)
+            {
+                return JsonFallback;
+            }
+
+            RefreshTextSource();
+            return _text ??= WButtonValueUtility.ToText(
+                CurrentValue ?? WButtonValueUtility.CreateUntouchedValue(Metadata.ParameterType)
+            );
+        }
+
+        internal string GetElementDraft(int elementIndex)
+        {
+            string[] drafts = ElementDrafts;
+            return drafts != null && elementIndex < drafts.Length ? drafts[elementIndex] : null;
+        }
+
+        internal string GetElementText(int elementIndex)
+        {
+            string draft = GetElementDraft(elementIndex);
+            if (draft != null)
+            {
+                return draft;
+            }
+
+            if (CurrentValue is not Array array || array.Length <= elementIndex)
+            {
+                return string.Empty;
+            }
+
+            // An object[] element holds the typed text itself.
+            if (array is object[] elements)
+            {
+                return Convert.ToString(elements[elementIndex], CultureInfo.InvariantCulture);
+            }
+
+            RefreshTextSource();
+            _elementTexts ??= new string[array.Length];
+            return _elementTexts[elementIndex] ??= WButtonValueUtility.ToText(
+                array.GetValue(elementIndex)
+            );
+        }
+
+        private void RefreshTextSource()
+        {
+            if (!ReferenceEquals(_textSource, CurrentValue))
+            {
+                _textSource = CurrentValue;
+                _text = null;
+                _elementTexts = null;
+            }
         }
     }
 

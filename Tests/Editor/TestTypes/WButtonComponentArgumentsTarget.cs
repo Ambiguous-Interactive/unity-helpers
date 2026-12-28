@@ -33,6 +33,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         public void ReceiveBounds(Bounds value, Bounds[] values) { }
 
         [WButton]
+        public void ReceiveRectInt(RectInt value, RectInt[] values) { }
+
+        [WButton]
+        public void ReceiveBoundsInt(BoundsInt value, BoundsInt[] values) { }
+
+        [WButton]
+        public void ReceiveOneRectInt(RectInt value) { }
+
+        [WButton]
+        public void ReceiveOneBoundsInt(BoundsInt value) { }
+
+        [WButton]
         public void ReceiveNullable(Vector3? value) { }
     }
 }

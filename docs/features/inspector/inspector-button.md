@@ -57,11 +57,19 @@ public class PlayerController : MonoBehaviour
 
 ### Method Arguments
 
-A method with parameters gets a field for each one above its button. Common types have their own control. Other types, such as `uint`, `decimal`, `Guid` and your own structs, take JSON text: `7`, `1.5` or `{"x": 1}`. You can type a `Guid` without quotes. An array gets one field for each element, and the same rules apply to it.
+A method with parameters gets a field for each one above its button. Common types have their own control: numbers, text, enums, objects, colors, curves, vectors, `Rect`, `Bounds`, `Quaternion`, `RectInt` and `BoundsInt`.
 
-Clear the text to use the default value again. If the text is invalid, the result history shows the error and the method does not run.
+Other types, such as `uint`, `decimal`, `Guid` and your own structs, take JSON text: `7`, `1.5` or `{"x": 1}`. The field starts with the value that the method gets if you change nothing. You can type a `Guid` or a date without quotes. JSON names must match the case of your fields, and a name that matches no field is ignored.
+
+An array gets one field for each element, and the same rules apply to it. The elements of an `object[]` stay plain text.
+
+Clear the text to use the default value again. If the text is invalid, the result history shows the error and the method does not run. Turning off **(Null)** on a nullable argument sets its default value, such as the `5` in `int? count = 5`.
+
+#### Several Objects
 
 With several objects selected, editing one component of a vector, `Rect`, `Bounds` or `Quaternion` changes only that component on each object. Each quaternion is normalized after the edit, so its other components can change too.
+
+The [result history](#result-history) then shows the latest result of each object, with errors first. Select one object to see its full history.
 
 ---
 
@@ -679,6 +687,7 @@ private string GenerateId()
 - Collapsible foldout for each method
 - Chronological order (newest first)
 - Pagination when history exceeds the display threshold
+- Latest result of each object, errors first, while several objects are selected
 
 ---
 

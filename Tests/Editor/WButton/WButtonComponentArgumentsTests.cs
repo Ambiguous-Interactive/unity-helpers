@@ -115,6 +115,50 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 5
             );
             yield return CreateCase(
+                "RectInt.Height",
+                nameof(WButtonComponentArgumentsTarget.ReceiveRectInt),
+                new RectInt(1, 2, 3, 4),
+                new RectInt(5, 2, 9, 4),
+                3,
+                new RectInt(1, 2, 3, 7),
+                new RectInt(5, 2, 9, 7),
+                0,
+                2
+            );
+            yield return CreateCase(
+                "RectInt.X",
+                nameof(WButtonComponentArgumentsTarget.ReceiveRectInt),
+                new RectInt(1, 2, 3, 4),
+                new RectInt(5, 2, 9, 4),
+                0,
+                new RectInt(7, 2, 3, 4),
+                new RectInt(7, 2, 9, 4),
+                0,
+                2
+            );
+            yield return CreateCase(
+                "BoundsInt.PositionY",
+                nameof(WButtonComponentArgumentsTarget.ReceiveBoundsInt),
+                new BoundsInt(1, 2, 3, 4, 5, 6),
+                new BoundsInt(1, 7, 3, 4, 5, 9),
+                1,
+                new BoundsInt(1, 7, 3, 4, 5, 6),
+                new BoundsInt(1, 7, 3, 4, 5, 9),
+                1,
+                5
+            );
+            yield return CreateCase(
+                "BoundsInt.SizeZ",
+                nameof(WButtonComponentArgumentsTarget.ReceiveBoundsInt),
+                new BoundsInt(1, 2, 3, 4, 5, 6),
+                new BoundsInt(1, 7, 3, 4, 5, 9),
+                5,
+                new BoundsInt(1, 2, 3, 4, 5, 7),
+                new BoundsInt(1, 7, 3, 4, 5, 7),
+                1,
+                5
+            );
+            yield return CreateCase(
                 "Quaternion.X",
                 nameof(WButtonComponentArgumentsTarget.ReceiveQuaternion),
                 new Quaternion(0, 0, 0, 1),
@@ -125,6 +169,17 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 1,
                 3
             );
+        }
+
+        private static IEnumerable<TestCaseData> LayoutCases()
+        {
+            foreach (TestCaseData data in ComponentCases())
+            {
+                object[] arguments = data.Arguments;
+                yield return new TestCaseData(arguments[0], arguments[1], arguments[2]).SetName(
+                    data.TestName.Replace("ChangesAlone", "KeepsTheLayoutOfOne")
+                );
+            }
         }
 
         private static TestCaseData CreateCase(
@@ -157,6 +212,11 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 center = new Vector3(x, y, z),
                 extents = new Vector3(1, 2, extentsZ),
             };
+        }
+
+        private static void Drain(IEnumerator pump)
+        {
+            while (pump.MoveNext()) { }
         }
 
         [TestCaseSource(nameof(ComponentCases))]
@@ -202,6 +262,75 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 );
                 AssertValues(expectedFirst, expectedSecond);
             }
+        }
+
+        [Test]
+        public void DraggingAComponentKeepsTheOthers(
+            [Values] bool wideMode,
+            [Values] bool element,
+            [Values] bool reversed
+        )
+        {
+            Vector3 first = new(1, 2, 3);
+            Vector3 second = new(4, 5, 6);
+            Select(
+                element
+                    ? nameof(WButtonComponentArgumentsTarget.ReceiveVector3)
+                    : nameof(WButtonComponentArgumentsTarget.ReceiveNullable),
+                reversed
+            );
+            int parameterIndex = element ? 1 : 0;
+            _first.Parameters[parameterIndex].CurrentValue = element
+                ? new[] { first }
+                : (object)first;
+            _second.Parameters[parameterIndex].CurrentValue = element
+                ? new[] { second }
+                : (object)second;
+
+            bool changed = DragComponentLabels(wideMode, () => Read(_first) != first);
+
+            Vector3 editedFirst = Read(_first);
+            Vector3 editedSecond = Read(_second);
+            Assert.That(changed, Is.True);
+            Assert.That(editedFirst.x, Is.Not.EqualTo(first.x));
+            Assert.That(editedSecond.x, Is.EqualTo(editedFirst.x));
+            Assert.That(editedFirst, Is.EqualTo(new Vector3(editedFirst.x, first.y, first.z)));
+            Assert.That(editedSecond, Is.EqualTo(new Vector3(editedSecond.x, second.y, second.z)));
+
+            Vector3 Read(WButtonMethodState state)
+            {
+                object value = state.Parameters[parameterIndex].CurrentValue;
+                return value is Vector3[] elements ? elements[0] : (Vector3)value;
+            }
+        }
+
+        [TestCaseSource(nameof(LayoutCases))]
+        public void SeveralObjectsUseTheLayoutOfOne(string methodName, object first, object second)
+        {
+            foreach (bool wideMode in new[] { false, true })
+            {
+                Select(methodName, reversed: false);
+                Seed(first, second);
+                float several = MeasureHeight(wideMode);
+                _selection = new[] { _first };
+
+                Assert.That(several, Is.EqualTo(MeasureHeight(wideMode)), $"wide={wideMode}");
+            }
+        }
+
+        [TestCase(nameof(WButtonComponentArgumentsTarget.ReceiveOneRectInt))]
+        [TestCase(nameof(WButtonComponentArgumentsTarget.ReceiveOneBoundsInt))]
+        public void AnIntegerBoxHasNumberFields(string methodName)
+        {
+            Select(methodName, reversed: false);
+            _selection = new[] { _first };
+            object untouched = _first.Parameters[0].CurrentValue;
+
+            bool changed = DragComponentLabels(wideMode: true, () =>
+                !Equals(untouched, _first.Parameters[0].CurrentValue)
+            );
+
+            Assert.That(changed, Is.True);
         }
 
         [Test]
@@ -295,7 +424,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         private int[] MixedComponents(Type type, int parameterIndex, int elementIndex)
         {
             int count =
-                type == typeof(Bounds) ? 6
+                type == typeof(Bounds) || type == typeof(BoundsInt) ? 6
                 : type == typeof(Vector2) || type == typeof(Vector2Int) ? 2
                 : type == typeof(Vector3) || type == typeof(Vector3Int) ? 3
                 : 4;
@@ -311,6 +440,72 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                     )
                 )
                 .ToArray();
+        }
+
+        private float MeasureHeight(bool wideMode)
+        {
+            float height = 0f;
+            Drain(
+                TestIMGUIExecutor.Run(() =>
+                {
+                    GUILayout.BeginVertical();
+                    DrawParameters(wideMode);
+                    GUILayout.EndVertical();
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        height = GUILayoutUtility.GetLastRect().height;
+                    }
+                })
+            );
+            return height;
+        }
+
+        private void DrawParameters(bool wideMode)
+        {
+            bool previousWideMode = EditorGUIUtility.wideMode;
+            try
+            {
+                EditorGUIUtility.wideMode = wideMode;
+                WButtonParameterDrawer.DrawParameters(_selection);
+            }
+            finally
+            {
+                EditorGUIUtility.wideMode = previousWideMode;
+            }
+        }
+
+        // Drags across the last row until a label reacts, so the test does not repeat Unity's layout.
+        private bool DragComponentLabels(bool wideMode, Func<bool> hasChanged)
+        {
+            Rect row = default;
+            Action draw = () =>
+            {
+                DrawParameters(wideMode);
+                if (Event.current.type == EventType.Repaint)
+                {
+                    row = GUILayoutUtility.GetLastRect();
+                }
+            };
+            Drain(TestIMGUIExecutor.Run(draw));
+
+            float y = row.yMax - EditorGUIUtility.singleLineHeight * 0.5f;
+            for (float x = row.x + 2f; x < row.xMax && !hasChanged(); x += 4f)
+            {
+                try
+                {
+                    Vector2 start = new(x, y);
+                    Vector2 end = new(x + 40f, y);
+                    Drain(TestIMGUIExecutor.RunMouseDrag(draw, start, end, dragEvents: 2));
+                }
+                finally
+                {
+                    GUIUtility.hotControl = 0;
+                    GUIUtility.keyboardControl = 0;
+                    EditorGUIUtility.editingTextField = false;
+                }
+            }
+
+            return hasChanged();
         }
 
         private void DrawPassively(bool incoming)
@@ -340,7 +535,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 Assert.That(EditorGUIUtility.labelWidth, Is.EqualTo(previousLabelWidth));
                 ++passes;
             });
-            while (pump.MoveNext()) { }
+            Drain(pump);
 
             Assert.That(passes, Is.Positive);
         }

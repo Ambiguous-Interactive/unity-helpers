@@ -6,7 +6,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 #if UNITY_EDITOR
     using System;
     using System.Collections.Generic;
-    using System.Globalization;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Extension;
@@ -99,7 +98,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 return false;
             }
 
-            string baselineDraft = GetElementDraft(baselineState, elementIndex) ?? string.Empty;
+            string baselineDraft = baselineState.GetElementDraft(elementIndex) ?? string.Empty;
             int statesLength = states.Length;
             for (int index = 1; index < statesLength; ++index)
             {
@@ -109,7 +108,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     continue;
                 }
 
-                string draft = GetElementDraft(state, elementIndex) ?? string.Empty;
+                string draft = state.GetElementDraft(elementIndex) ?? string.Empty;
                 if (
                     !string.Equals(baselineDraft, draft, StringComparison.Ordinal)
                     || !ElementsEqual(baseline, array, elementIndex)
@@ -128,6 +127,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             string newDraft
         )
         {
+            // Cleared text means the default value, so the field shows that value again.
+            newDraft = string.IsNullOrEmpty(newDraft) ? null : newDraft;
             foreach (WButtonMethodState inputState in states)
             {
                 inputState.Parameters[parameterIndex].JsonFallback = newDraft;
@@ -156,7 +157,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 {
                     string[] drafts = state.ElementDrafts;
                     Array.Resize(ref drafts, array.Length);
-                    drafts[elementIndex] = text;
+                    drafts[elementIndex] = string.IsNullOrEmpty(text) ? null : text;
                     state.ElementDrafts = drafts;
                 }
             }
@@ -274,10 +275,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             {
                 if (!TryDrawControl(label, effectiveType, currentValue, out newValue))
                 {
-                    newDraft = EditorGUILayout.TextField(
-                        label,
-                        primaryState.JsonFallback ?? string.Empty
-                    );
+                    newDraft = EditorGUILayout.TextField(label, primaryState.GetText());
                 }
             }
             finally
@@ -496,10 +494,26 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 return true;
             }
 
+            if (effectiveType == typeof(RectInt))
+            {
+                RectInt value = currentValue is RectInt rect ? rect : new RectInt();
+                RectInt updated = EditorGUILayout.RectIntField(label, value);
+                newValue = updated;
+                return true;
+            }
+
             if (effectiveType == typeof(Bounds))
             {
                 Bounds value = currentValue is Bounds bounds ? bounds : new Bounds();
                 Bounds updated = EditorGUILayout.BoundsField(label, value);
+                newValue = updated;
+                return true;
+            }
+
+            if (effectiveType == typeof(BoundsInt))
+            {
+                BoundsInt value = currentValue is BoundsInt bounds ? bounds : new BoundsInt();
+                BoundsInt updated = EditorGUILayout.BoundsIntField(label, value);
                 newValue = updated;
                 return true;
             }
@@ -609,7 +623,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     {
                         updatedText = EditorGUILayout.TextField(
                             elementLabel,
-                            GetElementText(primaryState, elementIndex, elementValue)
+                            primaryState.GetElementText(elementIndex)
                         );
                     }
                 }
@@ -722,22 +736,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             return false;
-        }
-
-        private static string GetElementDraft(WButtonParameterState state, int elementIndex)
-        {
-            string[] drafts = state.ElementDrafts;
-            return drafts != null && elementIndex < drafts.Length ? drafts[elementIndex] : null;
-        }
-
-        private static string GetElementText(
-            WButtonParameterState state,
-            int elementIndex,
-            object elementValue
-        )
-        {
-            return GetElementDraft(state, elementIndex)
-                ?? Convert.ToString(elementValue, CultureInfo.InvariantCulture);
         }
 
         private static bool ElementsEqual(Array left, Array right, int elementIndex)

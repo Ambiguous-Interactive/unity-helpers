@@ -5,12 +5,14 @@
 namespace WallstopStudios.UnityHelpers.Tests.WButton
 {
     using System;
+    using System.Collections;
     using System.Collections.Generic;
     using System.Linq;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Editor.Utils.WButton;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Editor.TestTypes;
+    using WallstopStudios.UnityHelpers.Tests.EditorFramework;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -168,6 +170,23 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             ).SetName("Element.CorrectedText.ReachesTheMethod");
         }
 
+        private static void AssertReadsBack(Type type, string text)
+        {
+            bool parsed = WButtonValueUtility.TryParse(
+                type,
+                text,
+                out object value,
+                out string error
+            );
+            Assert.That(parsed, Is.True, error);
+            Assert.That(WButtonValueUtility.ToText(value), Is.EqualTo(text));
+        }
+
+        private static void Drain(IEnumerator pump)
+        {
+            while (pump.MoveNext()) { }
+        }
+
         [TestCaseSource(nameof(TypedTextCases))]
         public void TypedTextReachesTheMethod(string methodName, string text, object expected)
         {
@@ -312,6 +331,81 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             Invoke();
 
             Assert.That(_targets[0].received, Is.EqualTo(new[] { null, new[] { 2, 3 } }));
+        }
+
+        [Test]
+        public void AMethodCannotChangeTheStoredCurves()
+        {
+            SelectArrays(nameof(WButtonTypedArgumentsTarget.ReceiveAndEditCurves));
+
+            Invoke();
+            Invoke();
+
+            Assert.That(_targets[0].calls, Is.EqualTo(2));
+            Assert.That(_targets[0].received, Is.EqualTo(2));
+        }
+
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveUint), "5")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveDecimal), "1.5")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullable), "5")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveDuration), "00:00:00")]
+        [TestCase(
+            nameof(WButtonTypedArgumentsTarget.ReceiveGuid),
+            "00000000-0000-0000-0000-000000000000"
+        )]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveRange), "{\"start\":0,\"length\":0}")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveMask), "{\"value\":0}")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveLetter), "")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveList), "")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullableRange), "")]
+        public void AnUntouchedFieldShowsTextThatCanBeRead(string methodName, string expected)
+        {
+            Select(methodName, 1);
+            WButtonParameterState parameter = _states[0].Parameters[0];
+            WButtonMethodState[] states = { _states[0] };
+
+            string shown = parameter.GetText();
+            Assert.That(shown, Is.EqualTo(expected));
+            Assert.That(parameter.GetText(), Is.SameAs(shown), "Each event must not build text.");
+
+            WButtonParameterDrawer.ApplyNewDraft(states, 0, "7");
+            Assert.That(parameter.GetText(), Is.EqualTo("7"));
+            WButtonParameterDrawer.ApplyNewDraft(states, 0, string.Empty);
+            Assert.That(parameter.GetText(), Is.EqualTo(expected));
+            if (0 < shown.Length)
+            {
+                AssertReadsBack(_metadata.Parameters[0].ParameterType, shown);
+            }
+        }
+
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveUints), "0")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveDates), "0001-01-01T00:00:00")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveLetters), "")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveRanges), "{\"start\":0,\"length\":0}")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveUnprintables), "{\"amount\":0}")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullables), "")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNested), "")]
+        public void AnUntouchedElementShowsTextThatCanBeRead(string methodName, string expected)
+        {
+            SelectArrays(methodName);
+            WButtonParameterState parameter = _states[0].Parameters[0];
+            WButtonMethodState[] states = _states.ToArray();
+            Drain(TestIMGUIExecutor.Run(() => WButtonParameterDrawer.DrawParameters(states)));
+
+            string shown = parameter.GetElementText(1);
+            Assert.That(shown, Is.EqualTo(expected));
+            Assert.That(parameter.GetElementText(1), Is.SameAs(shown));
+
+            TypeElement("7");
+            Assert.That(parameter.GetElementText(1), Is.EqualTo("7"));
+            TypeElement(string.Empty);
+            Assert.That(parameter.GetElementText(1), Is.EqualTo(expected));
+            Resize(0, 3);
+            Assert.That(parameter.GetElementText(2), Is.EqualTo(expected));
+            if (0 < shown.Length)
+            {
+                AssertReadsBack(_metadata.Parameters[0].ParameterType.GetElementType(), shown);
+            }
         }
 
         [Test]

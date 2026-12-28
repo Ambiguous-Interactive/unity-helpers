@@ -18,6 +18,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             IncludeFields = true,
         };
 
+        // Computed properties cannot be read back, and some lead back to their own type.
+        private static readonly JsonSerializerOptions TextOptions = new(JsonOptions)
+        {
+            IgnoreReadOnlyProperties = true,
+        };
+
         private static readonly ConcurrentDictionary<Type, Func<object>> ParameterlessFactoryCache =
             new();
         private static readonly ConcurrentDictionary<Type, byte> UnsupportedFactoryTypes = new();
@@ -27,7 +33,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             switch (value)
             {
                 case Array array:
-                    return array.Clone();
+                {
+                    Array clone = (Array)array.Clone();
+                    Type elementType = clone.GetType().GetElementType();
+                    // Curves and inner arrays are shared by a plain clone, so a method could change the stored ones.
+                    if (elementType == typeof(AnimationCurve) || elementType is { IsArray: true })
+                    {
+                        int cloneLength = clone.Length;
+                        for (int index = 0; index < cloneLength; ++index)
+                        {
+                            clone.SetValue(CloneValue(clone.GetValue(index)), index);
+                        }
+                    }
+
+                    return clone;
+                }
                 case AnimationCurve curve:
                 {
                     AnimationCurve clone = new(curve.keys)
@@ -76,6 +96,28 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             return true;
+        }
+
+        // Returns text that TryParse reads back, or no text when the value has none.
+        internal static string ToText(object value)
+        {
+            if (value is null or '\0')
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                Type type = value.GetType();
+                string json = JsonSerializer.Serialize(value, type, TextOptions);
+                return type.IsValueType && json[0] == '"'
+                    ? JsonSerializer.Deserialize<string>(json)
+                    : json;
+            }
+            catch (Exception)
+            {
+                return string.Empty;
+            }
         }
 
         internal static bool TryParse(

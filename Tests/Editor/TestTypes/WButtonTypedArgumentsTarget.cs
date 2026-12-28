@@ -142,6 +142,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
             Receive(Array.ConvertAll(value, curve => curve.Evaluate(0.5f)));
         }
 
+        [WButton]
+        public void ReceiveAndEditCurves(AnimationCurve[] value)
+        {
+            Receive(value[0].length);
+            value[0].AddKey(0.5f, 9f);
+        }
+
+        [WButton]
+        public void ReceiveDates(DateTime[] value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveLetters(char[] value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveUnprintables(WButtonUnprintableValue[] value)
+        {
+            Receive(Array.ConvertAll(value, unprintable => unprintable.amount));
+        }
+
         private void Receive(object value)
         {
             ++calls;

@@ -98,6 +98,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
     internal static class WButtonGUI
     {
+        internal const int MaxLatestResults = 8;
+
         /// <remarks>
         /// The key carries a target instance id, so every inspected object a session touches
         /// adds an entry that nothing removes.
@@ -177,6 +179,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
         );
 
         private static readonly Dictionary<int, string> RunningLabelByCountCache = new();
+        private static readonly Dictionary<
+            (int hidden, int errors),
+            string
+        > HiddenResultsLabelCache = new();
 
         private static readonly Dictionary<ContextCacheKey, WButtonMethodContext> ContextCache =
             new();
@@ -387,6 +393,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
             runningCount = running;
             cancellable = anyCancellable;
+        }
+
+        /// <summary>
+        /// Lists the objects with a result, those whose latest result is an error first.
+        /// </summary>
+        /// <returns>The number of objects whose latest result is an error.</returns>
+        internal static int OrderLatestResults(WButtonMethodState[] states, List<int> order)
+        {
+            AddLatestResults(states, order, errors: true);
+            int errors = order.Count;
+            AddLatestResults(states, order, errors: false);
+            return errors;
+        }
+
+        internal static string GetHiddenResultsLabel(int hidden, int hiddenErrors)
+        {
+            return HiddenResultsLabelCache.GetOrAdd((hidden, errors: hiddenErrors), static counts =>
+                counts.errors == 0
+                    ? $"{counts.hidden} more"
+                    : $"{counts.hidden} more, {counts.errors} with errors"
+            );
         }
 
         /// <summary>
@@ -1186,7 +1213,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 DrawRunningStatus(context, runningCount, cancellable);
             }
 
-            DrawHistory(states[0]);
+            DrawHistory(states, context.Targets);
 
             UnityHelpersSettings.WButtonPaletteEntry palette =
                 UnityHelpersSettings.ResolveWButtonPalette(metadata.ColorKey);
@@ -1256,9 +1283,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             EditorGUILayout.Space(2f);
         }
 
-        private static void DrawHistory(WButtonMethodState state)
+        private static bool HasAnyHistory(WButtonMethodState[] states)
         {
-            if (state is not { HasHistory: true })
+            foreach (WButtonMethodState state in states)
+            {
+                if (state.HasHistory)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void DrawHistory(WButtonMethodState[] states, UnityEngine.Object[] targets)
+        {
+            if (!HasAnyHistory(states))
             {
                 return;
             }
@@ -1300,29 +1340,78 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 );
                 if (GUI.Button(buttonRect, ClearHistoryContent, clearHistoryStyle))
                 {
-                    state.ClearHistory();
+                    foreach (WButtonMethodState state in states)
+                    {
+                        state.ClearHistory();
+                    }
+
                     GUI.FocusControl(null);
                 }
             }
 
-            if (!state.HasHistory)
+            if (states.Length == 1)
             {
-                GUILayout.EndVertical();
-                EditorGUILayout.Space(3f);
-                return;
+                List<WButtonResultEntry> history = states[0].History;
+                for (int index = history.Count - 1; 0 <= index; index--)
+                {
+                    DrawHistoryEntry(history[index], null);
+                }
             }
-
-            for (int index = state.History.Count - 1; 0 <= index; index--)
+            else
             {
-                WButtonResultEntry entry = state.History[index];
-                DrawHistoryEntry(entry);
+                DrawLatestResults(states, targets);
             }
 
             GUILayout.EndVertical();
             EditorGUILayout.Space(3f);
         }
 
-        private static void DrawHistoryEntry(WButtonResultEntry entry)
+        // Each object shows its latest result, errors first, so a long selection cannot hide a failure.
+        private static void DrawLatestResults(
+            WButtonMethodState[] states,
+            UnityEngine.Object[] targets
+        )
+        {
+            using PooledResource<List<int>> orderLease = Buffers<int>.GetList(
+                states.Length,
+                out List<int> order
+            );
+            int errors = OrderLatestResults(states, order);
+            int shown = Math.Min(order.Count, MaxLatestResults);
+            for (int position = 0; position < shown; ++position)
+            {
+                int index = order[position];
+                DrawHistoryEntry(states[index].History[^1], targets[index]);
+            }
+
+            int hidden = order.Count - shown;
+            if (0 < hidden)
+            {
+                EditorGUILayout.LabelField(
+                    GetHiddenResultsLabel(hidden, Math.Max(0, errors - shown)),
+                    EditorStyles.miniLabel
+                );
+            }
+        }
+
+        private static void AddLatestResults(
+            WButtonMethodState[] states,
+            List<int> order,
+            bool errors
+        )
+        {
+            int statesLength = states.Length;
+            for (int index = 0; index < statesLength; ++index)
+            {
+                List<WButtonResultEntry> history = states[index].History;
+                if (0 < history.Count && errors == (history[^1].Kind == WButtonResultKind.Error))
+                {
+                    order.Add(index);
+                }
+            }
+        }
+
+        private static void DrawHistoryEntry(WButtonResultEntry entry, UnityEngine.Object target)
         {
             string summary = entry.GetDisplayString();
             GUIStyle labelStyle =
@@ -1330,7 +1419,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     ? EditorStyles.miniBoldLabel
                     : EditorStyles.miniLabel;
 
-            EditorGUILayout.LabelField(summary, labelStyle);
+            if (target == null)
+            {
+                EditorGUILayout.LabelField(summary, labelStyle);
+            }
+            else
+            {
+                EditorGUILayout.LabelField(target.name, summary, labelStyle);
+            }
 
             if (entry.ObjectReference != null)
             {
