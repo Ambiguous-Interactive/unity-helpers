@@ -20,6 +20,41 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
         );
         private static readonly Dictionary<int, GUIContent> ElementLabelCache = new();
         private static readonly GUIContent SizeContent = new("Size");
+        private static readonly GUIContent[] Vector2ComponentLabels = CreateComponentLabels(
+            "X",
+            "Y"
+        );
+        private static readonly GUIContent[] Vector3ComponentLabels = CreateComponentLabels(
+            "X",
+            "Y",
+            "Z"
+        );
+        private static readonly GUIContent[] Vector4ComponentLabels = CreateComponentLabels(
+            "X",
+            "Y",
+            "Z",
+            "W"
+        );
+        private static readonly GUIContent[] RectComponentLabels = CreateComponentLabels(
+            "X",
+            "Y",
+            "Width",
+            "Height"
+        );
+        private static readonly GUIContent[] BoundsComponentLabels = CreateComponentLabels(
+            "Center X",
+            "Center Y",
+            "Center Z",
+            "Extents X",
+            "Extents Y",
+            "Extents Z"
+        );
+        private static readonly GUIContent[] QuaternionComponentLabels = CreateComponentLabels(
+            "X",
+            "Y",
+            "Z",
+            "W"
+        );
 
         internal static bool DrawParameters(WButtonMethodState[] states)
         {
@@ -46,6 +81,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 }
 
                 GUIContent label = GetParameterLabel(metadata);
+                if (1 < states.Length && DrawsCompositeComponents(metadata.ParameterType))
+                {
+                    if (DrawCompositeComponents(states, parameterIndex, label))
+                    {
+                        anyChanged = true;
+                    }
+
+                    continue;
+                }
+
                 bool mixedValue = IsMixedValue(states, parameterIndex);
 
                 EditorGUI.showMixedValue = mixedValue;
@@ -62,6 +107,53 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             return anyChanged;
+        }
+
+        internal static bool ComponentsDiffer(
+            WButtonParameterState[] parameterStates,
+            int component
+        )
+        {
+            int statesLength = parameterStates.Length;
+            if (statesLength <= 1)
+            {
+                return false;
+            }
+
+            Func<object, int, float> readComponent = ResolveComponentReader(
+                parameterStates[0].Metadata.ParameterType
+            );
+            float baseline = readComponent(parameterStates[0].CurrentValue, component);
+            for (int index = 1; index < statesLength; ++index)
+            {
+                if (readComponent(parameterStates[index].CurrentValue, component) != baseline)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        internal static void ApplyComponentEdit(
+            WButtonParameterState[] parameterStates,
+            int component,
+            float value
+        )
+        {
+            Func<object, int, float, object> writeComponent = ResolveComponentWriter(
+                parameterStates[0].Metadata.ParameterType
+            );
+            int statesLength = parameterStates.Length;
+            for (int index = 0; index < statesLength; ++index)
+            {
+                WButtonParameterState parameterState = parameterStates[index];
+                parameterState.CurrentValue = writeComponent(
+                    parameterState.CurrentValue,
+                    component,
+                    value
+                );
+            }
         }
 
         private static object DrawParameterField(
@@ -444,6 +536,395 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             return false;
+        }
+
+        private static bool DrawsCompositeComponents(Type parameterType)
+        {
+            return parameterType == typeof(Vector2)
+                || parameterType == typeof(Vector3)
+                || parameterType == typeof(Vector4)
+                || parameterType == typeof(Rect)
+                || parameterType == typeof(Bounds)
+                || parameterType == typeof(Quaternion);
+        }
+
+        private static bool DrawCompositeComponents(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            GUIContent label
+        )
+        {
+            WButtonParameterState[] parameterStates = CollectParameterStates(
+                states,
+                parameterIndex
+            );
+            Type parameterType = parameterStates[0].Metadata.ParameterType;
+            EditorGUILayout.PrefixLabel(label);
+            GUIContent[] componentLabels = ResolveComponentLabels(parameterType);
+            Func<object, int, float> readComponent = ResolveComponentReader(parameterType);
+            bool anyChanged = false;
+            for (int component = 0; component < componentLabels.Length; ++component)
+            {
+                float value = readComponent(parameterStates[0].CurrentValue, component);
+                EditorGUI.showMixedValue = ComponentsDiffer(parameterStates, component);
+                EditorGUI.BeginChangeCheck();
+                float updated = EditorGUILayout.FloatField(componentLabels[component], value);
+                bool changed = EditorGUI.EndChangeCheck();
+                EditorGUI.showMixedValue = false;
+                if (!changed)
+                {
+                    continue;
+                }
+
+                ApplyComponentEdit(parameterStates, component, updated);
+                anyChanged = true;
+            }
+
+            return anyChanged;
+        }
+
+        private static WButtonParameterState[] CollectParameterStates(
+            WButtonMethodState[] states,
+            int parameterIndex
+        )
+        {
+            WButtonParameterState[] parameterStates = new WButtonParameterState[states.Length];
+            for (int index = 0; index < states.Length; ++index)
+            {
+                parameterStates[index] = states[index].Parameters[parameterIndex];
+            }
+
+            return parameterStates;
+        }
+
+        private static GUIContent[] CreateComponentLabels(params string[] labels)
+        {
+            GUIContent[] created = new GUIContent[labels.Length];
+            for (int index = 0; index < labels.Length; ++index)
+            {
+                created[index] = new GUIContent(labels[index]);
+            }
+
+            return created;
+        }
+
+        private static GUIContent[] ResolveComponentLabels(Type parameterType)
+        {
+            if (parameterType == typeof(Vector2))
+            {
+                return Vector2ComponentLabels;
+            }
+
+            if (parameterType == typeof(Vector3))
+            {
+                return Vector3ComponentLabels;
+            }
+
+            if (parameterType == typeof(Vector4))
+            {
+                return Vector4ComponentLabels;
+            }
+
+            if (parameterType == typeof(Rect))
+            {
+                return RectComponentLabels;
+            }
+
+            if (parameterType == typeof(Bounds))
+            {
+                return BoundsComponentLabels;
+            }
+
+            return QuaternionComponentLabels;
+        }
+
+        private static Func<object, int, float> ResolveComponentReader(Type parameterType)
+        {
+            if (parameterType == typeof(Vector2))
+            {
+                return ReadVector2Component;
+            }
+
+            if (parameterType == typeof(Vector3))
+            {
+                return ReadVector3Component;
+            }
+
+            if (parameterType == typeof(Vector4))
+            {
+                return ReadVector4Component;
+            }
+
+            if (parameterType == typeof(Rect))
+            {
+                return ReadRectComponent;
+            }
+
+            if (parameterType == typeof(Bounds))
+            {
+                return ReadBoundsComponent;
+            }
+
+            return ReadQuaternionComponent;
+        }
+
+        private static Func<object, int, float, object> ResolveComponentWriter(Type parameterType)
+        {
+            if (parameterType == typeof(Vector2))
+            {
+                return WriteVector2Component;
+            }
+
+            if (parameterType == typeof(Vector3))
+            {
+                return WriteVector3Component;
+            }
+
+            if (parameterType == typeof(Vector4))
+            {
+                return WriteVector4Component;
+            }
+
+            if (parameterType == typeof(Rect))
+            {
+                return WriteRectComponent;
+            }
+
+            if (parameterType == typeof(Bounds))
+            {
+                return WriteBoundsComponent;
+            }
+
+            return WriteQuaternionComponent;
+        }
+
+        private static float ReadVector2Component(object value, int component)
+        {
+            Vector2 vector = value is Vector2 read ? read : Vector2.zero;
+            if (component == 0)
+            {
+                return vector.x;
+            }
+
+            return vector.y;
+        }
+
+        private static object WriteVector2Component(object value, int component, float updated)
+        {
+            Vector2 vector = value is Vector2 read ? read : Vector2.zero;
+            if (component == 0)
+            {
+                vector.x = updated;
+            }
+            else
+            {
+                vector.y = updated;
+            }
+
+            return vector;
+        }
+
+        private static float ReadVector3Component(object value, int component)
+        {
+            Vector3 vector = value is Vector3 read ? read : Vector3.zero;
+            return ReadAxis(vector, component);
+        }
+
+        private static object WriteVector3Component(object value, int component, float updated)
+        {
+            Vector3 vector = value is Vector3 read ? read : Vector3.zero;
+            WriteAxis(ref vector, component, updated);
+            return vector;
+        }
+
+        private static float ReadVector4Component(object value, int component)
+        {
+            Vector4 vector = value is Vector4 read ? read : Vector4.zero;
+            if (component == 0)
+            {
+                return vector.x;
+            }
+
+            if (component == 1)
+            {
+                return vector.y;
+            }
+
+            if (component == 2)
+            {
+                return vector.z;
+            }
+
+            return vector.w;
+        }
+
+        private static object WriteVector4Component(object value, int component, float updated)
+        {
+            Vector4 vector = value is Vector4 read ? read : Vector4.zero;
+            if (component == 0)
+            {
+                vector.x = updated;
+            }
+            else if (component == 1)
+            {
+                vector.y = updated;
+            }
+            else if (component == 2)
+            {
+                vector.z = updated;
+            }
+            else
+            {
+                vector.w = updated;
+            }
+
+            return vector;
+        }
+
+        private static float ReadRectComponent(object value, int component)
+        {
+            Rect rect = value is Rect read ? read : new Rect();
+            if (component == 0)
+            {
+                return rect.x;
+            }
+
+            if (component == 1)
+            {
+                return rect.y;
+            }
+
+            if (component == 2)
+            {
+                return rect.width;
+            }
+
+            return rect.height;
+        }
+
+        private static object WriteRectComponent(object value, int component, float updated)
+        {
+            Rect rect = value is Rect read ? read : new Rect();
+            if (component == 0)
+            {
+                rect.x = updated;
+            }
+            else if (component == 1)
+            {
+                rect.y = updated;
+            }
+            else if (component == 2)
+            {
+                rect.width = updated;
+            }
+            else
+            {
+                rect.height = updated;
+            }
+
+            return rect;
+        }
+
+        private static float ReadBoundsComponent(object value, int component)
+        {
+            Bounds bounds = value is Bounds read ? read : new Bounds();
+            return ReadAxis(
+                component < 3 ? bounds.center : bounds.extents,
+                component < 3 ? component : component - 3
+            );
+        }
+
+        private static object WriteBoundsComponent(object value, int component, float updated)
+        {
+            Bounds bounds = value is Bounds read ? read : new Bounds();
+            Vector3 axis = component < 3 ? bounds.center : bounds.extents;
+            WriteAxis(ref axis, component < 3 ? component : component - 3, updated);
+            if (component < 3)
+            {
+                bounds.center = axis;
+            }
+            else
+            {
+                bounds.extents = axis;
+            }
+
+            return bounds;
+        }
+
+        private static float ReadQuaternionComponent(object value, int component)
+        {
+            Quaternion quaternion = value is Quaternion read ? read : Quaternion.identity;
+            if (component == 0)
+            {
+                return quaternion.x;
+            }
+
+            if (component == 1)
+            {
+                return quaternion.y;
+            }
+
+            if (component == 2)
+            {
+                return quaternion.z;
+            }
+
+            return quaternion.w;
+        }
+
+        private static object WriteQuaternionComponent(object value, int component, float updated)
+        {
+            Quaternion quaternion = value is Quaternion read ? read : Quaternion.identity;
+            if (component == 0)
+            {
+                quaternion.x = updated;
+            }
+            else if (component == 1)
+            {
+                quaternion.y = updated;
+            }
+            else if (component == 2)
+            {
+                quaternion.z = updated;
+            }
+            else
+            {
+                quaternion.w = updated;
+            }
+
+            // Components are edited independently, so each write normalizes to keep the value a valid rotation.
+            return quaternion.normalized;
+        }
+
+        private static float ReadAxis(Vector3 vector, int component)
+        {
+            if (component == 0)
+            {
+                return vector.x;
+            }
+
+            if (component == 1)
+            {
+                return vector.y;
+            }
+
+            return vector.z;
+        }
+
+        private static void WriteAxis(ref Vector3 vector, int component, float updated)
+        {
+            if (component == 0)
+            {
+                vector.x = updated;
+            }
+            else if (component == 1)
+            {
+                vector.y = updated;
+            }
+            else
+            {
+                vector.z = updated;
+            }
         }
 
         private static GUIContent GetParameterLabel(WButtonParameterMetadata metadata)
