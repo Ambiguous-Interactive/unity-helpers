@@ -105,6 +105,9 @@ def write(folder: Path, name: str, data: bytes) -> Path:
         ("short-move.webp", webp([500, *[17] * 8, 500]), "10 frames at 59 fps"),
         ("short-stop.webp", webp([*[17] * 8, 300, *[17] * 8]), "17 frames at 59 fps"),
         ("equal-neighbors.webp", webp([17, 17, 17, 17, 34] * 6), "30 frames at 50 fps"),
+        ("result.webp", webp([500, *[17] * 9, 500, 600, 700]), "13 frames at 59 fps"),
+        ("release.webp", webp([500, *[17] * 9, 500, 100, 700]), "13 frames at 59 fps"),
+        ("fade.webp", webp([500, *[17] * 9, 500, 17, 17, 700]), "14 frames at 59 fps"),
         ("SHOUT.PNG", png(), "a still"),
     ],
 )
@@ -134,8 +137,9 @@ def test_accepts_stills_and_fast_clips(
         ("many-stops.webp", webp([17, 300] * 10), "hardly moves"),
         ("quick-stop.webp", webp([*[17] * 8, 299, *[17] * 8]), "plays at 28 fps"),
         ("slow-middle.webp", webp([*[17] * 30, *[100] * 5, *[17] * 5]), "plays at 36 fps"),
+        ("slideshow-inside.webp", webp([*[17] * 8, *[400] * 5, *[17] * 8]), "hardly moves"),
         ("slow-end.webp", webp([*[17] * 30, 500, *[40] * 6]), "plays at 25 fps"),
-        ("short-end.webp", webp([*[17] * 30, 500, *[17] * 5]), "hardly moves"),
+        ("short-moves.webp", webp([17, *[*[17] * 4, 300] * 5, 17]), "hardly moves"),
         ("doubled.gif", repeated_gif(2), "plays at 25 fps"),
         ("frozen.gif", repeated_gif(24), "hardly moves"),
         ("stutter.webp", webp([17, 17, 100] * 10), "plays at 23 fps"),
@@ -249,6 +253,7 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         monkeypatch.setenv(f"GIT_COMMITTER_{key}", value)
     for scope in ("GLOBAL", "SYSTEM"):
         monkeypatch.setenv(f"GIT_CONFIG_{scope}", str(write(tmp_path, scope, b"")))
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
     # Git turns gh: into the GitHub address, and then finds that address in a local folder.
     for address, short in (
         ("https://github.com/", "gh:"),
@@ -495,14 +500,22 @@ def test_refuses_an_unclear_remote(
         media.post(project, remote, "topic", [["Label", media.NOTHING, str(after)]])
 
 
-def test_refuses_an_address_that_a_push_changes(project: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("remote", [REPOSITORY, "origin"])
+def test_refuses_an_address_that_a_push_changes(remote: str, project: Path, tmp_path: Path) -> None:
     git(project, "config", "url.https://github.com/someone/fork.pushInsteadOf", REPOSITORY)
     git(tmp_path, "init", "--quiet", "--bare", str(hosted(tmp_path, "example/other")))
     after = write(tmp_path, "after.png", png())
     row = [["Label", media.NOTHING, str(after)]]
     with pytest.raises(media.MediaError, match="pushInsteadOf"):
-        media.post(project, REPOSITORY, "topic", row)
+        media.post(project, remote, "topic", row)
     assert media.post(project, "https://github.com/example/other", "topic", row)
+
+
+def test_accepts_an_address_that_a_push_sends_over_ssh(project: Path) -> None:
+    git(project, "config", "url.git@github.com:.pushInsteadOf", "https://github.com/")
+    executable = shutil.which("git")
+    assert executable is not None
+    assert media.push_url(media.Git(executable, project), REPOSITORY) == REPOSITORY
 
 
 def test_does_not_repeat_a_password(project: Path, tmp_path: Path) -> None:

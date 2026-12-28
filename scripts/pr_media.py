@@ -101,12 +101,14 @@ def movements(frames: Sequence[int]) -> list[list[int]]:
 
 
 def frames_per_second(frames: Sequence[int]) -> float:
-    """Return the speed of the slowest movement."""
-    return min(1000 * len(part) / sum(part) for part in movements(frames))
+    """Return the speed of the slowest movement. A single picture is a change, not a movement."""
+    return min(1000 * len(part) / sum(part) for part in movements(frames) if len(part) > 1)
 
 
 def check_speed(frames: Sequence[int]) -> None:
-    if min(map(len, movements(frames)), default=0) < MINIMUM_MOVING_FRAMES:
+    parts = movements(frames)
+    stops = sum(frame >= STOP_MILLISECONDS for frame in frames[1:-1])
+    if max(map(len, parts), default=0) < MINIMUM_MOVING_FRAMES or stops > len(parts) + 1:
         raise MediaError("the clip hardly moves; record the movement itself, or use a PNG")
     speed = frames_per_second(frames)
     if speed < MINIMUM_FPS:
@@ -256,21 +258,28 @@ def push_url(git: Git, remote: str) -> str:
     """Ask Git where a push goes. Its settings can name another repository than for a fetch."""
     if REMOTE_URL.fullmatch(remote) is not None:
         address = remote.removeprefix("git+")
-        for setting in git.run("config", "--null", "--list").split("\0"):
-            key, _, start = setting.partition("\n")
-            if key.endswith(".pushinsteadof") and address.startswith(start):
+    else:
+        try:
+            urls = git.run("remote", "get-url", "--push", "--all", remote).splitlines()
+        except MediaError:
+            # The value could be an address that holds a password, so do not repeat it.
+            raise MediaError("there is no remote with that name") from None
+        if len(urls) != 1:
+            raise MediaError(f"the remote {remote} pushes to several places; name one URL")
+        address = urls[0]
+    repository = repository_of(address)
+    # A push to this address follows these settings, but reading the branch from it does not.
+    for setting in git.run("config", "--null", "--list").split("\0"):
+        key, _, start = setting.partition("\n")
+        if key.endswith(".pushinsteadof") and address.startswith(start):
+            base = key.removeprefix("url.").removesuffix(".pushinsteadof")
+            changed = REMOTE_URL.fullmatch(base + address.removeprefix(start))
+            if changed is None or changed[1] != repository:
                 raise MediaError(
-                    "a pushInsteadOf setting changes this address; use --remote with a remote's name"
+                    "a pushInsteadOf setting sends this address to another place; "
+                    "use --remote git@github.com:OWNER/NAME.git"
                 )
-        return address
-    try:
-        urls = git.run("remote", "get-url", "--push", "--all", remote).splitlines()
-    except MediaError:
-        # The value could be an address that holds a password, so do not repeat it.
-        raise MediaError("there is no remote with that name") from None
-    if len(urls) != 1:
-        raise MediaError(f"the remote {remote} pushes to several places; name one URL")
-    return urls[0]
+    return address
 
 
 def linked_repository(git: Git, pushed: str, commit: str) -> str:
