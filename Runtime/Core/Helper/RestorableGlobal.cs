@@ -81,8 +81,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// <b>The delegates and the comparer can use this owner.</b> Every borrow they see is complete, so
     /// <see cref="Depth"/> and <see cref="Scope.IsHeld"/> agree. The setter must finish its own write
     /// before it borrows, releases or notifies code that might, because a later assignment would
-    /// overwrite the newer value. The getter must read the global after any such call. A borrow stays
-    /// held until the comparer that is deciding its release has returned.
+    /// overwrite the newer value. The getter must read the global after any such call. The borrow being
+    /// released is still held when its comparer starts, and the comparer can end it early.
     /// </para>
     /// <para>
     /// <b>A comparer that throws is not trusted for the rest of that release.</b> The same reference,
@@ -295,8 +295,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <remarks>
         /// Every scope already handed out becomes stale, and disposing one afterwards is a no-op
         /// rather than a re-imposition, because identifiers are never reused. A borrow that the setter
-        /// takes while this runs is released too, so a setter that borrows on every write never lets
-        /// this return.
+        /// takes while this runs is released too. If the setter, or a listener it calls, borrows every
+        /// time the original value returns, this never returns, so stop that listener first.
         /// </remarks>
         public void ReleaseAll()
         {
@@ -362,7 +362,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _newest = slot;
 
             // Link before writing: a borrow taken inside the setter has to land above this one.
-            bool applied = TryWrite(value, "The setter threw while taking a borrow");
+            bool applied = TryWrite(value, out Exception writeFailure);
+            if (!applied)
+            {
+                RecoverFromFailedBorrow(slot, identifier, writeFailure);
+            }
+
             scope = new Scope(this, slot, identifier);
             return applied;
         }
@@ -422,15 +427,53 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             bool wasNewest = _newest == slot;
             T restore = Retire(slot);
-            if (wasNewest)
+            if (!wasNewest)
             {
-                TryWrite(restore, "The setter threw while giving a borrow back");
+                return;
+            }
+
+            int older = _newest;
+            long olderIdentifier = older < 0 ? 0 : _entries[older].identifier;
+            if (!TryWrite(restore, out Exception writeFailure))
+            {
+                RecoverFromFailedRestore(older, olderIdentifier, restore, writeFailure);
             }
         }
 
+        private void RecoverFromFailedBorrow(int slot, long identifier, Exception writeFailure)
+        {
+            if (TryReadForNewest(slot, identifier, out T current))
+            {
+                _entries[slot].applied = current;
+            }
+
+            LogFailure("The setter threw while taking a borrow", writeFailure);
+        }
+
+        private void RecoverFromFailedRestore(
+            int slot,
+            long identifier,
+            T restore,
+            Exception writeFailure
+        )
+        {
+            // A setter can throw after it assigns. Then the value may be another writer's, not this borrow's.
+            bool comparerFailed = false;
+            if (
+                TryReadForNewest(slot, identifier, out T current)
+                && !IsSameValue(current, restore, ref comparerFailed)
+                && HoldsCore(slot, identifier)
+            )
+            {
+                _entries[slot].applied = current;
+            }
+
+            LogFailure("The setter threw while giving a borrow back", writeFailure);
+        }
+
         /// <summary>
-        /// Lets the borrow above inherit the restore value. The borrow stays held and linked while
-        /// the comparer runs, so a comparer that uses this owner always sees a complete table.
+        /// Lets the borrow above inherit the restore value. The borrow stays linked while the comparer
+        /// runs, so a comparer that uses this owner always sees a complete table.
         /// </summary>
         /// <returns>False when another call has released, or is releasing, this borrow.</returns>
         private bool TryPassRestoreToNewer(int slot, long identifier)
@@ -441,7 +484,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             _entries[slot].releasing = true;
-            T applied = _entries[slot].applied;
             bool comparerFailed = false;
             int replacedNeighbors = 0;
             while (HoldsCore(slot, identifier))
@@ -452,7 +494,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return true;
                 }
 
+                // Read both again each time: a setter that threw in the comparer can change them.
                 long newerIdentifier = _entries[newer].identifier;
+                T applied = _entries[slot].applied;
                 T captured = _entries[newer].restore;
                 bool inherits =
                     replacedNeighbors <= MaxReplacedNeighbors
@@ -550,18 +594,46 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return restore;
         }
 
-        private bool TryWrite(T value, string what)
+        private bool TryWrite(T value, out Exception failure)
         {
             try
             {
                 _write(value);
+                failure = null;
                 return true;
             }
             catch (Exception writeFailure)
             {
-                LogFailure(what, writeFailure);
+                failure = writeFailure;
                 return false;
             }
+        }
+
+        /// <summary>
+        /// Reads what the global holds after the setter threw. A later borrow captures that value, so
+        /// the newest borrow has to record it, or the restore value below it is lost. Callers do this
+        /// before they log, because a log handler can borrow.
+        /// </summary>
+        /// <returns>False when the borrow is not the newest, or the getter threw.</returns>
+        private bool TryReadForNewest(int slot, long identifier, out T current)
+        {
+            current = default;
+            if (_newest != slot || !HoldsCore(slot, identifier))
+            {
+                return false;
+            }
+
+            try
+            {
+                current = _read();
+            }
+            catch (Exception)
+            {
+                // The caller logs the setter's failure. The requested value stays the best guess.
+                return false;
+            }
+
+            return _newest == slot && HoldsCore(slot, identifier);
         }
 
         private int TakeSlot()

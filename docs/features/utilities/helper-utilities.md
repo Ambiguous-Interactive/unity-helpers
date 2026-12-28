@@ -2176,10 +2176,13 @@ public static class GameSpeed
 }
 ```
 
-- A borrow stays held, and `Depth` counts it, until the comparer that decides its release returns.
-  Disposing a copy of that scope inside the comparer never releases it twice.
-- `ReleaseAll()` also releases borrows that the setter takes while it restores values. If the setter
-  borrows on every write, `ReleaseAll()` never returns.
+- A new borrow is already held when its setter starts, so `Depth` is at least 1 there. A borrow that you
+  release is still held when the comparer starts. The comparer can end it early, for example with
+  `ReleaseAll()`.
+- If a listener borrows on every write, `Borrow` overflows the stack. Guard it against running again
+  inside itself.
+- `ReleaseAll()` also releases borrows that the setter takes. If a listener borrows each time the original
+  value returns, `ReleaseAll()` never returns, even with that guard. Stop the listener first.
 - `TryBorrow` returns `true` when the getter and the setter finished. If your setter can call
   `ReleaseAll()`, check `IsHeld` on the scope too.
 
@@ -2188,12 +2191,11 @@ a getter, setter or comparer that throws are all handled — the failure is logg
 stays consistent. `TryBorrow` reports whether the value actually took; `IsHeld` answers for every copy
 at once; `Depth` is how many borrows are live.
 
-If the comparer throws, the owner logs one warning and does not call it again for that release. Two
-values then count as the same if they are the same reference or are equal by
-`EqualityComparer<T>.Default`. If that comparison throws too, they count as different, and the newer
-borrow restores the value it captured. For copies of a collection that value can be the older borrow's,
-so do not let the comparer throw. A comparer that releases the newer borrow each of the first eight
-times it runs is treated the same way, so one release always finishes.
+If the comparer throws, the owner logs one warning and does not call it again for that release. The same
+reference, or `EqualityComparer<T>.Default`, decides instead. If that throws too, the newer borrow
+restores the value it captured. For copies of a collection that can be the older borrow's value, so do not
+let the comparer throw. The owner also stops asking a comparer that releases the newer borrow each of the
+first eight times it runs. It cannot stop a comparer that starts another out-of-order release every time.
 
 **Cost.** A borrow allocates nothing once the slot table has grown to the deepest nesting reached:
 the scope is a `readonly struct`, so `using` calls `Dispose` directly rather than through a boxed

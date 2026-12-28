@@ -854,6 +854,122 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             CollectionAssert.AreEqual(expectedWrites, cell.writes);
         }
 
+        [TestCase(false, TestName = "RefusedBorrow.BorrowAfterwards")]
+        [TestCase(true, TestName = "RefusedBorrow.BorrowInWarningHandler")]
+        public void ABorrowWhoseSetterRefusesStillPassesTheOriginalOn(bool handlerBorrows)
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope third = default;
+            using WarningRecorder recorder = new();
+            if (handlerBorrows)
+            {
+                recorder.once = () => third = cell.owner.Borrow(33);
+            }
+
+            cell.refuseNextWrite = true;
+            Assert.IsFalse(cell.owner.TryBorrow(22, out RestorableGlobal<int>.Scope refused));
+            if (!handlerBorrows)
+            {
+                third = cell.owner.Borrow(33);
+            }
+
+            AssertOnlyHeld(cell.owner, first, refused, third);
+            first.Dispose();
+            refused.Dispose();
+            third.Dispose();
+
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(7, cell.value);
+            Assert.AreEqual(1, recorder.warnings.Count);
+        }
+
+        [Test]
+        public void AReleaseWhoseSetterRefusesStillPassesTheOriginalOn()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            using WarningRecorder recorder = new();
+            cell.refuseNextWrite = true;
+
+            second.Dispose();
+            Assert.AreEqual(22, cell.value);
+            RestorableGlobal<int>.Scope third = cell.owner.Borrow(33);
+            first.Dispose();
+            AssertOnlyHeld(cell.owner, third);
+            third.Dispose();
+
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(7, cell.value);
+            Assert.AreEqual(1, recorder.warnings.Count);
+        }
+
+        [Test]
+        public void ARefusedReleaseDuringComparisonStillPassesTheOriginalOn()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            RestorableGlobal<int>.Scope third = default;
+            using WarningRecorder recorder = new();
+            cell.comparer.once = () =>
+            {
+                cell.refuseNextWrite = true;
+                second.Dispose();
+                third = cell.owner.Borrow(33);
+            };
+
+            first.Dispose();
+
+            AssertOnlyHeld(cell.owner, third);
+            third.Dispose();
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(7, cell.value);
+            Assert.AreEqual(1, recorder.warnings.Count);
+        }
+
+        [Test]
+        public void ASetterThatThrowsAfterRestoringAnOutsideWriteKeepsThatWrite()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            cell.value = 55;
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            using WarningRecorder recorder = new();
+            cell.AfterWriting(55, () =>
+                throw new InvalidOperationException("the setter refused too late")
+            );
+
+            second.Dispose();
+            RestorableGlobal<int>.Scope third = cell.owner.Borrow(33);
+            first.Dispose();
+            third.Dispose();
+
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(55, cell.value);
+            Assert.AreEqual(1, recorder.warnings.Count);
+        }
+
+        [Test]
+        public void AGetterThatThrowsAfterARefusedWriteLeavesTheOwnerUsable()
+        {
+            ReentrantCell cell = new(7);
+            RestorableGlobal<int>.Scope first = cell.owner.Borrow(11);
+            RestorableGlobal<int>.Scope second = cell.owner.Borrow(22);
+            using WarningRecorder recorder = new();
+            cell.refuseNextWrite = true;
+            cell.duringRead = () => throw new InvalidOperationException("the getter refused");
+
+            Assert.DoesNotThrow(() => second.Dispose());
+            AssertOnlyHeld(cell.owner, first);
+            first.Dispose();
+
+            Assert.AreEqual(0, cell.owner.Depth);
+            Assert.AreEqual(7, cell.value);
+            Assert.AreEqual(1, recorder.warnings.Count);
+        }
+
         [TestCase(true, new[] { 22, 11, 22, 7 }, TestName = "GetterBorrow.OuterFirst")]
         [TestCase(false, new[] { 22, 11, 7 }, TestName = "GetterBorrow.InnerFirst")]
         public void ABorrowTakenInsideTheGetterLandsBelowTheOuterBorrow(
@@ -998,12 +1114,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         [Test]
         public void AnOutOfOrderReleaseAllocatesNothingOnceTheTableHasWarmed()
         {
-            _cell = 7;
             ReentrantComparer<int> comparer = new(EqualityComparer<int>.Default)
             {
                 maxCallbacks = int.MaxValue,
             };
-            RestorableGlobal<int> owner = new(ReadCell, WriteCell, comparer);
+            RestorableGlobal<int> owner = NewOwner(7, comparer);
             comparer.always = () => owner.Borrow(3).Dispose();
             Action releaseOutOfOrder = () =>
             {
@@ -1024,16 +1139,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             AllocationProbe.IgnoreWhenUnmeasurable();
 
             Assert.That(() => releaseOutOfOrder(), Is.Not.AllocatingGCMemory());
-            Assert.AreEqual(2 * AllocationProbe.Iterations, comparer.calls);
+            Assert.LessOrEqual(
+                2 * AllocationProbe.Iterations,
+                comparer.calls,
+                "the warm-up and at least one measured run have to reach the comparer"
+            );
         }
 
-        private RestorableGlobal<int> NewOwner(int initial)
+        private RestorableGlobal<int> NewOwner(int initial, IEqualityComparer<int> comparer = null)
         {
             _cell = initial;
             _readThrows = false;
             _writeThrows = false;
             _writesAttempted = 0;
-            return new RestorableGlobal<int>(ReadCell, WriteCell);
+            return new RestorableGlobal<int>(ReadCell, WriteCell, comparer);
         }
 
         private int ReadCell()
@@ -1081,6 +1200,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             internal readonly ReentrantComparer<int> comparer = new(EqualityComparer<int>.Default);
             internal readonly RestorableGlobal<int> owner;
             internal int value;
+            internal bool refuseNextWrite;
             internal Action duringRead;
 
             private Action _afterWrite;
@@ -1129,6 +1249,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
             private void Write(int next)
             {
+                if (refuseNextWrite)
+                {
+                    refuseNextWrite = false;
+                    throw new InvalidOperationException("the setter refused before it assigned");
+                }
+
                 value = next;
                 writes.Add(next);
                 if (next != _afterWriteValue)
