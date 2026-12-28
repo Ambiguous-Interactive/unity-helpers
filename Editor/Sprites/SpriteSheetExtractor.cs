@@ -1375,6 +1375,36 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return pixels;
         }
 
+        private static bool HasPreview(SpriteSheetEntry entry)
+        {
+            if (entry?._sprites == null)
+            {
+                return false;
+            }
+
+            foreach (SpriteEntryData sprite in entry._sprites)
+            {
+                if (sprite != null && sprite._previewTexture != null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void DestroyPreviews(List<SpriteEntryData> sprites)
+        {
+            foreach (SpriteEntryData sprite in sprites)
+            {
+                if (sprite != null && sprite._previewTexture != null)
+                {
+                    DestroyImmediate(sprite._previewTexture);
+                    sprite._previewTexture = null;
+                }
+            }
+        }
+
         /// <summary>Reads a texture in any format, or returns null when Unity cannot unpack that format.</summary>
         private static Color32[] GetPixelsOrNull(Texture2D texture)
         {
@@ -2176,8 +2206,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>
-        /// Checks cache size and evicts least recently used entries if limit is exceeded.
-        /// Entries are evicted by clearing their sprite lists and preview textures.
+        /// Checks how many entries hold previews and evicts the least recently used ones over the limit.
+        /// Eviction destroys preview textures. It keeps the sprites and the choices made for them.
         /// </summary>
         internal void CheckAndEvictLRUCache()
         {
@@ -2189,7 +2219,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int cachedCount = 0;
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
-                if (entry != null && entry._sprites != null && 0 < entry._sprites.Count)
+                if (HasPreview(entry))
                 {
                     ++cachedCount;
                 }
@@ -2207,7 +2237,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
-                if (entry != null && entry._sprites != null && 0 < entry._sprites.Count)
+                if (HasPreview(entry))
                 {
                     sortedEntries.Add(entry);
                 }
@@ -3642,8 +3672,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                 // Also a sheet that is refused below, or has no selected sprites, must not be replaced.
                 selectedSheets.Add(entry._assetPath);
-                if (entry._sprites == null)
+                if (entry._sprites == null || entry._sprites.Count == 0)
                 {
+                    this.LogWarn(
+                        $"'{entry._assetPath}' was not extracted: no sprites were found in it. Check the extraction settings and click 'Find Sprite Sheets' again."
+                    );
                     continue;
                 }
 
@@ -5805,23 +5838,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         // The list is the only owner of its previews, so clearing it alone would leak them.
         private void ClearSprites(List<SpriteEntryData> sprites)
         {
-            foreach (SpriteEntryData sprite in sprites)
-            {
-                if (sprite != null && sprite._previewTexture != null)
-                {
-                    DestroyImmediate(sprite._previewTexture);
-                    sprite._previewTexture = null;
-                }
-            }
-
+            DestroyPreviews(sprites);
             sprites.Clear();
             // The sorted copy is keyed by the list instance, which stays the same.
             _lastSpritesSource = null;
         }
 
         /// <summary>
-        /// Evicts a single entry by clearing its sprite list and preview textures.
-        /// The entry remains in the discovered sheets list but its cache is cleared.
+        /// Evicts a single entry by destroying its preview textures and its detected grid.
+        /// The sprites stay, because extraction reads them and a rebuild would reset the user's choices.
         /// </summary>
         /// <param name="entry">The entry to evict.</param>
         private void EvictEntry(SpriteSheetEntry entry)
@@ -5833,10 +5858,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (entry._sprites != null)
             {
-                ClearSprites(entry._sprites);
+                DestroyPreviews(entry._sprites);
             }
 
-            entry._needsRegeneration = true;
             entry._cachedAlgorithmResult = null;
             entry._lastAlgorithmDisplayText = null;
         }

@@ -756,6 +756,87 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
         }
 
         [Test]
+        public void EvictedSheetIsExtractedWithItsSpriteChoices()
+        {
+            string folder = $"{Root}/{nameof(EvictedSheetIsExtractedWithItsSpriteChoices)}";
+            string sheet = CreatePattern($"{folder}/A/Sheet.png", 64, 64, out _);
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.SaveAndReimport();
+            SpriteSheetExtractor window = CreateWindow(folder);
+            window._inputDirectories = new List<UnityEngine.Object>
+            {
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Object>($"{folder}/A"),
+            };
+            window._extractionMode = SpriteSheetExtractor.ExtractionMode.GridBased;
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Manual;
+            window._gridColumns = 2;
+            window._gridRows = 2;
+            window.DiscoverSpriteSheets(generatePreviews: true);
+            SpriteSheetExtractor.SpriteSheetEntry entry = window._discoveredSheets[0];
+            Texture2D preview = entry._sprites[0]._previewTexture;
+            Assert.That(preview == null, Is.False);
+            entry._sprites[0]._usePivotOverride = true;
+            entry._sprites[0]._pivotModeOverride = PivotMode.Custom;
+            entry._sprites[0]._customPivotOverride = new Vector2(0.25f, 0.75f);
+            entry._sprites[1]._isSelected = false;
+            entry._lastAccessTime = 0;
+
+            // The rebuild leaves 51 sheets with previews. The window keeps 50, so the oldest one loses its own.
+            for (int i = 0; i < 51; ++i)
+            {
+                SpriteSheetExtractor.SpriteSheetEntry other = SheetEntry(
+                    $"{folder}/Other{i}.png",
+                    new Rect(0, 0, 1, 1)
+                );
+                other._isSelected = false;
+                other._texture = entry._texture;
+                other._sprites[0]._previewTexture = Track(new Texture2D(1, 1));
+                other._lastAccessTime = i + 1;
+                window._discoveredSheets.Add(other);
+            }
+            window.CheckAndRegenerateIfNeeded(window._discoveredSheets[1]);
+            Assert.That(preview == null, Is.True);
+
+            window.ExtractSelectedSprites();
+
+            string[] files = Directory.GetFiles(ToFullPath(folder), "*.png");
+            Assert.That(
+                Array.ConvertAll(files, Path.GetFileName),
+                Is.EquivalentTo(new[] { "Sheet_000.png", "Sheet_002.png", "Sheet_003.png" })
+            );
+            TextureImporter output =
+                AssetImporter.GetAtPath($"{folder}/Sheet_000.png") as TextureImporter;
+            Assert.IsTrue(output != null);
+            Assert.That(output.spritePivot, Is.EqualTo(new Vector2(0.25f, 0.75f)));
+        }
+
+        [Test]
+        public void SelectedSheetWithoutSpritesIsNamed()
+        {
+            string folder = $"{Root}/{nameof(SelectedSheetWithoutSpritesIsNamed)}";
+            string sheet = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            SpriteSheetExtractor.SpriteSheetEntry empty = SheetEntry(
+                $"{folder}/A/Empty.png",
+                default
+            );
+            empty._sprites.Clear();
+            SpriteSheetExtractor window = CreateWindow(
+                folder,
+                empty,
+                SheetEntry(sheet, new Rect(0, 0, 2, 2))
+            );
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex("Empty\\.png' was not extracted: no sprites")
+            );
+            window.ExtractSelectedSprites();
+
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(1));
+        }
+
+        [Test]
         public void CorrectedAutomaticGridIsUsedAgain()
         {
             // The detected rows cut these blocks, so the size of the blocks replaces the detected cell.
