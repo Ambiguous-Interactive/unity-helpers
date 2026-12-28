@@ -639,11 +639,66 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     }
                 }
 
-                builtArguments[index] = WButtonValueUtility.CloneValue(value);
+                object argument = WButtonValueUtility.CloneValue(value);
+                if (
+                    argument is Array array
+                    && !TryFillElements(
+                        parameter.Name,
+                        array,
+                        parameterState.ElementDrafts,
+                        out string elementError
+                    )
+                )
+                {
+                    builtCancellationSource?.Dispose();
+                    arguments = null;
+                    cancellationSource = null;
+                    error = elementError;
+                    return false;
+                }
+
+                builtArguments[index] = argument;
             }
 
             arguments = builtArguments;
             cancellationSource = builtCancellationSource;
+            error = null;
+            return true;
+        }
+
+        private static bool TryFillElements(
+            string parameterName,
+            Array array,
+            string[] drafts,
+            out string error
+        )
+        {
+            Type elementType = array.GetType().GetElementType();
+            int draftsLength = drafts == null ? 0 : Math.Min(drafts.Length, array.Length);
+            for (int index = 0; index < draftsLength; ++index)
+            {
+                string draft = drafts[index];
+                if (string.IsNullOrWhiteSpace(draft))
+                {
+                    continue;
+                }
+
+                if (
+                    !WButtonValueUtility.TryParse(
+                        elementType,
+                        draft,
+                        out object element,
+                        out string jsonError
+                    )
+                )
+                {
+                    error = $"Failed to deserialize '{parameterName}[{index}]': {jsonError}";
+                    return false;
+                }
+
+                array.SetValue(element, index);
+            }
+
             error = null;
             return true;
         }

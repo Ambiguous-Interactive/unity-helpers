@@ -300,8 +300,8 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
 
             Click(draw, FindField(draw));
 
-            Assert.That(_first.Parameters[0].CurrentValue, Is.EqualTo(0u));
-            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(0u));
+            Assert.That(_first.Parameters[0].CurrentValue, Is.EqualTo(5u));
+            Assert.That(_second.Parameters[0].CurrentValue, Is.EqualTo(5u));
         }
 
         [Test]

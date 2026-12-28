@@ -140,6 +140,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
         internal string JsonFallback { get; set; }
 
+        // Text typed into the elements of an array without a control of their own. Null when nobody has typed any.
+        internal string[] ElementDrafts { get; set; }
+
         internal WButtonParameterState(WButtonParameterMetadata metadata)
         {
             Metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));

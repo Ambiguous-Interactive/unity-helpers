@@ -91,8 +91,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 out object parsedValue,
                 out string parseError
             );
-            // JSON stores values such as Guid and DateTime as strings, but nobody types the quotes.
-            if (!parsed && targetType.IsValueType)
+            if (!parsed && IsUnquotedText(targetType, text))
             {
                 parsed = TryDeserialize(
                     targetType,
@@ -171,6 +170,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 value = null;
                 return false;
             }
+        }
+
+        /*
+            JSON stores values such as Guid and DateTime as strings, but nobody types the quotes. Text that is valid JSON
+            already has a meaning, so 7 is not a TimeSpan of seven days. A char is the exception: 7 is also a character.
+        */
+        private static bool IsUnquotedText(Type targetType, string text)
+        {
+            Type valueType = Nullable.GetUnderlyingType(targetType) ?? targetType;
+            if (!valueType.IsValueType)
+            {
+                return false;
+            }
+
+            return valueType == typeof(char)
+                || !TryDeserialize(typeof(JsonElement), text, out _, out _);
         }
 
         private static bool TryDeserialize(

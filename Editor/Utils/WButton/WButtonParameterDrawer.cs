@@ -87,6 +87,41 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             return false;
         }
 
+        internal static bool IsMixedElement(
+            WButtonMethodState[] states,
+            int parameterIndex,
+            int elementIndex
+        )
+        {
+            WButtonParameterState baselineState = states[0].Parameters[parameterIndex];
+            if (baselineState.CurrentValue is not Array baseline)
+            {
+                return false;
+            }
+
+            string baselineDraft = GetElementDraft(baselineState, elementIndex) ?? string.Empty;
+            int statesLength = states.Length;
+            for (int index = 1; index < statesLength; ++index)
+            {
+                WButtonParameterState state = states[index].Parameters[parameterIndex];
+                if (state.CurrentValue is not Array array || array.Length <= elementIndex)
+                {
+                    continue;
+                }
+
+                string draft = GetElementDraft(state, elementIndex) ?? string.Empty;
+                if (
+                    !string.Equals(baselineDraft, draft, StringComparison.Ordinal)
+                    || !ElementsEqual(baseline, array, elementIndex)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         internal static void ApplyNewDraft(
             WButtonMethodState[] states,
             int parameterIndex,
@@ -107,16 +142,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             string text
         )
         {
+            if (elementType.IsAssignableFrom(typeof(string)))
+            {
+                ApplyNewElement(states, parameterIndex, elementIndex, text);
+                return;
+            }
+
+            // The text is parsed when the button is clicked, so an unfinished number is never passed as a shorter one.
             foreach (WButtonMethodState inputState in states)
             {
                 WButtonParameterState state = inputState.Parameters[parameterIndex];
-                if (
-                    state.CurrentValue is Array array
-                    && elementIndex < array.Length
-                    && TryReadElement(elementType, text, out object element)
-                )
+                if (state.CurrentValue is Array array && elementIndex < array.Length)
                 {
-                    array.SetValue(element, elementIndex);
+                    string[] drafts = state.ElementDrafts;
+                    Array.Resize(ref drafts, array.Length);
+                    drafts[elementIndex] = text;
+                    state.ElementDrafts = drafts;
                 }
             }
         }
@@ -138,10 +179,28 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 }
 
                 Array resized = Array.CreateInstance(elementType, newLength);
+                int keptLength = 0;
                 if (existing != null)
                 {
-                    int keptLength = Math.Min(existing.Length, newLength);
+                    keptLength = Math.Min(existing.Length, newLength);
                     Array.Copy(existing, resized, keptLength);
+                }
+
+                if (elementType == typeof(AnimationCurve))
+                {
+                    // The field of a null curve shows a line, so store the line that it shows.
+                    for (int index = keptLength; index < newLength; ++index)
+                    {
+                        object curve = WButtonValueUtility.CreateUntouchedValue(elementType);
+                        resized.SetValue(curve, index);
+                    }
+                }
+
+                string[] drafts = state.ElementDrafts;
+                if (drafts != null)
+                {
+                    Array.Resize(ref drafts, newLength);
+                    state.ElementDrafts = drafts;
                 }
 
                 state.CurrentValue = resized;
@@ -176,12 +235,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     }
 
                     nullableEnabled = true;
-                    currentValue = WButtonValueUtility.TryCreateInstance(
-                        effectiveType,
-                        out object createdValue
-                    )
-                        ? createdValue
-                        : null;
+                    currentValue = CreateEnabledValue(metadata, effectiveType);
                 }
                 else if (isNull && !mixedNull)
                 {
@@ -194,14 +248,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 return DrawArrayField(label, effectiveType, states, parameterIndex);
             }
 
-            if (
-                1 < states.Length
-                && WButtonComponentDrawer.TryGetDefault(effectiveType, out object defaultValue)
-            )
+            if (1 < states.Length && WButtonComponentDrawer.HasComponents(effectiveType))
             {
                 if (nullableEnabled)
                 {
-                    ReplaceNullValues(states, parameterIndex, defaultValue);
+                    ReplaceNullValues(states, parameterIndex, currentValue);
                 }
 
                 bool componentChanged = WButtonComponentDrawer.Draw(
@@ -238,9 +289,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             if (nullableEnabled || (changed && nullableUnderlying != null && newDraft != null))
             {
                 object enabledValue =
-                    newDraft == null
-                        ? newValue
-                        : WButtonValueUtility.CreateUntouchedValue(effectiveType);
+                    newDraft == null ? newValue : CreateEnabledValue(metadata, effectiveType);
                 ReplaceNullValues(states, parameterIndex, enabledValue);
             }
 
@@ -257,6 +306,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             return changed || nullableEnabled;
+        }
+
+        private static object CreateEnabledValue(
+            WButtonParameterMetadata metadata,
+            Type effectiveType
+        )
+        {
+            return metadata.DefaultValue ?? WButtonValueUtility.CreateUntouchedValue(effectiveType);
         }
 
         private static bool DrawNullToggle(
@@ -512,7 +569,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
 
             bool drawComponents =
-                1 < states.Length && WButtonComponentDrawer.TryGetDefault(elementType, out _);
+                1 < states.Length && WButtonComponentDrawer.HasComponents(elementType);
             int valueLength = value.Length;
             for (int elementIndex = 0; elementIndex < valueLength; ++elementIndex)
             {
@@ -552,7 +609,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                     {
                         updatedText = EditorGUILayout.TextField(
                             elementLabel,
-                            Convert.ToString(elementValue, CultureInfo.InvariantCulture)
+                            GetElementText(primaryState, elementIndex, elementValue)
                         );
                     }
                 }
@@ -633,25 +690,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
         }
 
-        private static bool TryReadElement(Type elementType, string text, out object element)
-        {
-            if (elementType.IsAssignableFrom(typeof(string)))
-            {
-                element = text;
-                return true;
-            }
-
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                // Array.SetValue turns null into the default of a value type.
-                element = null;
-                return true;
-            }
-
-            // Text that does not parse yet, such as a half-typed Guid, leaves the element as it was.
-            return WButtonValueUtility.TryParse(elementType, text, out element, out _);
-        }
-
         private static bool IsMixedNull(WButtonMethodState[] states, int parameterIndex)
         {
             bool baseline = states[0].Parameters[parameterIndex].CurrentValue == null;
@@ -686,31 +724,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             return false;
         }
 
-        private static bool IsMixedElement(
-            WButtonMethodState[] states,
-            int parameterIndex,
-            int elementIndex
+        private static string GetElementDraft(WButtonParameterState state, int elementIndex)
+        {
+            string[] drafts = state.ElementDrafts;
+            return drafts != null && elementIndex < drafts.Length ? drafts[elementIndex] : null;
+        }
+
+        private static string GetElementText(
+            WButtonParameterState state,
+            int elementIndex,
+            object elementValue
         )
         {
-            if (states[0].Parameters[parameterIndex].CurrentValue is not Array baseline)
-            {
-                return false;
-            }
-
-            int statesLength = states.Length;
-            for (int index = 1; index < statesLength; ++index)
-            {
-                if (
-                    states[index].Parameters[parameterIndex].CurrentValue is Array array
-                    && elementIndex < array.Length
-                    && !ElementsEqual(baseline, array, elementIndex)
-                )
-                {
-                    return true;
-                }
-            }
-
-            return false;
+            return GetElementDraft(state, elementIndex)
+                ?? Convert.ToString(elementValue, CultureInfo.InvariantCulture);
         }
 
         private static bool ElementsEqual(Array left, Array right, int elementIndex)

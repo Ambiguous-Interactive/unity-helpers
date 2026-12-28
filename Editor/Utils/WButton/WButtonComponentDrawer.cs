@@ -158,16 +158,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             },
         };
 
-        internal static bool TryGetDefault(Type type, out object defaultValue)
+        internal static bool HasComponents(Type type)
         {
-            if (Layouts.TryGetValue(type, out Layout layout))
-            {
-                defaultValue = layout.DefaultValue;
-                return true;
-            }
-
-            defaultValue = null;
-            return false;
+            return Layouts.ContainsKey(type);
         }
 
         internal static bool Draw(

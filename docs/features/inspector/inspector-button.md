@@ -57,9 +57,9 @@ public class PlayerController : MonoBehaviour
 
 ### Method Arguments
 
-A method with parameters gets a field for each one above its button. Common types have their own control. Other types, such as `uint`, `decimal`, `Guid` and your own structs, take JSON text: `7`, `1.5` or `{"x": 1}`. You can type a `Guid` without quotes.
+A method with parameters gets a field for each one above its button. Common types have their own control. Other types, such as `uint`, `decimal`, `Guid` and your own structs, take JSON text: `7`, `1.5` or `{"x": 1}`. You can type a `Guid` without quotes. An array gets one field for each element, and the same rules apply to it.
 
-Clear the text to use the parameter's default value again. If the text is invalid, the result history shows the error and the method does not run.
+Clear the text to use the default value again. If the text is invalid, the result history shows the error and the method does not run.
 
 With several objects selected, editing one component of a vector, `Rect`, `Bounds` or `Quaternion` changes only that component on each object. Each quaternion is normalized after the edit, so its other components can change too.
 

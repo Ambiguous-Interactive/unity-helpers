@@ -76,6 +76,72 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
             Receive(value?.ToArray());
         }
 
+        [WButton]
+        public void ReceiveDuration(TimeSpan value)
+        {
+            Receive(value.ToString());
+        }
+
+        [WButton]
+        public void ReceiveLetter(char value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveBytes(byte[] value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveUints(uint[] value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveNullables(uint?[] value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveGuids(Guid[] value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveRanges(RangeInt[] value)
+        {
+            Receive(Array.ConvertAll(value, range => range.start));
+        }
+
+        [WButton]
+        public void ReceiveNested(int[][] value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveObjects(object[] value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveDisposables(IDisposable[] value)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveCurves(AnimationCurve[] value)
+        {
+            Receive(Array.ConvertAll(value, curve => curve.Evaluate(0.5f)));
+        }
+
         private void Receive(object value)
         {
             ++calls;
