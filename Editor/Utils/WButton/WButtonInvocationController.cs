@@ -631,15 +631,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                 if (value == null)
                 {
-                    if (!parameter.IsOptional && !parameter.IsParamsArray)
-                    {
-                        value = CreateUntouchedValue(parameter.ParameterType);
-                    }
-                    else if (parameter.IsParamsArray)
+                    if (parameter.IsParamsArray)
                     {
                         Type elementType = parameter.ParameterType.GetElementType()
                             ?? typeof(object);
                         value = Array.CreateInstance(elementType, 0);
+                    }
+                    else if (!parameter.IsOptional || parameter.ParameterType.IsValueType)
+                    {
+                        // Reflection reports null for a struct declared with "= default".
+                        value = CreateUntouchedValue(parameter.ParameterType);
                     }
                 }
 
@@ -670,25 +671,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
                 return AnimationCurve.Linear(0f, 0f, 1f, 1f);
             }
 
-            if (!type.IsValueType || Nullable.GetUnderlyingType(type) != null)
+            // A ref struct such as Span cannot be boxed. The invoker reports it.
+            if (!type.IsValueType || type.IsByRefLike || Nullable.GetUnderlyingType(type) != null)
             {
                 return null;
             }
 
-            if (WButtonValueUtility.TryCreateInstance(type, out object created))
-            {
-                return created;
-            }
-
-            try
-            {
-                return Array.CreateInstance(type, 1).GetValue(0);
-            }
-            catch (NotSupportedException)
-            {
-                // A ref struct such as Span cannot be boxed. The invoker reports it.
-                return null;
-            }
+            return WButtonValueUtility.TryCreateInstance(type, out object created)
+                ? created
+                : Array.CreateInstance(type, 1).GetValue(0);
         }
 
         private static bool TryDeserializeFromJson(

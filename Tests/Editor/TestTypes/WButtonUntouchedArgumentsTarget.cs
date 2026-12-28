@@ -81,6 +81,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
             Receive(value?.Evaluate(0.5f));
         }
 
+        [WButton]
+        public void ReceiveDefaultVector(Vector3 value = default)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveDefaultPoint(Point value = default)
+        {
+            Receive(value);
+        }
+
+        [WButton]
+        public void ReceiveOptionalCurve(AnimationCurve value = null)
+        {
+            Receive(value);
+        }
+
         private void Receive(object value)
         {
             ++calls;

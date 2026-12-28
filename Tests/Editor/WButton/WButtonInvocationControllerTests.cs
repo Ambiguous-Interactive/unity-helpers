@@ -67,6 +67,18 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
                 nameof(WButtonUntouchedArgumentsTarget.ReceiveCurve),
                 0.5f
             ).SetName("Untouched.Curve.PassesTheShownLine");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveDefaultVector),
+                Vector3.zero
+            ).SetName("Untouched.Vector3DeclaredDefault.PassesZero");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveDefaultPoint),
+                new WButtonUntouchedArgumentsTarget.Point()
+            ).SetName("Untouched.StructDeclaredDefault.PassesItsDefault");
+            yield return new TestCaseData(
+                nameof(WButtonUntouchedArgumentsTarget.ReceiveOptionalCurve),
+                null
+            ).SetName("Untouched.OptionalCurve.PassesNull");
         }
 
         private static IEnumerator WaitUntil(Func<bool> condition, float timeoutSeconds)
