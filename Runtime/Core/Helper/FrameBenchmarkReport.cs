@@ -40,6 +40,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <remarks>Counts continue after storage fills. Missing and non-positive readings do not count.</remarks>
         public (long MainThread, long RenderThread, long Gpu) RejectedCounterSamples { get; }
 
+        /// <summary>Gets the sum of <see cref="FrameBenchmarkSample.GarbageCollections"/> through the last sample, capped at <see cref="int.MaxValue"/>.</summary>
+        /// <remarks>Includes the first interval and all intervals after storage fills. Unavailable counts contribute zero.</remarks>
+        public int GarbageCollections { get; }
+
         internal FrameBenchmarkReport(
             FrameTimeSummary wall,
             FrameTimeSummary mainThread,
@@ -47,17 +51,28 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             FrameTimeSummary gpu,
             (long MainThread, long RenderThread, long Gpu) rejectedCounterSamples
         )
+            : this(wall, mainThread, renderThread, gpu, rejectedCounterSamples, 0) { }
+
+        internal FrameBenchmarkReport(
+            FrameTimeSummary wall,
+            FrameTimeSummary mainThread,
+            FrameTimeSummary renderThread,
+            FrameTimeSummary gpu,
+            (long MainThread, long RenderThread, long Gpu) rejectedCounterSamples,
+            int garbageCollections
+        )
         {
             Wall = wall;
             MainThread = mainThread;
             RenderThread = renderThread;
             Gpu = gpu;
             RejectedCounterSamples = rejectedCounterSamples;
+            GarbageCollections = garbageCollections;
         }
 
         /// <summary>Determines whether this report equals another report.</summary>
         /// <param name="other">The report to compare with.</param>
-        /// <returns><see langword="true"/> when every series summary and rejection count matches exactly.</returns>
+        /// <returns><see langword="true"/> when every series summary and count matches exactly.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Equals(FrameBenchmarkReport other)
         {
@@ -65,7 +80,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 && MainThread.Equals(other.MainThread)
                 && RenderThread.Equals(other.RenderThread)
                 && Gpu.Equals(other.Gpu)
-                && RejectedCounterSamples.Equals(other.RejectedCounterSamples);
+                && RejectedCounterSamples.Equals(other.RejectedCounterSamples)
+                && GarbageCollections == other.GarbageCollections;
         }
 
         /// <summary>Determines whether a boxed value equals this report.</summary>
@@ -81,7 +97,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override int GetHashCode()
         {
-            return Objects.HashCode(Wall, MainThread, RenderThread, Gpu, RejectedCounterSamples);
+            return Objects.HashCode(
+                Wall,
+                MainThread,
+                RenderThread,
+                Gpu,
+                RejectedCounterSamples,
+                GarbageCollections
+            );
         }
     }
 }

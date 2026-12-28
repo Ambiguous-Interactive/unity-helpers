@@ -165,6 +165,68 @@ to avoid allocating on each batch. `Contains` searches live entries only, so a
 vacated slot cannot match `default`. `Remove` and `RemoveAll` take linear time.
 Use `Queue<T>` when you need growth without eviction.
 
+## Bounded byte records
+
+Use `RecordRing` to pass variable-length events from one or more producers to one
+consumer. A successful write copies a complete record into the ring. The caller can
+reuse the source immediately, and the consumer can format or persist the data later.
+The ring owns its arrays for its lifetime. It starts no threads or timers.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.DataStructure;
+
+public sealed class EventQueue
+{
+    private readonly RecordRing _records = new RecordRing(64 * 1024, 256);
+
+    public bool TryWritePickup(byte itemId, byte count)
+    {
+        Span<byte> payload = stackalloc byte[3] { 1, itemId, count };
+        return _records.TryWrite(payload);
+    }
+
+    public bool TryRead(Span<byte> buffer, out int length)
+    {
+        return _records.TryRead(buffer, out length);
+    }
+
+    public long DroppedEvents => _records.DroppedRecords;
+}
+```
+
+- `TryWrite` accepts a payload of 1 through `MaxRecordBytes` bytes. Keep the source stable during the call. Empty, oversized and full-ring writes return `false`. Each refusal adds one to `DroppedRecords` and the input length to `DroppedBytes`, including retries.
+- `TryRead` returns `true` and the copied length on success. A `false` result with length zero means the next record is unavailable. A positive length on failure gives the space needed to retry. Both the record and destination stay intact after a failed read. Reuse a buffer of `MaxRecordBytes` bytes to avoid retries.
+- Consumers see reservation order. A producer publishes only after copying its payload. If an earlier producer is still copying, the next read returns `false` even when later producers have finished.
+- Pass `singleProducer: true` only when writes never overlap. That path skips compare-exchange. A `SINGLE_THREADED` build always uses the single-producer path. In a web player, drain the ring on the main thread. Only one reader may drain a ring at a time.
+
+### Choosing capacity
+
+Each payload uses one contiguous range. When the end is too short, a record can
+start at zero if there is enough room before the oldest unread data. The skipped
+tail stays reserved until that record is read. For example, four free bytes at the
+end and five at the start cannot hold a six-byte record. An empty ring can always
+fit its largest permitted record.
+
+`CapacityBytes` covers payload and tail padding. The ring also keeps one publication
+byte per position. With a record limit of 255 bytes or more it needs one extra
+integer per group of 255 positions. The example reserves 65,536 payload bytes,
+65,536 publication bytes and 258 integers. No write or read grows the storage.
+
+### Measuring record costs
+
+Compare queues that own their payloads. For example, a producer can enqueue a
+copy made with `ToArray()` in a `ConcurrentQueue<byte[]>`. Give both readers a
+reusable destination and check record contents and order. Measure the allocation
+cost of the copy after warmup.
+
+Time writing and reading separately. Run a second pass with multiple producers
+to measure contention. Count refused writes alongside successful transfers so
+dropping records cannot look like a throughput improvement. Profile the target
+player with the scripting backend you ship.
+
 ## Deque (Double-Ended Queue)
 
 - What it is: Queue with efficient push/pop at both ends.
@@ -557,6 +619,7 @@ Tips and pitfalls
 - Need priority scheduling: Binary Heap
 - Need two-ended queueing: Deque
 - Need circular fixed-capacity buffer: Cyclic Buffer
+- Use [RecordRing](#bounded-byte-records) to queue bounded byte records without overwriting unread data.
 - Need prefix search: Trie
 - Need compact boolean set: Bitset
 - Need dynamic connectivity: Disjoint Set
@@ -572,6 +635,7 @@ Common pitfalls
 ## Complexity Summary
 
 - Cyclic Buffer: enqueue/dequeue O(1)
+- RecordRing copies O(n) bytes per record. Concurrent producers can retry a reservation under contention.
 - Deque: push/pop ends amortized O(1)
 - Heap: push/pop O(log n), peek O(1)
 - Disjoint Set: union/find ~O(1) amortized (with heuristics)

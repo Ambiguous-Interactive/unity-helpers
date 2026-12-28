@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
     using System;
     using System.Collections;
+    using System.Collections.Generic;
     using System.Diagnostics;
     using System.Threading;
     using NUnit.Framework;
@@ -17,6 +18,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     [Category("Fast")]
     public sealed class FrameBenchmarkTests
     {
+        private static int GenerationZeroCount(bool collect = false)
+        {
+            try
+            {
+                if (collect)
+                {
+                    GC.Collect(0);
+                }
+                return GC.CollectionCount(0);
+            }
+            catch (Exception exception)
+                when (exception is NotSupportedException || exception is NotImplementedException)
+            {
+                Assert.Ignore("The runtime has no generation-zero collection control.");
+                return 0;
+            }
+        }
+
+        private static void AssertSeries(List<double> readings, FrameTimeSummary actual)
+        {
+            double[] samples = readings.ToArray();
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary expected);
+            Assert.That(created, Is.EqualTo(0 < readings.Count));
+            Assert.That(actual, Is.EqualTo(expected));
+        }
+
         [Test]
         public void TryCreateReturnsFalseForEmptySamples()
         {
@@ -271,6 +298,76 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             }
             Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
             Assert.That(report.Wall.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void CollectionDeltaMatchesTheRuntimeCounter()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark(1);
+            benchmark.Start();
+            int beforeFirst = GenerationZeroCount();
+            bool readFirst = benchmark.TrySample(out FrameBenchmarkSample first);
+            int afterFirst = GenerationZeroCount();
+            byte[] retained = new byte[4096];
+            int beforeSecond = GenerationZeroCount(collect: true);
+            GC.KeepAlive(retained);
+            if (beforeSecond <= afterFirst)
+            {
+                Assert.Ignore("GC.Collect(0) did not advance GC.CollectionCount(0).");
+            }
+            bool readSecond = benchmark.TrySample(out FrameBenchmarkSample second);
+            int afterSecond = GenerationZeroCount();
+            Assert.IsTrue(readFirst);
+            Assert.IsTrue(readSecond);
+            // Other threads can collect between the control and each sample.
+            Assert.That(
+                second.GarbageCollections,
+                Is.InRange(beforeSecond - afterFirst, afterSecond - beforeFirst)
+            );
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(
+                report.GarbageCollections,
+                Is.EqualTo(first.GarbageCollections + second.GarbageCollections)
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator FreshReportMatchesTheStreamOnEveryAvailableCounter()
+        {
+            const int intervals = 20;
+            using FrameBenchmark benchmark = new FrameBenchmark(
+                intervals,
+                FrameCounterPolicy.FreshOnly
+            );
+            List<double> mainThread = new(intervals);
+            List<double> renderThread = new(intervals);
+            List<double> gpu = new(intervals);
+            int collections = 0;
+            benchmark.Start();
+            for (int index = 0; index < intervals; ++index)
+            {
+                yield return null;
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                if (sample.MainThreadSeconds.HasValue)
+                {
+                    mainThread.Add(sample.MainThreadSeconds.Value);
+                }
+                if (sample.RenderThreadSeconds.HasValue)
+                {
+                    renderThread.Add(sample.RenderThreadSeconds.Value);
+                }
+                if (sample.GpuSeconds.HasValue)
+                {
+                    gpu.Add(sample.GpuSeconds.Value);
+                }
+                collections += sample.GarbageCollections;
+            }
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.Wall.Count, Is.EqualTo(intervals - 1));
+            Assert.That(report.GarbageCollections, Is.EqualTo(collections));
+            AssertSeries(mainThread, report.MainThread);
+            AssertSeries(renderThread, report.RenderThread);
+            AssertSeries(gpu, report.Gpu);
         }
 
         [UnityTest]

@@ -274,6 +274,9 @@ Notes:
 ## `ScriptableObjectSingleton<T>` Overview
 
 - Access via `T.Instance` (lazy‑loads from `Resources/` using either a custom path or the type name; warns if multiple assets found and chooses the first by name).
+- If a load callback reads the same singleton, the nested `Instance` read returns `null`. This also
+  applies when loading one asset requests another that reads the first. Let the first load finish
+  before using its result. A completed lookup that found no asset remains cached.
 - `HasInstance` indicates whether the lazy value exists and is not null.
 - `TryGetInstance(out T instance)` returns an already loaded live asset, or `false` and a
   managed `null`. It never evaluates an unloaded or faulted lazy loader, searches Resources,

@@ -1,0 +1,546 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+#define ENABLE_UBERLOGGING
+
+namespace WallstopStudios.UnityHelpers.Tests.Extensions
+{
+    using System;
+    using System.Threading;
+    using NUnit.Framework;
+    using UnityEngine;
+    using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Core.Extension;
+    using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Core.Helper.Logging;
+    using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.Helper;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
+
+    [TestFixture]
+    [NUnit.Framework.Category("Fast")]
+    public sealed class StructuredLoggingTests : CommonTestBase
+    {
+        private bool _previousGlobalLogging;
+        private IWallstopLogSink _previousSink;
+        private RecordingLogSink _sink;
+        private GameObject _context;
+
+        private static void Capture(SynchronizationContext context)
+        {
+            SynchronizationContext previous = SynchronizationContext.Current;
+            try
+            {
+                SynchronizationContext.SetSynchronizationContext(context);
+                UnityMainThreadGuard.Capture(Thread.CurrentThread);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+        }
+
+        private static int RunWorker(Action action)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            Assert.Ignore("WebGL players do not provide managed worker threads.");
+#endif
+            Exception failure = null;
+            Thread worker = ProgressJoin.CreateWorker(() =>
+            {
+                try
+                {
+                    action();
+                }
+                catch (Exception error)
+                {
+                    failure = error;
+                }
+            });
+            worker.Start();
+            Assert.That(
+                ProgressJoin.WaitForExit(worker, TimeSpan.FromSeconds(30), out string leak),
+                Is.True,
+                leak
+            );
+            Assert.That(failure, Is.Null);
+            return worker.ManagedThreadId;
+        }
+
+        [SetUp]
+        public override void BaseSetUp()
+        {
+            base.BaseSetUp();
+            _previousGlobalLogging = WallstopStudiosLogger.IsGlobalLoggingEnabled();
+            _previousSink = WallstopStudiosLogger.Sink;
+            _context = Track(new GameObject("StructuredContext"));
+            _sink = new RecordingLogSink();
+            WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
+            WallstopStudiosLogger.Sink = _sink;
+        }
+
+        [TearDown]
+        public override void TearDown()
+        {
+            WallstopStudiosLogger.Sink = _previousSink;
+            WallstopStudiosLogger.SetGlobalLoggingEnabled(_previousGlobalLogging);
+            base.TearDown();
+        }
+
+        [Test]
+        public void HandledRecordPreservesReferencesAndLeavesArgumentsUnformatted()
+        {
+            InvalidOperationException failure = new("Expected failure");
+            FormattableString message = $"Structured token {_sink:b}";
+
+            WallstopStudiosLogger.LogErrorAlways(message, _context, failure);
+
+            Assert.That(_sink.Calls, Is.EqualTo(1));
+            Assert.That(_sink.Caller, Is.EqualTo(Thread.CurrentThread.ManagedThreadId));
+            Assert.That(_sink.Last.Level, Is.EqualTo(LogType.Error));
+            Assert.That(_sink.Last.Context, Is.SameAs(_context));
+            Assert.That(_sink.Last.Exception, Is.SameAs(failure));
+            Assert.That(_sink.Last.Message, Is.SameAs(message));
+            Assert.That(_sink.Last.Message.Format, Is.EqualTo("Structured token {0:b}"));
+            Assert.That(_sink.Last.Message.GetArgument(0), Is.SameAs(_sink));
+            Assert.That(_sink.Formats, Is.Zero);
+        }
+
+        [Test]
+        public void ExtensionAndStaticPathsAgreeOnRecordIdentity()
+        {
+            FormattableString message = $"Structured warning {7}";
+            _context.LogWarn(message);
+            WallstopLogRecord first = _sink.Last;
+            WallstopStudiosLogger.LogWarnWithContext(message, _context);
+            Assert.That(_sink.Calls, Is.EqualTo(2));
+            Assert.That(first.Level, Is.EqualTo(LogType.Warning));
+            Assert.That(first == _sink.Last, Is.True);
+            Assert.That(first.Equals((object)_sink.Last), Is.True);
+            Assert.That(first.GetHashCode(), Is.EqualTo(_sink.Last.GetHashCode()));
+
+            WallstopStudiosLogger.LogWarnAlways(message);
+            Assert.That(_sink.Last.Context, Is.Null);
+            Assert.That(first != _sink.Last, Is.True);
+            WallstopStudiosLogger.LogWarnAlways($"Structured warning {7}", _context);
+            Assert.That(first != _sink.Last, Is.True);
+            WallstopStudiosLogger.LogWarnAlways(message, _context, new Exception());
+            Assert.That(first != _sink.Last, Is.True);
+            _context.LogError(message);
+            Assert.That(first != _sink.Last, Is.True);
+            Assert.That(_sink.Calls, Is.EqualTo(6));
+        }
+
+        [Test]
+        public void RuntimeFiltersRunBeforeSinkAndFormatter()
+        {
+            FormattableString message = $"Structured muted {_sink}";
+            WallstopStudiosLogger.SetGlobalLoggingEnabled(false);
+            WallstopStudiosLogger.LogErrorAlways(message);
+            WallstopStudiosLogger.LogWarnAlways(message, _context);
+            _context.DisableLogging();
+            try
+            {
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
+                WallstopStudiosLogger.LogWarnWithContext(message, _context);
+                WallstopStudiosLogger.LogErrorWithContext(message, _context);
+                WallstopStudiosLogger.LogErrorAlways(message, _context);
+                _context.LogWarn(message);
+
+                Assert.That(_sink.Calls, Is.Zero);
+                Assert.That(_sink.Formats, Is.Zero);
+                WallstopStudiosLogger.LogWarnAlways(message);
+                Assert.That(_sink.Calls, Is.EqualTo(1));
+            }
+            finally
+            {
+                _context.EnableLogging();
+            }
+            WallstopStudiosLogger.LogErrorAlways(message, _context);
+            Assert.That(_sink.Calls, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void InfoAndDebugUseTheUnityFormatterWithoutCallingTheSink()
+        {
+            LogAssert.Expect(LogType.Log, "Structured info 7");
+            LogAssert.Expect(LogType.Log, "Structured debug 8");
+
+            WallstopStudiosLogger.LogWithContext($"Structured info {7}", pretty: false);
+            WallstopStudiosLogger.LogDebugWithContext(
+                $"Structured debug {8}",
+                _context,
+                pretty: false
+            );
+
+            Assert.That(_sink.Calls, Is.Zero);
+        }
+
+        [Test]
+        public void NullMessageStillReportsTheSuppliedException()
+        {
+            ExpectError(LogType.Error, "System.InvalidOperationException: Structured exception");
+            WallstopStudiosLogger.LogError(
+                null,
+                null,
+                new InvalidOperationException("Structured exception"),
+                pretty: false
+            );
+        }
+
+        [Test]
+        public void DeclinedMessagesKeepThePrettyLabelTagsAndException()
+        {
+            _sink.Consume = false;
+            ExpectError(LogType.Warning, @"\|NO_NAME\[NO_TYPE\]\|Structured plain$");
+            ExpectError(
+                LogType.Error,
+                @"\|StructuredContext\[GameObject\]\|Structured token "
+                    + (Application.isEditor ? "<b>rendered</b>" : "rendered")
+                    + @"\s+System.InvalidOperationException: Expected failure"
+            );
+
+            WallstopStudiosLogger.LogWarnWithContext($"Structured plain");
+            WallstopStudiosLogger.LogErrorAlways(
+                $"Structured token {_sink:b}",
+                _context,
+                new InvalidOperationException("Expected failure")
+            );
+
+            Assert.That(_sink.Calls, Is.EqualTo(2));
+            Assert.That(_sink.Formats, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void StaticAndReleaseErrorsForwardTheUnityClickTarget()
+        {
+            _sink.Consume = false;
+            ErrorContextLogHandler recorder = new(Debug.unityLogger.logHandler);
+            Debug.unityLogger.logHandler = recorder;
+            try
+            {
+                WallstopStudiosLogger.LogErrorWithContext($"Structured context", _context);
+                WallstopStudiosLogger.LogErrorAlways(
+                    $"Structured context",
+                    _context,
+                    stackTrace: false
+                );
+                WallstopStudiosLogger.LogErrorWithContext($"Structured standalone");
+            }
+            finally
+            {
+                Debug.unityLogger.logHandler = recorder.Inner;
+            }
+
+            Assert.That(_sink.Calls, Is.EqualTo(3));
+            Assert.That(recorder.ErrorContexts.Count, Is.EqualTo(3));
+            Assert.That(recorder.ErrorContexts[0], Is.SameAs(_context));
+            Assert.That(recorder.ErrorContexts[1], Is.SameAs(_context));
+            Assert.That(recorder.ErrorContexts[2], Is.Null);
+        }
+
+        [Test]
+        public void ThrowingSinkFallsBackToUnityAndRecovers()
+        {
+            _sink.Callback = () => throw new InvalidOperationException("Sink unavailable");
+            ExpectError(LogType.Error, "^Structured original$");
+            WallstopStudiosLogger.LogErrorAlways($"Structured original", pretty: false);
+
+            _sink.Callback = null;
+            WallstopStudiosLogger.LogWarnAlways($"Structured next");
+            Assert.That(_sink.Calls, Is.EqualTo(2));
+            Assert.That(_sink.Last.Level, Is.EqualTo(LogType.Warning));
+        }
+
+        [Test]
+        public void NestedLogBypassesTheSinkAndStillReachesUnity()
+        {
+            _sink.Callback = () =>
+            {
+                _sink.Callback = null;
+                WallstopStudiosLogger.LogErrorAlways($"Structured nested", pretty: false);
+                WallstopStudiosLogger.LogErrorAlways($"Structured still nested", pretty: false);
+            };
+            ExpectError(LogType.Error, "^Structured nested$");
+            ExpectError(LogType.Error, "^Structured still nested$");
+
+            WallstopStudiosLogger.LogWarnAlways($"Structured outer");
+
+            Assert.That(_sink.Calls, Is.EqualTo(1));
+            Assert.That(_sink.Last.Level, Is.EqualTo(LogType.Warning));
+            WallstopStudiosLogger.LogErrorAlways($"Structured after nested");
+            Assert.That(_sink.Calls, Is.EqualTo(2));
+            Assert.That(_sink.Last.Level, Is.EqualTo(LogType.Error));
+        }
+
+        [Test]
+        public void StaleOwnerCannotRemoveAReplacementInstalledDuringACallback()
+        {
+            RecordingLogSink replacement = new();
+            _sink.Callback = () => WallstopStudiosLogger.Sink = replacement;
+            WallstopStudiosLogger.LogWarnAlways($"Structured first");
+            Assert.That(WallstopStudiosLogger.TryClearSink(_sink), Is.False);
+            Assert.That(WallstopStudiosLogger.Sink, Is.SameAs(replacement));
+
+            WallstopStudiosLogger.LogErrorAlways($"Structured second");
+
+            Assert.That(_sink.Calls, Is.EqualTo(1));
+            Assert.That(replacement.Calls, Is.EqualTo(1));
+            Assert.That(WallstopStudiosLogger.TryClearSink(replacement), Is.True);
+            Assert.That(WallstopStudiosLogger.TryClearSink(replacement), Is.False);
+            Assert.That(WallstopStudiosLogger.TryClearSink(null), Is.False);
+            Assert.That(WallstopStudiosLogger.Sink, Is.Null);
+        }
+
+        [Test]
+        public void NewPlaySessionDropsThePreviousSink()
+        {
+            WallstopStudiosLogger.ResetSink();
+
+            Assert.That(WallstopStudiosLogger.Sink, Is.Null);
+            ExpectError(LogType.Warning, "^Structured fresh$");
+            WallstopStudiosLogger.LogWarnAlways($"Structured fresh", pretty: false);
+            Assert.That(_sink.Calls, Is.Zero);
+        }
+
+        [Test]
+        public void CachedMessageAndConsumingSinkDoNotAllocateAfterWarmup()
+        {
+            FormattableString message = $"Structured cached {_sink}";
+
+            GCAssert.DoesNotAllocate(
+                () => WallstopStudiosLogger.LogErrorAlways(message, _context),
+                warmupIterations: 10,
+                measuredIterations: 100
+            );
+
+            Assert.That(_sink.Calls, Is.EqualTo(110));
+            Assert.That(_sink.Formats, Is.Zero);
+        }
+
+        [Test]
+        [Timeout(60000)]
+        public void WorkerCanConsumeARecordWithoutUnityDispatch()
+        {
+            int workerId = RunWorker(() =>
+            {
+                WallstopStudiosLogger.LogErrorAlways($"Structured worker {_sink}", _context);
+                _ = _sink.Last.GetHashCode();
+            });
+
+            Assert.That(_sink.Calls, Is.EqualTo(1));
+            Assert.That(_sink.Caller, Is.EqualTo(workerId));
+            Assert.That(_sink.Last.Context, Is.SameAs(_context));
+            Assert.That(_sink.Formats, Is.Zero);
+        }
+
+        [Test]
+        [Timeout(60000)]
+        public void DeclinedWorkerMessageUsesTheDispatcherAndKeepsTheClickTarget()
+        {
+            VerifyHandoff(retire: false);
+        }
+
+        [Test]
+        [Timeout(60000)]
+        public void DispatcherRetirementReportsAnAcceptedWorkerMessageOnce()
+        {
+            VerifyHandoff(retire: true);
+        }
+
+        [Test]
+        [Timeout(60000)]
+        public void WorkerPostOnTheWrongThreadUsesOfflineOutput()
+        {
+            VerifyFallback(rejectAfterAccepting: false);
+        }
+
+        [Test]
+        [Timeout(60000)]
+        public void FailedPostWithALateCallbackWritesOnlyOnce()
+        {
+            VerifyFallback(rejectAfterAccepting: true);
+        }
+
+        [Test]
+        [Timeout(60000)]
+        public void RejectedPostReleasesExceptionDataBeforeALateCallback()
+        {
+            VerifyRetainedCallbacks(rejectPost: true);
+        }
+
+        [Test]
+        [Timeout(60000)]
+        public void CompletedPostReleasesExceptionDataBeforeALateCallback()
+        {
+            VerifyRetainedCallbacks(rejectPost: false);
+        }
+
+        private void VerifyHandoff(bool retire)
+        {
+            using UnityMainThreadDispatcher.AutoCreationScope scope =
+                UnityMainThreadDispatcher.AutoCreationScope.Enabled(
+                    destroyExistingInstanceOnEnter: true,
+                    destroyInstancesOnDispose: true
+                );
+            UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+            Assert.That(dispatcher, Is.Not.Null);
+            _sink.Consume = false;
+            ErrorContextLogHandler recorder = new(Debug.unityLogger.logHandler);
+            Debug.unityLogger.logHandler = recorder;
+            try
+            {
+                int caller = RunWorker(() =>
+                    WallstopStudiosLogger.LogErrorAlways($"Structured queued", _context)
+                );
+                Assert.That(_sink.Caller, Is.EqualTo(caller));
+                Assert.That(_sink.Calls, Is.EqualTo(1));
+                Assert.That(dispatcher.PendingActionCount, Is.EqualTo(1));
+                Assert.That(recorder.ErrorContexts, Is.Empty);
+
+                RecordingLogSink replacement = new();
+                WallstopStudiosLogger.Sink = replacement;
+                if (retire)
+                {
+                    Assert.That(
+                        UnityMainThreadDispatcher.DestroyExistingDispatcher(immediate: true),
+                        Is.True
+                    );
+                }
+                else
+                {
+                    Assert.That(RuntimeStateTestUtilities.DrainPendingActions(), Is.Zero);
+                }
+                Assert.That(replacement.Calls, Is.Zero);
+                Assert.That(dispatcher.PendingActionCount, Is.Zero);
+                Assert.That(recorder.ErrorContexts.Count, Is.EqualTo(1));
+                Assert.That(recorder.ErrorContexts[0], Is.SameAs(retire ? null : _context));
+                StringAssert.Contains("Structured queued", recorder.LastError);
+            }
+            finally
+            {
+                Debug.unityLogger.logHandler = recorder.Inner;
+            }
+        }
+
+        private void VerifyRetainedCallbacks(bool rejectPost)
+        {
+            using UnityMainThreadDispatcher.AutoCreationScope scope =
+                UnityMainThreadDispatcher.AutoCreationScope.Disabled();
+            // The recording sink intentionally retains its last record. Isolate the callback.
+            WallstopStudiosLogger.Sink = null;
+            RecordingLogContext context = new() { Defer = true, RejectAfterAccepting = rejectPost };
+            SynchronizationContext original = UnityMainThreadGuard.MainThreadContext;
+            ErrorContextLogHandler recorder = new(Debug.unityLogger.logHandler);
+            GameObject disabled = Track(new GameObject("DisabledContext"));
+            disabled.DisableLogging();
+            try
+            {
+                Capture(context);
+                Debug.unityLogger.logHandler = recorder;
+                WeakReference payload = null;
+                WeakReference released = null;
+                RunWorker(() =>
+                {
+                    object state = new object();
+                    InvalidOperationException failure = new("Retained failure");
+                    failure.Data["state"] = state;
+                    payload = new WeakReference(state);
+                    released = new WeakReference(new object());
+                    WallstopStudiosLogger.LogErrorAlways($"Structured disabled", disabled);
+                    WallstopStudiosLogger.LogErrorAlways($"Structured first");
+                    WallstopStudiosLogger.LogErrorAlways($"Structured second", _context, failure);
+                });
+
+                Assert.That(context.Posts, Is.EqualTo(2));
+                Assert.That(context.Pending, Is.Not.Null);
+                if (!rejectPost)
+                {
+                    Assert.That(recorder.ErrorContexts, Is.Empty);
+                    context.Pending();
+                }
+                Assert.That(recorder.ErrorContexts.Count, Is.EqualTo(2));
+                Assert.That(recorder.ErrorContexts[0], Is.Null);
+                Assert.That(recorder.ErrorContexts[1], Is.SameAs(rejectPost ? null : _context));
+                StringAssert.Contains("Structured second", recorder.LastError);
+                StringAssert.Contains("Retained failure", recorder.LastError);
+
+                object root = new object();
+                WeakReference rooted = new(root);
+                for (int attempt = 0; attempt < 3; ++attempt)
+                {
+                    GC.Collect();
+                    if (!released.IsAlive && !payload.IsAlive)
+                    {
+                        break;
+                    }
+                }
+                Assert.IsTrue(rooted.IsAlive, "The rooted control must survive collection.");
+                GC.KeepAlive(root);
+                if (released.IsAlive)
+                {
+                    Assert.Ignore("The collector retained the unreferenced worker control.");
+                }
+                Assert.IsFalse(
+                    payload.IsAlive,
+                    "A retained callback must release the delivered exception data."
+                );
+                context.Pending();
+                Assert.That(recorder.ErrorContexts.Count, Is.EqualTo(2));
+            }
+            finally
+            {
+                Debug.unityLogger.logHandler = recorder.Inner;
+                Capture(original);
+                disabled.EnableLogging();
+            }
+        }
+
+        private void VerifyFallback(bool rejectAfterAccepting)
+        {
+            using UnityMainThreadDispatcher.AutoCreationScope scope =
+                UnityMainThreadDispatcher.AutoCreationScope.Disabled();
+            _sink.Consume = false;
+            RecordingLogContext context = new() { RejectAfterAccepting = rejectAfterAccepting };
+            SynchronizationContext original = UnityMainThreadGuard.MainThreadContext;
+            ErrorContextLogHandler recorder = new(Debug.unityLogger.logHandler);
+            try
+            {
+                Capture(context);
+                Debug.unityLogger.logHandler = recorder;
+                FormattableString message;
+                if (rejectAfterAccepting)
+                {
+                    message = $"Structured worker {42} {_context}";
+                }
+                else
+                {
+                    message = $"Structured worker {42}";
+                }
+                RunWorker(() => _context.LogError(message));
+                Assert.That(context.CallbackFailure, Is.Null);
+                Assert.That(context.Posts, Is.EqualTo(1));
+                Assert.That(_sink.Calls, Is.EqualTo(1));
+                Assert.That(recorder.ErrorContexts.Count, Is.EqualTo(1));
+                Assert.That(recorder.ErrorContexts[0], Is.Null);
+                StringAssert.Contains(
+                    "[WallstopMainThreadLogger:GameObject] Structured worker 42",
+                    recorder.LastError
+                );
+                if (rejectAfterAccepting)
+                {
+                    StringAssert.EndsWith("[GameObject]", recorder.LastError);
+                    Assert.That(message.GetArgument(1), Is.SameAs(_context));
+                    Assert.That(context.Pending, Is.Not.Null);
+                    context.Pending();
+                    Assert.That(recorder.ErrorContexts.Count, Is.EqualTo(1));
+                }
+            }
+            finally
+            {
+                Debug.unityLogger.logHandler = recorder.Inner;
+                Capture(original);
+            }
+        }
+    }
+}

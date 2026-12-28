@@ -98,6 +98,50 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void LogWithContextIsStrippedByWarnOnlySymbol()
+        {
+            WallstopStudiosLogger.LogWithContext(
+                $"severity {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertStripped(nameof(WallstopStudiosLogger.LogWithContext));
+        }
+
+        [Test]
+        public void LogDebugWithContextIsStrippedByWarnOnlySymbol()
+        {
+            WallstopStudiosLogger.LogDebugWithContext(
+                $"severity {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertStripped(nameof(WallstopStudiosLogger.LogDebugWithContext));
+        }
+
+        [Test]
+        public void LogWarnWithContextIsRetainedByWarnOnlySymbol()
+        {
+            WallstopStudiosLogger.LogWarnWithContext(
+                $"severity {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertRetained(nameof(WallstopStudiosLogger.LogWarnWithContext));
+        }
+
+        [Test]
+        public void LogErrorWithContextIsStrippedByWarnOnlySymbol()
+        {
+            WallstopStudiosLogger.LogErrorWithContext(
+                $"severity {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertStripped(nameof(WallstopStudiosLogger.LogErrorWithContext));
+        }
+
+        [Test]
         public void LogNotAssignedIsRetainedByWarnOnlySymbol()
         {
             LoggingCallSiteProbe.Receiver.LogNotAssigned(

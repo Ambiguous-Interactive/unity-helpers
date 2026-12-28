@@ -131,11 +131,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             Action callback = () =>
             {
                 ++calls;
-                if (!requesting)
+                bool wasRequesting = requesting;
+                if (wasRequesting)
                 {
-                    requesting = true;
+                    return;
+                }
+
+                requesting = true;
+                try
+                {
                     ScriptableObjectSingletonRegistry.ClearAllInstances();
-                    requesting = false;
+                }
+                finally
+                {
+                    requesting = wasRequesting;
                 }
             };
             ScriptableObjectSingletonRegistry.Register(callback);
@@ -152,6 +161,91 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             }
         }
 
+        [TestCase(false, false, TestName = "AssetLoad.Direct.Missing")]
+        [TestCase(false, true, TestName = "AssetLoad.Direct.Live")]
+        [TestCase(true, false, TestName = "AssetLoad.ViaPeer.Missing")]
+        [TestCase(true, true, TestName = "AssetLoad.ViaPeer.Live")]
+        public void RecursiveReadCannotFaultOrPublishAnUnfinishedLoad(bool viaPeer, bool found)
+        {
+            ClearingScriptableSingleton asset = Track(
+                ScriptableObject.CreateInstance<ClearingScriptableSingleton>()
+            );
+            ClearingPeerScriptableSingleton peer = Track(
+                ScriptableObject.CreateInstance<ClearingPeerScriptableSingleton>()
+            );
+            ClearingScriptableSingleton expected = found ? asset : null;
+            ClearingScriptableSingleton nested = asset;
+            int loads = 0;
+            int peerLoads = 0;
+            int reads = 0;
+            void ReadWhileLoading()
+            {
+                ++reads;
+                Assert.IsFalse(ClearingScriptableSingleton.HasInstance);
+                Assert.IsFalse(ClearingScriptableSingleton.TryGetInstance(out _));
+                nested = ClearingScriptableSingleton.Instance;
+                Assert.IsTrue(ReferenceEquals(ClearingScriptableSingleton.Instance, null));
+            }
+
+            ClearingPeerScriptableSingleton._lazyInstance =
+                new Lazy<ClearingPeerScriptableSingleton>(() =>
+                {
+                    ++peerLoads;
+                    ReadWhileLoading();
+                    return peer;
+                });
+            ClearingScriptableSingleton._lazyInstance = new Lazy<ClearingScriptableSingleton>(() =>
+            {
+                ++loads;
+                if (viaPeer)
+                {
+                    Assert.AreSame(peer, ClearingPeerScriptableSingleton.Instance);
+                }
+                else
+                {
+                    ReadWhileLoading();
+                }
+
+                return expected;
+            });
+
+            Assert.AreSame(expected, ClearingScriptableSingleton.Instance);
+            Assert.IsTrue(ReferenceEquals(nested, null));
+            Assert.AreEqual(
+                found,
+                ClearingScriptableSingleton.TryGetInstance(out ClearingScriptableSingleton cached)
+            );
+            Assert.AreSame(expected, cached);
+            Assert.AreSame(expected, ClearingScriptableSingleton.Instance);
+            Assert.AreEqual(1, loads);
+            Assert.AreEqual(1, reads);
+            Assert.AreEqual(viaPeer ? 1 : 0, peerLoads);
+        }
+
+        [Test]
+        public void FailedAssetLoadStillPropagatesAndReleasesTheRecursionGuard()
+        {
+            InvalidOperationException expected = new("Loader failed");
+            ClearingScriptableSingleton._lazyInstance = new Lazy<ClearingScriptableSingleton>(() =>
+                throw expected
+            );
+            InvalidOperationException actual = Assert.Throws<InvalidOperationException>(() =>
+            {
+                _ = ClearingScriptableSingleton.Instance;
+            });
+            Assert.AreSame(expected, actual);
+            Assert.IsFalse(ClearingScriptableSingleton.TryGetInstance(out _));
+
+            ClearingScriptableSingleton.ClearInstance();
+            ClearingScriptableSingleton replacement = Track(
+                ScriptableObject.CreateInstance<ClearingScriptableSingleton>()
+            );
+            ClearingScriptableSingleton._lazyInstance = new Lazy<ClearingScriptableSingleton>(() =>
+                replacement
+            );
+            Assert.AreSame(replacement, ClearingScriptableSingleton.Instance);
+        }
+
         [Test]
         public void ClearDuringFirstLoadDoesNotPublishTheRetiredValue()
         {
@@ -161,6 +255,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             ClearingScriptableSingleton._lazyInstance = new Lazy<ClearingScriptableSingleton>(() =>
             {
                 ClearingScriptableSingleton.ClearInstance();
+                Assert.IsTrue(ReferenceEquals(ClearingScriptableSingleton.Instance, null));
+                Assert.IsFalse(ClearingScriptableSingleton.HasInstance);
                 return original;
             });
 

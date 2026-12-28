@@ -64,7 +64,8 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </summary>
         internal static void ClearAllInstances()
         {
-            if (IsClearingInstances)
+            bool wasClearingInstances = IsClearingInstances;
+            if (wasClearingInstances)
             {
                 return;
             }
@@ -93,7 +94,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             finally
             {
-                IsClearingInstances = false;
+                IsClearingInstances = wasClearingInstances;
             }
         }
     }

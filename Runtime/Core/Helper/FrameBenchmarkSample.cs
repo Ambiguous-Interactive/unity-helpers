@@ -8,7 +8,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
     /// <summary>One interval read by <see cref="FrameBenchmark.TrySample"/>, with the delayed profiler counters that arrived in it.</summary>
     /// <remarks>
-    /// The counters describe the frame in which the earlier interval <see cref="CounterIndex"/>
+    /// The profiler counters describe the frame in which the earlier interval <see cref="CounterIndex"/>
     /// started, not this one. A counter is <see langword="null"/> when Unity supplied no new
     /// positive value for it, when the value was collected before the window, or when it exceeded
     /// 60 seconds. See <see cref="FrameBenchmarkReport.RejectedCounterSamples"/>.
@@ -61,6 +61,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>Gets the GPU time in seconds of the frame in which interval <see cref="CounterIndex"/> started, or <see langword="null"/> when there is no new value from the window.</summary>
         public double? GpuSeconds { get; }
 
+        /// <summary>Gets the increase in <c>GC.CollectionCount(0)</c> during this interval, or zero when unavailable.</summary>
+        /// <remarks>This count belongs to <see cref="Index"/>. It has no profiler delay.</remarks>
+        public int GarbageCollections { get; }
+
         internal FrameBenchmarkSample(
             long index,
             long startTimestamp,
@@ -69,6 +73,25 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             double? renderThreadSeconds,
             double? gpuSeconds
         )
+            : this(
+                index,
+                startTimestamp,
+                endTimestamp,
+                mainThreadSeconds,
+                renderThreadSeconds,
+                gpuSeconds,
+                0
+            ) { }
+
+        internal FrameBenchmarkSample(
+            long index,
+            long startTimestamp,
+            long endTimestamp,
+            double? mainThreadSeconds,
+            double? renderThreadSeconds,
+            double? gpuSeconds,
+            int garbageCollections
+        )
         {
             Index = index;
             StartTimestamp = startTimestamp;
@@ -76,6 +99,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             MainThreadSeconds = mainThreadSeconds;
             RenderThreadSeconds = renderThreadSeconds;
             GpuSeconds = gpuSeconds;
+            GarbageCollections = garbageCollections;
         }
 
         /// <summary>Determines whether this sample equals another sample.</summary>
@@ -89,7 +113,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 && EndTimestamp == other.EndTimestamp
                 && Nullable.Equals(MainThreadSeconds, other.MainThreadSeconds)
                 && Nullable.Equals(RenderThreadSeconds, other.RenderThreadSeconds)
-                && Nullable.Equals(GpuSeconds, other.GpuSeconds);
+                && Nullable.Equals(GpuSeconds, other.GpuSeconds)
+                && GarbageCollections == other.GarbageCollections;
         }
 
         /// <summary>Determines whether a boxed value equals this sample.</summary>
@@ -111,7 +136,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 EndTimestamp,
                 MainThreadSeconds,
                 RenderThreadSeconds,
-                GpuSeconds
+                GpuSeconds,
+                GarbageCollections
             );
         }
     }

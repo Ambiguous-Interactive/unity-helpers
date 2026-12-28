@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     internal sealed class ErrorContextLogHandler : ILogHandler
     {
         internal List<UnityEngine.Object> ErrorContexts { get; } = new();
+        internal string LastError { get; private set; }
         internal ILogHandler Inner { get; }
 
         internal ErrorContextLogHandler(ILogHandler inner)
@@ -27,6 +28,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             if (logType == LogType.Error)
             {
                 ErrorContexts.Add(context);
+                LastError =
+                    string.Equals(format, "{0}", StringComparison.Ordinal)
+                    && args is { Length: 1 }
+                    && args[0] is string text
+                        ? text
+                        : format;
                 return;
             }
 
