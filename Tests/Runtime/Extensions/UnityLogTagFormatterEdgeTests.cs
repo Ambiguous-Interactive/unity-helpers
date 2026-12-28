@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using System;
     using System.Collections.Generic;
     using System.Diagnostics.CodeAnalysis;
+    using System.Globalization;
     using System.Runtime.CompilerServices;
     using System.Text.RegularExpressions;
     using System.Threading;
@@ -338,6 +339,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [TestCase("b,x", 42, "<b>42</b>", "42")]
         [TestCase("000", 7, "<size=0>7</size>", "007")]
         [TestCase("#0", 7, "7", "7")]
+        [TestCase("#000", 7, "<color=#000>7</color>", "007")]
+        [TestCase("#0000", 7, "<color=#0000>7</color>", "0007")]
+        [TestCase("#000000", 7, "<color=#000000>7</color>", "000007")]
+        [TestCase("#00000000", 7, "<color=#00000000>7</color>", "00000007")]
+        [TestCase("#000", LogType.Warning, "<color=#000>Warning</color>", "Warning")]
         [TestCase("D", LogType.Warning, "2", "2")]
         [TestCase("x", LogType.Warning, "00000002", "00000002")]
         [TestCase("G", LogType.Warning, "Warning", "Warning")]
@@ -359,7 +365,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Test]
         public void EditorOnlyTagLeavesReadableTextForOtherFormattableValues()
         {
-            object[] values =
+            IFormattable[] values =
             {
                 new Guid("0f8fad5b-d9cb-469f-a165-70867728950e"),
                 new DateTime(2026, 12, 28, 1, 2, 3, DateTimeKind.Utc),
@@ -368,15 +374,33 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             };
             UnityLogTagFormatter formatter = new();
 
-            foreach (object value in values)
+            foreach (IFormattable value in values)
             {
-                string expected = Application.isEditor ? $"<b>{value}</b>" : value.ToString();
+                string expected = Application.isEditor
+                    ? $"<b>{value}</b>"
+                    : value.ToString(null, CultureInfo.CurrentCulture);
                 Assert.AreEqual(expected, formatter.Format("bold", value, formatter));
                 Assert.AreEqual(expected, formatter.Format("b", value, formatter));
             }
 
             DateTime date = new(2026, 12, 28, 1, 2, 3, DateTimeKind.Utc);
             Assert.AreEqual(date.ToString(), formatter.Format("#notacolor", date, formatter));
+        }
+
+        [Test]
+        public void EditorOnlyTagKeepsTheFormattingOfTheValueInPlayers()
+        {
+            UnityLogTagFormatter formatter = new();
+            FormattableString nested = $"{new List<int> { 1, 2 }:json}";
+
+            Assert.AreEqual(
+                Application.isEditor ? "<b>readable</b>" : "readable",
+                formatter.Format("b", new FormatOnlyValue(), formatter)
+            );
+            Assert.AreEqual(
+                Application.isEditor ? $"<b>{nested}</b>" : "[1,2]",
+                formatter.Format("b", nested, formatter)
+            );
         }
 
         [Test]
@@ -399,6 +423,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Assert.Throws<FormatException>(() =>
                 formatter.Format("unknown", LogType.Warning, formatter)
             );
+        }
+
+        [Test]
+        public void FailingEditorOnlyPredicateKeepsTheMessageInPlayers()
+        {
+            UnityLogTagFormatter formatter = new();
+            formatter.AddDecoration(
+                _ => throw new InvalidOperationException("Predicate failed"),
+                (_, value) => value.ToString(),
+                "FailingEditorTag",
+                editorOnly: true
+            );
+
+            if (Application.isEditor)
+            {
+                Assert.Throws<InvalidOperationException>(() =>
+                    formatter.Format("X4", 255, formatter)
+                );
+                return;
+            }
+
+            Assert.AreEqual("00FF", formatter.Format("X4", 255, formatter));
+            Assert.AreEqual("Warning", formatter.Format("b", LogType.Warning, formatter));
         }
 
         [Test]
@@ -609,6 +656,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 {
                     worker.Join();
                 }
+            }
+        }
+
+        private sealed class FormatOnlyValue : IFormattable
+        {
+            public string ToString(string format, IFormatProvider formatProvider)
+            {
+                return "readable";
             }
         }
 

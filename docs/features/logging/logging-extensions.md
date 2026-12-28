@@ -202,6 +202,8 @@ Key APIs:
 - `RemoveDecoration(string tag, out Decoration removed)` to swap or disable decorators at runtime.
 - `UnityLogTagFormatter.Separator (',')` controls how stacked tags are parsed.
 
+A tag's predicate can run on a worker thread when no dispatcher accepts the message, so avoid Unity calls in it.
+
 Use negative priorities for “outer” wrappers (run earlier) and higher numbers for final passes. Setting `force: true` replaces existing tags with the same name.
 
 ---

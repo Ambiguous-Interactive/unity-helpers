@@ -240,7 +240,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             return colors;
         }
 
-        // The size and color tags also match number formats such as "000" and "#,##0".
+        private static bool MatchesSkippedTag(in DecorationEntry entry, string key)
+        {
+            try
+            {
+                return entry.Predicate(key);
+            }
+            catch (Exception)
+            {
+                // The tag never applies in a player, so its failure must not stop the message.
+                return false;
+            }
+        }
+
+        // The size and color tags also match number formats such as "000", "#000" and "#,##0".
         private static bool IsNumberFormat(string key)
         {
             if (key[0] != '#')
@@ -254,8 +267,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                     key.AsSpan(1),
                     NumberStyles.AllowHexSpecifier,
                     CultureInfo.InvariantCulture,
-                    out _
-                );
+                    out uint color
+                )
+                && color != 0;
             bool isNamedColor =
                 1 < key.Length
                 && char.IsLetter(key[1])
@@ -284,7 +298,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                 }
             }
 
-            return ToSafeString(value);
+            return value.ToString(null, formatProvider);
         }
 
         [HideInCallstack]
@@ -360,7 +374,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
                     {
                         if (entry.EditorOnly && !Application.isEditor)
                         {
-                            if (formattable != null && entry.Predicate(key))
+                            if (formattable != null && MatchesSkippedTag(entry, key))
                             {
                                 skippedTag = true;
                                 isNumberFormat = isNumberFormat && IsNumberFormat(key);
