@@ -432,8 +432,11 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
         }
 
         [TestCase(typeof(WButtonLootValue), "{\"Items\":[1]}")]
-        [TestCase(typeof(WButtonChestValue), "{\"Items\":[1],\"Tags\":[2]}")]
-        public void OnlyListsThatTextFillsAreShown(Type type, string text)
+        [TestCase(
+            typeof(WButtonChestValue),
+            "{\"Items\":[1],\"Tags\":[2],\"Loot\":{\"Items\":[3]}}"
+        )]
+        public void OnlyMembersThatTextFillsAreShown(Type type, string text)
         {
             AssertReadsBack(type, text);
         }

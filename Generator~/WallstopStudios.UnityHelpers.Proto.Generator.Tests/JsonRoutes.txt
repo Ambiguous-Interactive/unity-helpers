@@ -185,7 +185,7 @@ Editor/Tools/OdinMigration/OdinMigrationNodeReader.cs | Deserialize<string> Json
 Editor/Utils/WButton/WButtonInvocationController.cs | Json JsonFallback*2 JsonOptions JsonSerializer Serialize
 Editor/Utils/WButton/WButtonParameterDrawer.cs | JsonFallback*3
 Editor/Utils/WButton/WButtonStateRepository.cs | JsonFallback*3
-Editor/Utils/WButton/WButtonValueUtility.cs | DefaultJsonTypeInfoResolver Deserialize Deserialize<string> GetJsonConstructorParameters*2 Json*3 JsonConstructorAttribute JsonConverters JsonElement JsonObjectCreationHandling*2 JsonOptions*2 JsonPropertyInfo*3 JsonSerializer*4 JsonSerializerOptions*2 JsonTypeInfo*2 JsonTypeInfoKind Serialize*2 TryDeserialize*4
+Editor/Utils/WButton/WButtonValueUtility.cs | CreateJsonTypeInfo DefaultJsonTypeInfoResolver Deserialize Deserialize<string> GetJsonConstructorParameters*2 Json*3 JsonConstructorAttribute JsonConverterAttribute JsonConverters JsonElement JsonObjectCreationHandling*2 JsonOptions*2 JsonPropertyInfo*3 JsonSerializer*4 JsonSerializerOptions*3 JsonTypeInfo*3 JsonTypeInfoKind*5 Serialize*2 TryDeserialize*4
 
 ## JSON sample
 Samples~/Serialization - JSON/Scripts/JsonSerializationDemo.cs | Json*2 JsonDeserialize<SampleSave> JsonDeserializeFast<SampleSave> JsonInclude*4 JsonSerializationDemo JsonSerializeFast JsonStringify WJsonContract(SampleSave) WallstopJson

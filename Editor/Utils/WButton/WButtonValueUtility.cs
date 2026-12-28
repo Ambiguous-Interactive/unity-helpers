@@ -260,7 +260,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
 
                 if (IsFilledInPlace(property, type))
                 {
-                    // Text cannot create a list that is missing.
+                    // Text cannot create a list or an object that is missing.
                     property.ShouldSerialize = static (_, value) => value != null;
                 }
                 else
@@ -270,21 +270,31 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             }
         }
 
-        // Text adds to the list that a read-only member already holds.
+        // Text goes into the list or the object that a read-only member already holds.
         private static bool IsFilledInPlace(JsonPropertyInfo property, JsonTypeInfo type)
         {
             JsonObjectCreationHandling? handling = property.ObjectCreationHandling
                 ?? type.PreferredPropertyObjectCreationHandling;
             return handling == JsonObjectCreationHandling.Populate
-                && CanGrow(property.PropertyType);
+                && CanFill(property.PropertyType, type.Options);
         }
 
-        // System.Text.Json adds to collections. It leaves arrays, read-only views and other objects as they are.
-        private static bool CanGrow(Type type)
+        // System.Text.Json cannot fill arrays, read-only views or a type with its own converter.
+        private static bool CanFill(Type type, JsonSerializerOptions options)
         {
-            if (type.IsValueType || type.IsArray)
+            if (
+                type.IsValueType
+                || type.IsArray
+                || type.IsDefined(typeof(JsonConverterAttribute), inherit: false)
+            )
             {
                 return false;
+            }
+
+            JsonTypeInfoKind kind = JsonTypeInfo.CreateJsonTypeInfo(type, options).Kind;
+            if (kind is JsonTypeInfoKind.Object or JsonTypeInfoKind.None)
+            {
+                return kind == JsonTypeInfoKind.Object;
             }
 
             return typeof(ICollection).IsAssignableFrom(type)

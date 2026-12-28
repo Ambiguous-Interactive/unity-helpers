@@ -13,10 +13,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
     {
         public List<int> Items { get; }
 
-        // Text cannot change an array or an object that the type creates itself.
+        // Text cannot change an array that the type creates itself.
         public int[] Sizes => new[] { amount };
-
-        public WButtonLootValue Loot => new();
 
         public int amount;
 
