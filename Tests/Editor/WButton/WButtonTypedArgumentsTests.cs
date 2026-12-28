@@ -375,6 +375,7 @@ namespace WallstopStudios.UnityHelpers.Tests.WButton
             "{\"center\":{\"x\":0,\"y\":0},\"radius\":0}"
         )]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceivePair), "{\"Key\":0,\"Value\":false}")]
+        [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveBag), "{\"amount\":0}")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveLetter), "")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveList), "")]
         [TestCase(nameof(WButtonTypedArgumentsTarget.ReceiveNullableRange), "")]

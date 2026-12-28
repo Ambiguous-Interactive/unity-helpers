@@ -72,6 +72,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         }
 
         [WButton]
+        public void ReceiveBag(WButtonBagValue value)
+        {
+            Receive(value.amount);
+        }
+
+        [WButton]
         public void ReceiveChest(WButtonChestValue value)
         {
             Receive(value.Items);

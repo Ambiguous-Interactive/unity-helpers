@@ -250,11 +250,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             ParameterInfo[] parameters = GetJsonConstructorParameters(type.Type);
             foreach (JsonPropertyInfo property in type.Properties)
             {
-                if (
-                    property.Set == null
-                    && !IsSetByConstructor(property, parameters)
-                    && !IsFilledInPlace(property, type)
-                )
+                if (property.Set != null || IsSetByConstructor(property, parameters))
+                {
+                    continue;
+                }
+
+                if (IsFilledInPlace(property, type))
+                {
+                    // Text cannot create a list that is missing.
+                    property.ShouldSerialize = static (_, value) => value != null;
+                }
+                else
                 {
                     property.Get = null;
                 }
