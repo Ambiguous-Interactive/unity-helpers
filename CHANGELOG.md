@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix `[WButton]` arguments being overwritten while several objects with different values are selected. Editing one array element now changes only that element, and resizing keeps existing elements ([#1823](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1823)).
 - Prevent a recursive [asset singleton](./docs/features/utilities/singletons.md#scriptableobjectsingletont-overview) read from breaking the original load, including calls through another singleton ([#1811](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1811)).
 - Preserve [worker log messages](./docs/features/logging/logging-extensions.md#worker-delivery-and-shutdown) when a synchronization context posts to a worker, rejects a callback or the dispatcher shuts down with work queued. Release the captured arguments after delivery even if the context keeps the callback ([#1807](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1807)).
 - Preserve your pool settings when running the packaged Edit Mode configuration tests and Play Mode pool strategy, usage and sizing tests ([#1798](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1798), [#1803](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1803)).
