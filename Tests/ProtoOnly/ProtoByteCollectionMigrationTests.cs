@@ -209,7 +209,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 
-        // Attribute arguments survive High stripping, which removes a source method that only NUnit calls.
+        // Keep these as attributes. A High stripping Proto Only player found no cases from a source method.
         [TestCase(
             true,
             Raw,
