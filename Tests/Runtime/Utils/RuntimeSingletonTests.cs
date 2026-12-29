@@ -55,6 +55,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 .GetAwaiter()
                 .GetResult();
         }
+
+        private static void CheckConcurrentLookup(TestRuntimeSingleton expected)
+        {
+            bool hadInstance = TestRuntimeSingleton.HasInstance;
+            bool found = TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton snapshot);
+            if (!ReferenceEquals(snapshot, found ? expected : null))
+            {
+                Assert.Fail("TryGetInstance returned an inconsistent snapshot.");
+            }
+
+            if (!hadInstance)
+            {
+                return;
+            }
+
+            try
+            {
+                if (!ReferenceEquals(TestRuntimeSingleton.Instance, expected))
+                {
+                    Assert.Fail("Instance returned an unchecked cache value.");
+                }
+            }
+            catch (InvalidOperationException ex)
+                when (ex.Message.Contains("must be accessed on Unity's main thread"))
+            {
+                // A clear between HasInstance and Instance is a legitimate cache miss.
+            }
+        }
 #endif
 
         [SetUp]
@@ -331,34 +359,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 {
                     RuntimeSingletonRegistry.EndFirstSceneLoad();
                 }
-            }
-        }
-
-        private static void CheckConcurrentLookup(TestRuntimeSingleton expected)
-        {
-            bool hadInstance = TestRuntimeSingleton.HasInstance;
-            bool found = TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton snapshot);
-            if (!ReferenceEquals(snapshot, found ? expected : null))
-            {
-                Assert.Fail("TryGetInstance returned an inconsistent snapshot.");
-            }
-
-            if (!hadInstance)
-            {
-                return;
-            }
-
-            try
-            {
-                if (!ReferenceEquals(TestRuntimeSingleton.Instance, expected))
-                {
-                    Assert.Fail("Instance returned an unchecked cache value.");
-                }
-            }
-            catch (InvalidOperationException ex)
-                when (ex.Message.Contains("must be accessed on Unity's main thread"))
-            {
-                // A clear between HasInstance and Instance is a legitimate cache miss.
             }
         }
 #endif
