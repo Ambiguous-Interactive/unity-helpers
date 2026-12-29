@@ -28,14 +28,13 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// Ensures that exactly one asset instance of <typeparamref name="T"/> is used at runtime.
     /// </summary>
     /// <remarks>
-    /// Lookup order (lazy):
-    /// 1) Load from a custom Resources subfolder when the type is decorated with
-    ///    <see cref="WallstopStudios.UnityHelpers.Core.Attributes.ScriptableSingletonPathAttribute"/>.
-    ///    Blank subfolders, including whitespace wrapped in slashes, use the Resources root.
-    /// 2) Load from a folder named after the type (Resources/&lt;TypeName&gt;).
-    /// 3) Load by exact type name in Resources root, then fallback to all matches in Resources.
+    /// The asset at the recorded metadata path takes priority. Fallback searches count each Unity
+    /// object once, even if distinct assets compare equal by value. When several match, the first
+    /// live asset by name after the duplicate warning wins. If the warning handler destroys them
+    /// all, the next main-thread lookup can retry.
     ///
-    /// If multiple assets are found, a warning is logged and the first result ordered by name is returned.
+    /// <see cref="ScriptableSingletonPathAttribute"/> sets a custom Resources subfolder.
+    /// Blank subfolders, including whitespace wrapped in slashes, use the Resources root.
     /// The editor utility “ScriptableObject Singleton Creator” automatically creates and relocates assets to
     /// the correct path on editor load — see docs/features/editor-tools/editor-tools-guide.md#scriptableobject-singleton-creator.
     ///
@@ -312,10 +311,15 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return;
             }
 
-            if (!candidates.Contains(candidate))
+            foreach (T existing in candidates)
             {
-                candidates.Add(candidate);
+                if (existing == candidate)
+                {
+                    return;
+                }
             }
+
+            candidates.Add(candidate);
         }
 
         private static T LoadFromResourcesPath(string resourcesPath, string typeName)
@@ -398,7 +402,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <remarks>
         /// Live cached assets remain readable during clearing and shutdown. Uncached reads return null
         /// until clearing ends and after shutdown begins. Reading the same singleton from a load callback
-        /// returns null until the original load finishes. A reset or destruction during loading also returns null.
+        /// returns null until the original load finishes. A reset or loss of all candidates also returns null.
         /// </remarks>
         /// <example>
         /// <code>
@@ -525,14 +529,22 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return null;
             }
 
+            T first = candidates[0];
             if (candidates.Count == 1)
             {
-                return candidates[0];
+                return first;
             }
 
             Debug.LogWarning(
                 $"Found multiple ScriptableSingletons of type {type.Name}, defaulting to first by name."
             );
+            candidates.RemoveAll(static candidate => candidate == null);
+            if (candidates.Count == 0)
+            {
+                // A destroyed wrapper lets the next main-thread lookup retry instead of caching a miss.
+                return first;
+            }
+
             candidates.Sort(UnityObjectNameComparer<T>.Instance);
             return candidates[0];
         }
