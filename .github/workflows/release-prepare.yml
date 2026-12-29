@@ -6,6 +6,9 @@ on:
       weekly_base:
         type: string
         required: true
+      weekly_head:
+        type: string
+        required: true
       operation:
         type: string
         required: true
@@ -76,6 +79,7 @@ jobs:
     env:
       AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
       BASE_SHA: ${{ inputs.weekly_base }}
+      PLANNED_HEAD: ${{ inputs.weekly_head }}
       OPERATION: ${{ inputs.operation }}
     steps:
       - name: Require default branch dispatch

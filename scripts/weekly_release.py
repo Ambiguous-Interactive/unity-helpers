@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
 PACKAGE = "com.wallstop-studios.unity-helpers"
 WEEKLY = "<!-- unity-helpers:weekly -->"
+# An absent branch must be an explicit observation. An empty Actions output is not one.
+ABSENT = "absent"
 COMMITTER = "github-actions[bot]"
 COMMITTER_EMAIL = "github-actions[bot]@users.noreply.github.com"
 APP_LOGIN = "bot-auto-commit[bot]"
@@ -40,6 +42,7 @@ class Decision:
     source: str = ""
     pull: str = ""
     claim: str = ""
+    branch_head: str = ""
 
 
 @dataclass(frozen=True)
@@ -230,14 +233,14 @@ def require_unused_head(api: release.Api, repo: str, version: str) -> None:
         raise ValueError("The release branch belongs to an open or closed PR. Check it manually.")
 
 
-def check_release_branch(api: release.Api, version: str, expected: str) -> None:
+def check_release_branch(api: release.Api, version: str, expected: str) -> str:
     """A weekly PR can keep its title and author even after a maintainer edits the branch."""
     ref = optional(api, f"git/ref/heads/release/{version}")
     head = sha(field(ref, "object", "sha")) if ref is not None else ""
     if expected and expected != head:
         raise ValueError("The release branch changed while checking its PR.")
     if not head:
-        return
+        return ABSENT
     commit = api.get(f"git/commits/{head}")
     if (
         field(commit, "committer", "name") != COMMITTER
@@ -245,6 +248,7 @@ def check_release_branch(api: release.Api, version: str, expected: str) -> None:
         or str(field(commit, "message")).rstrip("\n") != f"release: {version}\n\n{WEEKLY}"
     ):
         raise ValueError("A person owns the existing release branch. Check it manually.")
+    return head
 
 
 def validation(api: release.Api, repo: str, commit: str) -> tuple[str, str]:
@@ -406,7 +410,8 @@ def decide(api: release.Api, repo: str) -> Decision:
                 require_unused_head(api, repo, plan.version)
             else:
                 plan = replace(plan, action="resume", pull=str(existing.number))
-            check_release_branch(api, plan.version, existing.head if existing else "")
+            branch_head = check_release_branch(api, plan.version, existing.head if existing else "")
+            plan = replace(plan, branch_head=branch_head)
         for commit in dict.fromkeys([base, plan.source or base]):
             state, detail = validation(api, repo, commit)
             if state != "passed":

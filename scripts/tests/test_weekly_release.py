@@ -307,7 +307,14 @@ class Service(release.GitHubApi):
                 {"type": "deletion"},
                 {
                     "type": "required_status_checks",
-                    "parameters": {"strict_required_status_checks_policy": self.strict},
+                    "parameters": {
+                        "strict_required_status_checks_policy": self.strict,
+                        "required_status_checks": [
+                            {"context": "Unity CI Success", "integration_id": 15368},
+                            {"context": "Repo Lint"},
+                            {"context": "Contract Suites"},
+                        ],
+                    },
                 },
             ]
         for name in ("release-weekly.yml", "release-auto-publish.yml"):
@@ -411,6 +418,7 @@ def test_enabled_manual_preview_shows_the_version_but_cannot_write(
     assert values["execute"] == "false"
     assert values["action"] == action
     assert values["version"] == TARGET
+    assert values["branch_head"] == "absent"
     assert reason in values["reason"]
     for command in ("date", "submit", "retry", "wait", "merge"):
         monkeypatch.setattr(sys, "argv", ["weekly_delivery.py", command])
@@ -740,11 +748,13 @@ def test_new_main_requires_fresh_preparation_and_checks(service: Service) -> Non
     plan = delivery.wait_for_checks(service, REPO, PULL, BASE, refresh=True, sleep=complete)
     assert plan
     assert (plan.base, plan.action) == (MOVED, "resume")
+    assert plan.branch_head == PULL.head
     assert waits == [30]
     service.notes = "## [Unreleased]\n### Removed\n- Remove a feature"
     major = delivery.wait_for_checks(service, REPO, PULL, BASE, refresh=True)
     assert major
     assert (major.bump, major.version) == ("major", "4.0.0")
+    assert major.branch_head == "absent"
     with pytest.raises(ValueError, match="moved again"):
         delivery.wait_for_checks(service, REPO, PULL, BASE, refresh=False)
     service.runs[MOVED][0]["conclusion"] = "failure"
@@ -1153,6 +1163,18 @@ def test_weekly_workflow_is_read_only_until_enabled_and_serializes_writers() -> 
         assert field(jobs, name, "permissions") == field(jobs, "decide", "permissions")
     prepare = workflow("release-prepare.yml")
     assert field(prepare, "permissions") == field(jobs, "decide", "permissions")
+    for caller, source, step_id in (("prepare", "decide", "plan"), ("refresh", "wait", "wait")):
+        assert field(jobs, source, "outputs", "branch_head") == (
+            "${{ steps." + step_id + ".outputs.branch_head }}"
+        )
+        assert field(jobs, caller, "with", "weekly_head") == (
+            "${{ needs." + source + ".outputs.branch_head }}"
+        )
+    assert field(prepare, "on", "workflow_call", "inputs", "weekly_head") == {
+        "type": "string",
+        "required": "true",
+    }
+    assert field(prepare, "jobs", "prepare", "env", "PLANNED_HEAD") == "${{ inputs.weekly_head }}"
     submit_steps = cast("list[object]", field(prepare, "jobs", "prepare", "steps"))
     (submit_step,) = (step for step in submit_steps if field(step, "id") == "submit")
     assert field(submit_step, "env", "GITHUB_TOKEN") == "${{ github.token }}"
@@ -1317,8 +1339,12 @@ class LocalBranch(Service):
     def request(
         self, endpoint: str, method: str = "GET", body: release.Record | None = None
     ) -> object:
-        branch = f"refs/remotes/origin/release/{TARGET}"
-        head = delivery.git("for-each-ref", "--format=%(objectname)", branch)
+        if endpoint not in {f"git/ref/heads/release/{TARGET}", "pulls", "pulls/47"} and not (
+            endpoint.startswith("git/commits/")
+        ):
+            return super().request(endpoint, method, body)
+        branch = f"refs/heads/release/{TARGET}"
+        head = delivery.git("ls-remote", "--heads", "origin", branch).partition("\t")[0]
         if method == "GET" and endpoint == f"git/ref/heads/release/{TARGET}":
             if not head:
                 raise api_error(404)
@@ -1352,7 +1378,10 @@ class LocalBranch(Service):
         self.runs.setdefault(
             self.main, [workflow_run(path, self.main) for path in release.REQUIRED_WORKFLOWS]
         )
-        return delivery.submit(self, self, REPO, self.main, TARGET, BODY)
+        fetched = delivery.git(
+            "for-each-ref", "--format=%(objectname)", f"refs/remotes/origin/release/{TARGET}"
+        )
+        return delivery.submit(self, self, REPO, self.main, TARGET, BODY, fetched or "absent")
 
 
 def commit_notes(text: str, *, weekly_marker: bool = True, version: str = TARGET) -> str:
@@ -1410,7 +1439,7 @@ def test_resume_existing_branch_pr_and_refresh_changed_base(
         branch.interrupt = ""
     opened = branch.submit()
     assert opened == weekly.Pull(47, TARGET, candidate)
-    assert delivery.release_date(TARGET, branch.main) == "2026-01-01"
+    assert delivery.release_date(TARGET, branch.main, candidate) == "2026-01-01"
     assert branch.submit() == opened
     assert len(branch.pulls) == 1
 
@@ -1696,6 +1725,7 @@ def test_submit_rechecks_the_plan_after_the_build(
         "BASE_SHA": branch.main,
         "VERSION": version,
         "BUMP": first.bump,
+        "PLANNED_HEAD": first.branch_head,
         "GITHUB_TOKEN": "reader",
         "GITHUB_REPOSITORY": REPO,
         "GITHUB_OUTPUT": str(output),
@@ -1724,3 +1754,115 @@ def test_submit_rechecks_the_plan_after_the_build(
     assert not branch.pulls
     assert not output.exists()
     assert not delivery.git("ls-remote", "--heads", "origin")
+
+
+def test_missing_plan_output_is_not_permission_to_create_a_branch(branch: LocalBranch) -> None:
+    with pytest.raises(ValueError, match="release branch changed"):
+        delivery.release_date(TARGET, branch.main, "")
+    assert not branch.writes
+
+
+@pytest.mark.parametrize("when", ["before-checkout", "after-checkout"])
+@pytest.mark.parametrize("race", ["create", "delete", "replace"])
+def test_prepare_cannot_adopt_changes_since_the_decision(
+    branch: LocalBranch,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    when: str,
+    race: str,
+) -> None:
+    candidate = commit_notes(PREPARED)
+    ref = f"refs/heads/release/{TARGET}"
+    tracking = f"refs/remotes/origin/release/{TARGET}"
+    branch.runs[branch.main] = [
+        workflow_run(path, branch.main) for path in release.REQUIRED_WORKFLOWS
+    ]
+    if race != "create":
+        delivery.git("push", "origin", f"{candidate}:{ref}")
+    decision = weekly.decide(branch, REPO)
+    assert decision.action == "prepare"
+    planned = "absent" if race == "create" else candidate
+    assert decision.branch_head == planned
+
+    # A second writer acts in the bare repository, without updating Prepare's checkout.
+    remote = str(tmp_path / "upstream.git")
+    if race == "delete":
+        delivery.git("-C", remote, "update-ref", "-d", ref, candidate)
+        actual = ""
+    else:
+        actual = candidate
+        if race == "replace":
+            actual = delivery.git(
+                "commit-tree",
+                f"{candidate}^{{tree}}",
+                "-p",
+                branch.main,
+                "-p",
+                candidate,
+                "-m",
+                f"release: {TARGET}",
+                "-m",
+                weekly.WEEKLY,
+            )
+        delivery.git("-C", remote, "fetch", "--no-tags", str(Path.cwd()), f"{actual}:{ref}")
+    if when == "before-checkout":
+        delivery.git("fetch", "--prune", "--no-tags", "origin")
+    fetched = delivery.git("for-each-ref", "--format=%(objectname)", tracking)
+    assert (fetched or "absent") == ((actual or "absent") if when == "before-checkout" else planned)
+    if when == "before-checkout":
+        with pytest.raises(ValueError, match="release branch changed"):
+            delivery.release_date(TARGET, branch.main, planned)
+
+    body = tmp_path / "body"
+    body.write_text(BODY, encoding="utf-8")
+    output = tmp_path / "outputs"
+    for name, value in {
+        **PRODUCTION,
+        "GITHUB_TOKEN": "reader",
+        "APP_TOKEN": "app",
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_OUTPUT": str(output),
+        "PR_BODY": str(body),
+        "BASE_SHA": decision.base,
+        "VERSION": decision.version,
+        "PLANNED_HEAD": decision.branch_head,
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    def local(repo: str, token: str) -> LocalBranch:
+        assert repo == REPO
+        assert token in {"reader", "app"}
+        return branch
+
+    monkeypatch.setattr(release, "GitHubApi", local)
+    monkeypatch.setattr(sys, "argv", ["weekly_delivery.py", "submit"])
+    result = delivery.main()
+    tip = delivery.git("ls-remote", "--heads", "origin", ref).partition("\t")[0]
+    assert (result, tip, branch.pulls) == (1, actual, [])
+    assert "release branch changed" in capsys.readouterr().err.lower()
+    assert not branch.writes
+    assert not output.exists()
+
+
+@pytest.mark.parametrize("checks", [None, [], [{}], [{"context": ""}]])
+def test_strict_flag_without_any_required_check_cannot_authorize_a_merge(
+    service: Service, monkeypatch: pytest.MonkeyPatch, checks: object
+) -> None:
+    service.pulls = [pull_record()]
+    app = Service()
+    app.target = service
+    original = service.pages
+
+    def rules(endpoint: str, key: str | None = None) -> list[object]:
+        if endpoint != "rules/branches/main":
+            return original(endpoint, key)
+        parameters: dict[str, object] = {"strict_required_status_checks_policy": True}
+        if checks is not None:
+            parameters["required_status_checks"] = checks
+        return [{"type": "required_status_checks", "parameters": parameters}]
+
+    monkeypatch.setattr(service, "pages", rules)
+    with pytest.raises(ValueError, match="up to date"):
+        delivery.merge(service, app, REPO, PULL, BASE)
+    assert not app.writes

@@ -38,6 +38,7 @@ jobs:
       version: ${{ steps.plan.outputs.version }}
       bump: ${{ steps.plan.outputs.bump }}
       base: ${{ steps.plan.outputs.base }}
+      branch_head: ${{ steps.plan.outputs.branch_head }}
       source: ${{ steps.plan.outputs.source }}
       pull: ${{ steps.plan.outputs.pull }}
     steps:
@@ -95,6 +96,7 @@ jobs:
     uses: ./.github/workflows/release-prepare.yml
     with:
       weekly_base: ${{ needs.decide.outputs.base }}
+      weekly_head: ${{ needs.decide.outputs.branch_head }}
       operation: ${{ github.event_name == 'schedule' && 'run' || inputs.operation }}
       version: ${{ needs.decide.outputs.version }}
       bump: ${{ needs.decide.outputs.bump }}
@@ -115,6 +117,7 @@ jobs:
       pull-requests: read
     outputs:
       base: ${{ steps.wait.outputs.base }}
+      branch_head: ${{ steps.wait.outputs.branch_head }}
       version: ${{ steps.wait.outputs.version }}
       bump: ${{ steps.wait.outputs.bump }}
       action: ${{ steps.wait.outputs.action }}
@@ -147,6 +150,7 @@ jobs:
     uses: ./.github/workflows/release-prepare.yml
     with:
       weekly_base: ${{ needs.wait.outputs.base }}
+      weekly_head: ${{ needs.wait.outputs.branch_head }}
       operation: ${{ github.event_name == 'schedule' && 'run' || inputs.operation }}
       version: ${{ needs.wait.outputs.version }}
       bump: ${{ needs.wait.outputs.bump }}

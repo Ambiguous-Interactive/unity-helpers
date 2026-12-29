@@ -46,12 +46,20 @@ def git(*args: str, token: str = "") -> str:
     return result.stdout.decode("utf-8").strip()
 
 
-def release_date(version: str, base: str) -> str:
-    """Regenerate the same tree if a previous run stopped after pushing the branch."""
+def checkout_tip(version: str, planned_head: str) -> str:
+    """Compare the full checkout with the branch state from the read-only decision."""
     if not matches(release.VERSION, version):
         raise ValueError("Expected a strict release version.")
     prior = git("for-each-ref", "--format=%(objectname)", f"refs/remotes/origin/release/{version}")
-    if prior and git("rev-parse", f"{sha(prior)}^1") == base:
+    if (prior or weekly.ABSENT) != planned_head:
+        raise ValueError("The release branch changed between planning and checkout.")
+    return sha(prior) if prior else ""
+
+
+def release_date(version: str, base: str, planned_head: str) -> str:
+    """Regenerate the same tree if a previous run stopped after pushing the branch."""
+    prior = checkout_tip(version, planned_head)
+    if prior and git("rev-parse", f"{prior}^1") == base:
         notes = git("show", f"{prior}:CHANGELOG.md")
         dates = re.findall(
             rf"^## \[{re.escape(version)}\] - (\d{{4}}-\d{{2}}-\d{{2}})$", notes, re.MULTILINE
@@ -82,16 +90,17 @@ def weekly_parent(head: str, version: str, base: str) -> str:
 
 
 def prepare_head(
-    api: release.Api, base: str, version: str, existing: Pull | None
+    api: release.Api, base: str, version: str, existing: Pull | None, planned_head: str
 ) -> tuple[str, str]:
+    fetched = checkout_tip(version, planned_head)
     branch = f"release/{version}"
     ref = weekly.optional(api, f"git/ref/heads/{branch}")
     old = sha(field(ref, "object", "sha")) if ref is not None else ""
+    if old != fetched or (existing is not None and existing.head != old):
+        raise ValueError("The release branch changed during preparation.")
     head = sha(git("rev-parse", "HEAD"))
     if weekly_parent(head, version, base) != base:
         raise ValueError("Release Prepare did not build the planned weekly commit.")
-    if existing is not None and existing.head != old:
-        raise ValueError("The release branch changed before preparation.")
     if not old:
         return old, head
     tree = sha(git("rev-parse", "HEAD^{tree}"))
@@ -133,7 +142,13 @@ def push_release(app: release.GitHubApi, version: str, previous: str, head: str)
 
 
 def submit(
-    api: release.Api, app: release.GitHubApi, repo: str, base: str, version: str, body: str
+    api: release.Api,
+    app: release.GitHubApi,
+    repo: str,
+    base: str,
+    version: str,
+    body: str,
+    planned_head: str,
 ) -> Pull:
     if (
         not matches(release.VERSION, version)
@@ -143,7 +158,7 @@ def submit(
         raise ValueError("Invalid weekly release metadata.")
     pulls = weekly.release_prs(app, repo)
     existing = next((pull for pull in pulls if pull.version == version), None)
-    previous, head = prepare_head(app, base, version, existing)
+    previous, head = prepare_head(app, base, version, existing, planned_head)
     for prior in pulls:
         if prior.version != version:
             weekly_parent(prior.head, prior.version, base)
@@ -155,6 +170,7 @@ def submit(
         or plan.base != base
         or plan.version != version
         or plan.pull != (str(existing.number) if existing else "")
+        or plan.branch_head != planned_head
     ):
         raise ValueError(f"Release decision changed before submission. {plan.reason}")
     if existing:
@@ -273,6 +289,19 @@ def wait_for_checks(
     raise ValueError(f"Timed out waiting for required checks on PR #{pull.number}.")
 
 
+def enforces_current_base(rule: object) -> bool:
+    """Strict status checks need at least one configured check on the same rule."""
+    if (
+        field(rule, "type") != "required_status_checks"
+        or field(rule, "parameters", "strict_required_status_checks_policy") is not True
+    ):
+        return False
+    checks = field(rule, "parameters", "required_status_checks")
+    return isinstance(checks, list) and any(
+        field(check, "context") in REQUIRED for check in cast("list[object]", checks)
+    )
+
+
 def merge(api: release.Api, app: release.GitHubApi, repo: str, pull: Pull, base: str) -> str:
     plan = weekly.decide(api, repo)
     if (
@@ -294,11 +323,7 @@ def merge(api: release.Api, app: release.GitHubApi, repo: str, pull: Pull, base:
         raise ValueError("The release PR was not prepared from the verified main commit.")
     # The merge endpoint locks the head. GitHub must also reject a stale base if main
     # advances between the final read and the server applying the squash.
-    if not any(
-        field(rule, "type") == "required_status_checks"
-        and field(rule, "parameters", "strict_required_status_checks_policy") is True
-        for rule in api.pages("rules/branches/main")
-    ):
+    if not any(enforces_current_base(rule) for rule in api.pages("rules/branches/main")):
         raise ValueError("Main must require branches to be up to date before a weekly merge.")
     if not ready(api, repo, pull, base) or weekly.main_head(api) != base:
         raise ValueError("The release PR is no longer ready. Refresh it before merging.")
@@ -371,12 +396,18 @@ def main() -> int:
             raise ValueError("Weekly release is in preview mode.")
         repo, version, base = env["GITHUB_REPOSITORY"], env["VERSION"], sha(env["BASE_SHA"])
         if args.command == "date":
-            print(release_date(version, base))
+            print(release_date(version, base, env["PLANNED_HEAD"]))
         elif args.command == "submit":
             api = release.GitHubApi(repo, env["GITHUB_TOKEN"])
             app = release.GitHubApi(repo, env["APP_TOKEN"])
             opened = submit(
-                api, app, repo, base, version, Path(env["PR_BODY"]).read_text(encoding="utf-8")
+                api,
+                app,
+                repo,
+                base,
+                version,
+                Path(env["PR_BODY"]).read_text(encoding="utf-8"),
+                env["PLANNED_HEAD"],
             )
             weekly.outputs({"pull": str(opened.number), "head": opened.head})
         else:
