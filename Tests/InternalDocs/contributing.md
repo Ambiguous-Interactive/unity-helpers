@@ -1309,6 +1309,9 @@ move stops the run. The App closes obsolete weekly PRs only after their replacem
 A manually edited branch needs a maintainer's attention. Preview and preparation both check for
 release PRs across all base branches. Closing or retargeting a PR stops automatic reuse of its branch.
 A proposed version with a tag, publication claim, GitHub Release or npm package is blocked.
+The read-only preview can miss [unpublished drafts](https://docs.github.com/en/rest/releases/releases#list-releases).
+Before submitting a release branch or merging a PR, the App also checks for a draft with that
+version and stops if it finds one.
 The decision records the release branch commit or explicitly records that no branch exists.
 Prepare compares that result with the checkout, then checks the branch and release decision
 again after the build. The App can create a branch only if the name is still available and

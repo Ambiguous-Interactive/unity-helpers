@@ -141,6 +141,12 @@ def push_release(app: release.GitHubApi, version: str, previous: str, head: str)
         raise ValueError("The release branch changed during push. Check it manually.")
 
 
+def check_release_reservation(app: release.Api, version: str) -> None:
+    """The read-only by-tag lookup can miss drafts visible to the writing App."""
+    if any(field(item, "tag_name") == version for item in app.pages("releases")):
+        raise ValueError(f"A GitHub Release or draft already reserves {version}.")
+
+
 def submit(
     api: release.Api,
     app: release.GitHubApi,
@@ -177,6 +183,7 @@ def submit(
         verify_pull(app, repo, existing)
     else:
         weekly.require_unused_head(app, repo, version)
+    check_release_reservation(app, version)
     if weekly.main_head(app) != base:
         raise ValueError("Main moved during release preparation. Run again.")
     branch = f"release/{version}"
@@ -325,6 +332,7 @@ def merge(api: release.Api, app: release.GitHubApi, repo: str, pull: Pull, base:
     # advances between the final read and the server applying the squash.
     if not any(enforces_current_base(rule) for rule in api.pages("rules/branches/main")):
         raise ValueError("Main must require branches to be up to date before a weekly merge.")
+    check_release_reservation(app, pull.version)
     if not ready(api, repo, pull, base) or weekly.main_head(api) != base:
         raise ValueError("The release PR is no longer ready. Refresh it before merging.")
     receipt = app.request(

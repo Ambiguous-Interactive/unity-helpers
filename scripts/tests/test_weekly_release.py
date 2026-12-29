@@ -214,6 +214,7 @@ class Service(release.GitHubApi):
         self.registry = True
         self.target_npm = False
         self.target_release = False
+        self.listed_releases: list[object] = []
         self.dispatcher_date = ""
         self.release: dict[str, object] | None = {
             "tag_name": CURRENT,
@@ -255,13 +256,16 @@ class Service(release.GitHubApi):
                 if key not in self.refs:
                     raise api_error(404)
                 return self.refs[key]
+            if endpoint.startswith("releases?per_page=100&page="):
+                offset = (int(endpoint.rsplit("=", 1)[1]) - 1) * 100
+                return self.listed_releases[offset : offset + 100]
             if endpoint == f"releases/tags/{CURRENT}":
                 if self.release is None:
                     raise api_error(404)
                 return self.release
             if endpoint.startswith("releases/tags/"):
                 if endpoint == f"releases/tags/{TARGET}" and self.target_release:
-                    return {"tag_name": TARGET, "draft": True}
+                    return {"tag_name": TARGET, "draft": False}
                 raise api_error(404)
             if endpoint.startswith("contents/"):
                 if endpoint.startswith("contents/package.json?ref="):
@@ -321,6 +325,8 @@ class Service(release.GitHubApi):
         raise AssertionError((method, endpoint))
 
     def pages(self, endpoint: str, key: str | None = None) -> list[object]:
+        if endpoint == "releases":
+            return super().pages(endpoint, key)
         if endpoint in ("actions/runs/82/jobs?filter=latest", "actions/runs/82/jobs?filter=all"):
             assert key == "jobs"
             retry_name = "Resume publication of the exact release commit"
@@ -889,6 +895,28 @@ def test_reserved_target_stops_preparation_and_final_merge(
     assert decision.action == "blocked"
     assert decision.version == TARGET
     assert "proposed version" in decision.reason
+    assert not service.writes
+
+
+@pytest.mark.parametrize("reserved", [True, False])
+def test_merge_checks_app_only_drafts_beyond_the_first_page(
+    service: Service, reserved: bool
+) -> None:
+    service.pulls = [pull_record()]
+    app = Service()
+    app.target = service
+    app.listed_releases = [{"tag_name": f"1.0.{index}", "draft": False} for index in range(100)]
+    app.listed_releases.append({"tag_name": TARGET if reserved else "4.0.0", "draft": True})
+    assert not service.pages("releases")
+    assert weekly.optional(service, f"releases/tags/{TARGET}") is None
+    assert weekly.decide(service, REPO).action == "resume"
+    if reserved:
+        with pytest.raises(ValueError, match="draft"):
+            delivery.merge(service, app, REPO, PULL, BASE)
+        assert not app.writes
+    else:
+        assert delivery.merge(service, app, REPO, PULL, BASE) == LANDED
+        assert len(app.writes) == 1
     assert not service.writes
 
 
@@ -1569,6 +1597,20 @@ def test_resume_existing_branch_pr_and_refresh_changed_base(
     assert delivery.git("for-each-ref", "--format=%(objectname)", "refs/tags") == ""
 
 
+def test_draft_created_after_preparation_preserves_the_existing_tip(branch: LocalBranch) -> None:
+    first = commit_notes(PREPARED)
+    branch.submit()
+    delivery.git("switch", "main")
+    branch.main = commit_notes(NOTES, weekly_marker=False)
+    delivery.git("switch", "--detach", branch.main)
+    commit_notes(PREPARED + "- Later\n")
+    branch.listed_releases.append({"tag_name": TARGET, "draft": True})
+    with pytest.raises(ValueError, match="draft"):
+        branch.submit()
+    assert delivery.git("rev-parse", f"origin/release/{TARGET}") == first
+    assert not branch.writes
+
+
 @pytest.mark.parametrize("manual", [True, False])
 def test_orphan_branch_must_be_the_exact_weekly_tree(branch: LocalBranch, manual: bool) -> None:
     old = commit_notes(PREPARED, weekly_marker=not manual)
@@ -1793,7 +1835,8 @@ def test_preview_blocks_a_maintainer_commit_on_the_release_branch(
 
 @pytest.mark.parametrize("major", [False, True])
 @pytest.mark.parametrize(
-    "change", ["claim", "failed", "pending", "publication", "publisher", "main", "unchanged"]
+    "change",
+    ["claim", "failed", "pending", "publication", "publisher", "draft", "main", "unchanged"],
 )
 def test_submit_rechecks_the_plan_after_the_build(
     branch: LocalBranch,
@@ -1827,6 +1870,8 @@ def test_submit_rechecks_the_plan_after_the_build(
         service.refs[f"tags/{version}"] = ref_object(MOVED)
     elif change == "publisher":
         service.published.append({"status": "in_progress"})
+    elif change == "draft":
+        branch.listed_releases.append({"tag_name": version, "draft": True})
     elif change == "main":
         service.main = MOVED
     body = tmp_path / "body.md"
