@@ -894,9 +894,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             ResourceBackedSingleton.ClearInstance();
             yield return null;
 
+            using EditorLogScope logs = new();
             ResourceBackedSingleton instance = ResourceBackedSingleton.Instance;
 
+            logs.AssertNoWarningsMatching(
+                new Regex(
+                    "Found multiple ScriptableSingletons of type " + nameof(ResourceBackedSingleton)
+                )
+            );
             Assert.IsTrue(instance != null);
+            Assert.AreSame(
+                instance,
+                Resources.Load<ResourceBackedSingleton>(nameof(ResourceBackedSingleton))
+            );
+            Assert.AreSame(
+                instance,
+                AssetDatabase.LoadAssetAtPath<ResourceBackedSingleton>(
+                    ToFullResourcePath("ResourceBackedSingleton.asset")
+                )
+            );
             Assert.AreEqual("from-resource", instance.payload);
             yield break;
         }

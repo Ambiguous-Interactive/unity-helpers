@@ -277,7 +277,12 @@ Notes:
 
 ## `ScriptableObjectSingleton<T>` Overview
 
-- Access via `T.Instance` (lazy‑loads from `Resources/` using either a custom path or the type name; warns if multiple assets found and chooses the first by name).
+- `T.Instance` loads on first access. An asset at the path recorded in singleton metadata takes priority.
+- If a fallback search finds several assets, it warns and picks the first live asset in natural name
+  order (`Entry2` before `Entry10`). Each Unity object counts once. Distinct assets with equal settings
+  still count separately, even if their `Equals` methods say they match.
+- If a warning handler destroys some candidates, selection continues with the survivors. If it
+  destroys them all, `Instance` returns `null` and the next main-thread read can retry.
 - If a load callback reads the same singleton, the nested `Instance` read returns `null`. This also
   applies when loading one asset requests another that reads the first. Let the first load finish
   before using its result. A completed lookup that found no asset remains cached.
@@ -317,9 +322,9 @@ reset finishes. A nested reset of the same singleton is ignored, including a res
 another singleton's callback. During the global scene-load reset, live cached assets remain
 available, but uncached or destroyed assets cannot load until all callbacks finish. Recursive
 global resets are ignored, so each callback runs at most once per pass. A load invalidated by a
-synchronous reset returns null; a later lookup can load again. A value destroyed during loading
-also returns null. Callback exceptions are logged once; the reset still
-replaces the lazy loader and rearms metadata lookup. The reset itself does not destroy the asset or
+synchronous reset returns null. The same applies if all candidates are destroyed during the load.
+A later lookup can try again. Callback exceptions are logged once. The reset still replaces the lazy
+loader and rearms metadata lookup. The reset itself does not destroy the asset or
 schedule destruction as `RuntimeSingleton<T>.ClearInstance()` does. `HasInstance`
 becomes false until the next lookup, which can return the same live asset even in the same frame.
 Once Unity has actually destroyed an asset, `HasInstance` excludes it through Unity's native null
@@ -351,11 +356,12 @@ paused before the created asset is checked; the surrounding batch resumes afterw
 Lookup order diagram:
 
 ```text
-Instance access:
-  [1] Resources.LoadAll<T>(custom path from [ScriptableSingletonPath])
-  [2] if none: Resources.Load<T>(type name)
-  [3] if none: Resources.LoadAll<T>(root)
-  [4] if multiple: warn + pick first by name (sorted)
+First lookup
+  [1] Try the path in metadata, then the recorded Resources folder.
+  [2] If none, try the configured path and type name. The Editor also checks asset paths.
+  [3] If none, check loaded objects of the singleton type.
+  [4] If none, search all Resources for that type.
+  [5] If several distinct objects match, warn and choose the first live one by name.
 ```
 
 Auto‑creator flow (Editor):
@@ -449,8 +455,7 @@ if (ItemsDb.TryGetById(42, out var sword)) { /* equip sword */ }
 
 Tips
 
-- The auto-creator maintains `Assets/Resources/Wallstop Studios/Unity Helpers/ScriptableObjectSingletonMetadata.asset`, which records the exact `Resources` load path + GUID for every singleton asset. At runtime, `ScriptableObjectSingleton<T>` consults this metadata so it can call `Resources.Load("Folder/MySingleton")` directly (or `Resources.LoadAll` scoped to `Folder/` when it needs to detect duplicates) and never falls back to `Resources.LoadAll(string.Empty)`.
-- When metadata is missing or stale (e.g., if you deleted the metadata asset in a test project), the runtime logs a warning once per type and falls back to a bounded search (`Resources.Load<T>(typeName)` + editor-only `AssetDatabase` lookups) instead of scanning the entire `Resources` tree.
+- The auto-creator records each singleton's `Resources` path and GUID in `Assets/Resources/Wallstop Studios/Unity Helpers/ScriptableObjectSingletonMetadata.asset`. Keep this metadata current so a direct lookup can avoid a wider search.
 - Keep serialized lists as your source of truth; build dictionaries at load/validate.
 - Use `[ScriptableSingletonPath]` to place the asset predictably under `Resources/`.
 - Split huge DBs into themed sub‑assets and cross‑reference via indices.
@@ -730,7 +735,7 @@ public void SettingsWithCustomValuesWork()
 - Use `[ScriptableSingletonPath]` to group related settings; avoid deep nesting that hurts discoverability.
 - With Odin installed, take advantage of `Serialized*` bases for complex serialized fields; without Odin, keep fields Unity-serializable.
 
-- Multiple ScriptableObject assets found: a warning is logged and the first by name is used. Resolve by keeping only one asset in Resources or by letting the auto‑creator relocate the correct one.
+- If a fallback search finds multiple ScriptableObject assets, it warns and selects the first live one by name. Keep only the intended asset in Resources.
 - `Instance` returns null for ScriptableObject: Ensure the asset exists under `Resources/` and the type name or custom path matches.
 - Domain reloads: Both singletons clear cached instances when play mode starts, before anything is auto-loaded, so disabled domain reload works too.
 - Leaked GameObjects in tests: Use `UnityObjectTrackingTestBase` and register each created object with its tracking helpers; `AutoCreationScope.Disabled()` only controls dispatcher instances and does not clean up arbitrary GameObjects.

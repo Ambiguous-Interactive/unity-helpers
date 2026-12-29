@@ -32,6 +32,121 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         {
             ClearingScriptableSingleton.ClearInstance();
             ClearingPeerScriptableSingleton.ClearInstance();
+            ValueEqualScriptableSingleton.ClearInstance();
+        }
+
+        [TestCase(false, true, TestName = "AssetSelection.EqualSettings.Forward")]
+        [TestCase(true, true, TestName = "AssetSelection.EqualSettings.Reverse")]
+        [TestCase(false, false, TestName = "AssetSelection.DifferentSettings.Forward")]
+        [TestCase(true, false, TestName = "AssetSelection.DifferentSettings.Reverse")]
+        public void DuplicateSelectionIgnoresAssetValueEquality(bool reverse, bool equalSettings)
+        {
+            ValueEqualScriptableSingleton first =
+                CreateScriptableObject<ValueEqualScriptableSingleton>();
+            ValueEqualScriptableSingleton second =
+                CreateScriptableObject<ValueEqualScriptableSingleton>();
+            first.setting = 1;
+            second.setting = equalSettings ? 1 : 2;
+            first.name = reverse ? "Entry2" : "Entry10";
+            second.name = reverse ? "Entry10" : "Entry2";
+            ValueEqualScriptableSingleton expected = reverse ? first : second;
+            Assert.AreEqual(equalSettings, first.Equals(second));
+            first.comparisons = 0;
+            second.comparisons = 0;
+            Regex warning = new(
+                "Found multiple ScriptableSingletons of type "
+                    + nameof(ValueEqualScriptableSingleton)
+            );
+            LogAssert.Expect(LogType.Warning, warning);
+
+            ValueEqualScriptableSingleton selected = ValueEqualScriptableSingleton.Instance;
+
+            Assert.AreSame(expected, selected);
+            Assert.IsTrue(ValueEqualScriptableSingleton.HasInstance);
+            Assert.IsTrue(
+                ValueEqualScriptableSingleton.TryGetInstance(
+                    out ValueEqualScriptableSingleton cached
+                )
+            );
+            Assert.AreSame(expected, cached);
+            Assert.AreSame(expected, ValueEqualScriptableSingleton.Instance);
+            Assert.Zero(first.comparisons);
+            Assert.Zero(second.comparisons);
+        }
+
+        [TestCase(false, true, TestName = "AssetSelection.DestroyLater.KeepsFirst")]
+        [TestCase(true, false, TestName = "AssetSelection.DestroyFirst.UsesLater")]
+        [TestCase(true, true, TestName = "AssetSelection.DestroyAll.Retries")]
+        public void DuplicateWarningCanDestroyCandidates(bool destroyFirst, bool destroyLater)
+        {
+            ClearingScriptableSingleton first =
+                CreateScriptableObject<ClearingScriptableSingleton>();
+            ClearingScriptableSingleton later =
+                CreateScriptableObject<ClearingScriptableSingleton>();
+            first.name = "Entry2";
+            later.name = "Entry10";
+            Regex warning = new(
+                "Found multiple ScriptableSingletons of type " + nameof(ClearingScriptableSingleton)
+            );
+            LogAssert.Expect(LogType.Warning, warning);
+            int warnings = 0;
+            ClearingScriptableSingleton selected;
+            Application.logMessageReceived += DestroyCandidates;
+            try
+            {
+                selected = ClearingScriptableSingleton.Instance;
+            }
+            finally
+            {
+                Application.logMessageReceived -= DestroyCandidates;
+            }
+
+            Assert.AreEqual(1, warnings);
+            Assert.AreEqual(destroyFirst, first == null);
+            Assert.AreEqual(destroyLater, later == null);
+            ClearingScriptableSingleton expected;
+            if (destroyFirst && destroyLater)
+            {
+                Assert.IsTrue(ReferenceEquals(selected, null));
+                Assert.IsFalse(ClearingScriptableSingleton.HasInstance);
+                Assert.IsFalse(
+                    ClearingScriptableSingleton.TryGetInstance(
+                        out ClearingScriptableSingleton missing
+                    )
+                );
+                Assert.IsTrue(ReferenceEquals(missing, null));
+                expected = CreateScriptableObject<ClearingScriptableSingleton>();
+            }
+            else
+            {
+                expected = destroyFirst ? later : first;
+                Assert.AreSame(expected, selected);
+            }
+
+            Assert.AreSame(expected, ClearingScriptableSingleton.Instance);
+            Assert.IsTrue(ClearingScriptableSingleton.HasInstance);
+            Assert.IsTrue(
+                ClearingScriptableSingleton.TryGetInstance(out ClearingScriptableSingleton cached)
+            );
+            Assert.AreSame(expected, cached);
+
+            void DestroyCandidates(string message, string stackTrace, LogType type)
+            {
+                if (type != LogType.Warning || !warning.IsMatch(message))
+                {
+                    return;
+                }
+
+                ++warnings;
+                if (destroyFirst)
+                {
+                    Object.DestroyImmediate(first); // UNH-SUPPRESS: Simulates destruction during the duplicate warning.
+                }
+                if (destroyLater)
+                {
+                    Object.DestroyImmediate(later); // UNH-SUPPRESS: Simulates destruction during the duplicate warning.
+                }
+            }
         }
 
         [Test]
