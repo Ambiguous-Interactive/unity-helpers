@@ -9,8 +9,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using System;
     using System.Collections;
     using System.Text.RegularExpressions;
-    using System.Threading;
-    using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.SceneManagement;
@@ -21,6 +19,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
     using WallstopStudios.UnityHelpers.Utils;
     using Object = UnityEngine.Object;
+#if !UNITY_WEBGL || UNITY_EDITOR
+    using System.Threading;
+    using System.Threading.Tasks;
+#endif
+
 #if WALLSTOP_UNITY_HELPERS_ODIN_INSPECTOR && !WALLSTOP_UNITY_HELPERS_DISABLE_ODIN_BASES
     using Sirenix.OdinInspector;
 #endif
@@ -33,6 +36,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             $".*{nameof(NeverCreatedSingleton)}.*{nameof(SingletonCreationPolicy.NeverCreate)}.*"
         );
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         private static void AssertCacheMissOnWorker()
         {
             Task.Run(() =>
@@ -51,6 +55,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 .GetAwaiter()
                 .GetResult();
         }
+#endif
 
         [SetUp]
         public override void BaseSetUp()
@@ -186,7 +191,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Track(expected.gameObject);
             ((IRuntimeSingletonLifecycle)expected).MarkPendingDestruction();
 
+#if !UNITY_WEBGL || UNITY_EDITOR
             AssertCacheMissOnWorker();
+#endif
             Assert.IsFalse(TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton instance));
             Assert.IsTrue(ReferenceEquals(instance, null));
             Assert.AreSame(expected, TestRuntimeSingleton._instance);
@@ -201,12 +208,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Object.DestroyImmediate(expected.gameObject); // UNH-SUPPRESS: destroyed cache is the test subject
             TestRuntimeSingleton._instance = expected;
 
+#if !UNITY_WEBGL || UNITY_EDITOR
             AssertCacheMissOnWorker();
+#endif
             Assert.IsFalse(TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton instance));
             Assert.IsTrue(ReferenceEquals(instance, null));
             Assert.AreSame(expected, TestRuntimeSingleton._instance);
         }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         [TestCase(false)]
         [TestCase(true)]
         public void TryGetInstanceCanReadAssignedOrAbsentCacheOnAWorker(bool assigned)
@@ -312,6 +322,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 }
             }
         }
+#endif
 
         [Test]
         public void TryGetInstanceDoesNotCreateForNeverCreatePolicy()
@@ -1152,6 +1163,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsTrue(instance.gameObject.name.Contains("Singleton"));
         }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         [Test]
         public void InstanceThrowsWhenCreatedFromBackgroundThread()
         {
@@ -1190,6 +1202,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             Assert.AreSame(instance, backgroundInstance);
         }
+#endif
 
         [Test]
         public void BackgroundAccessAfterCacheResetDoesNotCreateADuplicate()
@@ -1199,6 +1212,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             RuntimeSingletonRegistry.ResetAllRegisteredCaches();
 
+#if !UNITY_WEBGL || UNITY_EDITOR
             InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
             {
                 Task.Run(() =>
@@ -1211,6 +1225,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             Assert.IsTrue(exception != null);
             StringAssert.Contains("main thread", exception.Message);
+#endif
             Assert.IsFalse(TestRuntimeSingleton.HasInstance);
             Assert.AreEqual(
                 1,
@@ -1414,11 +1429,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             Assert.IsFalse(RuntimeCleanupSingleton.HasInstance);
             Assert.IsFalse(RuntimeCleanupPartnerSingleton.HasInstance);
+#if !UNITY_WEBGL || UNITY_EDITOR
             InvalidOperationException workerFailure = Assert.Throws<InvalidOperationException>(() =>
             {
                 Task.Run(() => RuntimeCleanupPartnerSingleton.Instance).GetAwaiter().GetResult();
             });
             StringAssert.Contains("main thread", workerFailure.Message);
+#endif
             RuntimeCleanupPartnerSingleton replacement;
             if (authoredReplacement)
             {
