@@ -314,7 +314,120 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             );
         }
 
-        /// <summary>Reads a file into a disposable pooled byte buffer.</summary>
+        /// <summary>Reads a whole file synchronously as UTF-8 unless it has a byte order mark.</summary>
+        /// <remarks>Uses the platform's <see cref="StreamReader"/> behavior for malformed text.</remarks>
+        /// <param name="path">The path of a file with a known length that fits in a byte array.</param>
+        /// <param name="text">The file's text, empty for an empty file or null on failure.</param>
+        /// <param name="error">The failure when this returns false, otherwise null.</param>
+        /// <returns>True when the whole file was read and decoded.</returns>
+        public static bool TryReadAllText(string path, out string text, out Exception error)
+        {
+            return TryReadAllText(path, Encoding.UTF8, out text, out error);
+        }
+
+        /// <summary>Reads a whole file synchronously with the specified fallback encoding.</summary>
+        /// <remarks>
+        /// A byte order mark recognized by <see cref="StreamReader"/> takes precedence.
+        /// When the reader retains a strict <see cref="UTF8Encoding"/>, <see cref="UnicodeEncoding"/>
+        /// or <see cref="UTF32Encoding"/>, an incomplete final character fails the read.
+        /// Custom encodings use the reader's streaming decoder.
+        /// Decoding runs after the file closes and the path gate is released.
+        /// </remarks>
+        /// <param name="path">The path of a file with a known length that fits in a byte array.</param>
+        /// <param name="encoding">The encoding for unmarked text. Null fails the read.</param>
+        /// <param name="text">The file's text, empty for an empty file or null on failure.</param>
+        /// <param name="error">The failure when this returns false, otherwise null.</param>
+        /// <returns>True when the whole file was read and decoded.</returns>
+        public static bool TryReadAllText(
+            string path,
+            Encoding encoding,
+            out string text,
+            out Exception error
+        )
+        {
+            return TryReadEncoded(
+                path,
+                encoding,
+                static reader => reader.ReadToEnd(),
+                out text,
+                out error
+            );
+        }
+
+        /// <summary>Reads a file synchronously into lines without their line endings.</summary>
+        /// <remarks>
+        /// Uses UTF-8 unless a byte order mark specifies another encoding.
+        /// Malformed text follows the platform's <see cref="StreamReader"/> behavior.
+        /// A final line ending does not add an extra line.
+        /// </remarks>
+        /// <param name="path">The path of a file with a known length that fits in a byte array.</param>
+        /// <param name="lines">The lines, an empty array for an empty file or null on failure.</param>
+        /// <param name="error">The failure when this returns false, otherwise null.</param>
+        /// <returns>True when the whole file was read and decoded.</returns>
+        public static bool TryReadAllLines(string path, out string[] lines, out Exception error)
+        {
+            return TryReadEncoded(
+                path,
+                Encoding.UTF8,
+                static reader =>
+                {
+                    List<string> result = new();
+                    while (reader.ReadLine() is string line)
+                    {
+                        result.Add(line);
+                    }
+                    return result.ToArray();
+                },
+                out lines,
+                out error
+            );
+        }
+
+        /// <summary>Reads a file synchronously into an exact-length array that the caller keeps.</summary>
+        /// <remarks>
+        /// A detected length change fails the read. Use <see cref="TryReadAllBytes(string, out PooledArray{byte}, out Exception)"/>
+        /// when the caller can return the buffer after use.
+        /// </remarks>
+        /// <param name="path">The path of a file with a known length that fits in a byte array.</param>
+        /// <param name="bytes">The file bytes, an empty array for an empty file or null on failure.</param>
+        /// <param name="error">The failure when this returns false, otherwise null.</param>
+        /// <returns>True when the whole file was read.</returns>
+        public static bool TryReadAllBytesOwned(string path, out byte[] bytes, out Exception error)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                bytes = null;
+                error = new ArgumentException("A source path is required.", nameof(path));
+                return false;
+            }
+
+            try
+            {
+                byte[] buffer = null;
+                Exception failure = ReadFileSnapshot(path, pool: null, ref buffer).Failure;
+                bytes = failure == null ? buffer ?? Array.Empty<byte>() : null;
+                error = failure;
+                return failure == null;
+            }
+            catch (Exception failure)
+            {
+                bytes = null;
+                error = failure;
+                return false;
+            }
+        }
+
+        /// <summary>Reports a missing file, missing parent or directory passed as a file.</summary>
+        /// <param name="path">The source path from the failed read.</param>
+        /// <param name="error">The error returned by that read.</param>
+        /// <returns>True for a file or directory not found error, or if the path currently names a directory.</returns>
+        public static bool IsMissing(string path, Exception error)
+        {
+            return error is FileNotFoundException or DirectoryNotFoundException
+                || Directory.Exists(path);
+        }
+
+        /// <summary>Reads a file synchronously into a disposable pooled byte buffer.</summary>
         /// <remarks>
         /// Reads one open file handle. DurableFile writers on the same path wait for it to close.
         /// The initial file length must fit in a byte array. A detected length change reports
@@ -337,7 +450,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return TryReadAllBytes(path, ArrayPool<byte>.Shared, out contents, out error);
         }
 
-        /// <summary>Reads a file into a buffer rented from the caller's pool.</summary>
+        /// <summary>Reads a file synchronously into a buffer rented from the caller's pool.</summary>
         /// <remarks>
         /// Reads one open handle and fails on a detected length change. An empty file needs no rent.
         /// Reuse a pool created with <see cref="ArrayPool{T}.Create(int, int)"/> to bound retention.
@@ -373,27 +486,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             Exception failure = null;
             try
             {
-                path = NormalizePath(path);
                 int length;
-                using (EnterGate(path))
-                {
-                    using FileStream stream = OpenReadSnapshot(path, useAsync: false);
-                    long fileLength = stream.Length;
-                    if (int.MaxValue < fileLength)
-                    {
-                        contents = default;
-                        error = new IOException("The file is too large for a byte array.");
-                        return false;
-                    }
-
-                    length = (int)fileLength;
-                    if (0 < length)
-                    {
-                        rented = pool.Rent(length);
-                    }
-                    failure = ReadSnapshotBytes(stream, rented, length);
-                }
-
+                (length, failure) = ReadFileSnapshot(path, pool, ref rented);
                 if (failure == null)
                 {
                     Action<byte[]> returnBuffer = null;
@@ -1669,6 +1763,40 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 useAsync,
                 allowReplacement: true
             );
+        }
+
+        internal static T DecodeSnapshot<T>(
+            PooledArray<byte> bytes,
+            Encoding encoding,
+            Func<StreamReader, T> decode
+        )
+        {
+            using MemoryStream source = new(bytes.array, 0, bytes.length, writable: false);
+            using StreamReader reader = new(
+                source,
+                encoding,
+                detectEncodingFromByteOrderMarks: true
+            );
+            T result = decode(reader);
+            if (
+                encoding.DecoderFallback is not DecoderExceptionFallback
+                || !ReferenceEquals(reader.CurrentEncoding, encoding)
+            )
+            {
+                return result;
+            }
+
+            Type type = encoding.GetType();
+            if (
+                type == typeof(UTF8Encoding)
+                || type == typeof(UnicodeEncoding)
+                || type == typeof(UTF32Encoding)
+            )
+            {
+                // Mono's StreamReader can drop an incomplete final character without flushing its decoder.
+                encoding.GetCharCount(bytes.array, 0, bytes.length);
+            }
+            return result;
         }
 
         // Only a successful exclusive staging open establishes cleanup ownership; failed opens may name another writer.
@@ -3233,6 +3361,71 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             int hash = StringComparer.OrdinalIgnoreCase.GetHashCode(path);
             return hash.PositiveMod(GateCount);
+        }
+
+        private static bool TryReadEncoded<T>(
+            string path,
+            Encoding encoding,
+            Func<StreamReader, T> decode,
+            out T contents,
+            out Exception error
+        )
+            where T : class
+        {
+            if (encoding == null)
+            {
+                contents = null;
+                error = new ArgumentNullException(nameof(encoding));
+                return false;
+            }
+            if (!TryReadAllBytes(path, out PooledArray<byte> bytes, out Exception readFailure))
+            {
+                contents = null;
+                error = readFailure;
+                return false;
+            }
+
+            try
+            {
+                using (bytes)
+                {
+                    contents = DecodeSnapshot(bytes, encoding, decode);
+                    error = null;
+                    return true;
+                }
+            }
+            catch (Exception failure)
+            {
+                contents = null;
+                error = failure;
+                return false;
+            }
+        }
+
+        private static (int Length, Exception Failure) ReadFileSnapshot(
+            string path,
+            ArrayPool<byte> pool,
+            ref byte[] buffer
+        )
+        {
+            path = NormalizePath(path);
+            using (EnterGate(path))
+            {
+                using FileStream stream = OpenReadSnapshot(path, useAsync: false);
+                long fileLength = stream.Length;
+                if (int.MaxValue < fileLength)
+                {
+                    return (0, new IOException("The file is too large for a byte array."));
+                }
+
+                int length = (int)fileLength;
+                if (0 < length)
+                {
+                    buffer = pool == null ? new byte[length] : pool.Rent(length);
+                }
+                Exception failure = ReadSnapshotBytes(stream, buffer, length);
+                return (length, failure);
+            }
         }
 
         private static Exception ReadSnapshotBytes(FileStream stream, byte[] buffer, int length)

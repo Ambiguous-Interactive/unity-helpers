@@ -42,15 +42,17 @@ API provides ordered moves, not atomicity.
 
 ## Current guarantees
 
-The existing API (`TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllBytes`,
-`TryAppendAllText`, `TryDelete`, `TryCompareExchangeBytes`, `TryMoveWithSidecars`,
-`TryMoveGroupForRecovery`) provides:
+These guarantees apply to `TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllText`,
+`TryReadAllLines`, `TryReadAllBytes`, `TryReadAllBytesOwned`, `TryAppendAllText`, `TryDelete`,
+`TryCompareExchangeBytes`, `TryMoveWithSidecars` and `TryMoveGroupForRecovery`.
 
 - Whole-file writes and copies stage unique sibling files and publish complete contents.
 - A supported replacement preserves the previous destination until the new file is ready.
+- [Whole-file reads](./helper-utilities.md#read-text-lines-and-bytes) use one open handle and
+  serialize with same-process `DurableFile` writes to the same path until the handle closes.
+  A detected length change fails the read. Text decoding runs after the handle closes.
 - On Windows, read and copy source handles permit replacement while retaining the original file
-  for the reader. They deny in-place writes. `TryReadAllBytes` still serializes with same-process
-  writes to its path. Comparisons and journal ownership keep stricter sharing.
+  for the reader. They deny in-place writes. Comparisons and journal ownership keep stricter sharing.
 - On Windows, generated paths use extended path syntax when the extra suffix would exceed the
   ordinary limit. A filename too long for the lock suffix uses a short lock derived from its
   case-normalized name. The requested destination must itself be valid on the host.
