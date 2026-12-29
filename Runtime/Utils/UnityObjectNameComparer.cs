@@ -11,14 +11,13 @@ namespace WallstopStudios.UnityHelpers.Utils
 #endif
 
     /// <summary>
-    /// Orders Unity Objects by name, treating a trailing run of digits as a number so that
-    /// "Item2" sorts before "Item10".
+    /// Orders Unity objects by case-insensitive name prefix and trailing ASCII number.
     /// </summary>
-    /// <typeparam name="T">The Object type being ordered.</typeparam>
+    /// <typeparam name="T">The object type being ordered.</typeparam>
     /// <remarks>
-    /// Null and destroyed Objects order before live ones and never throw. A numeric suffix of any
-    /// length is compared without being parsed, so a name ending in a timestamp orders correctly
-    /// instead of overflowing.
+    /// A prefix sorts before its numbered variants, so Item, Item2, Item10 and Item1Z appear
+    /// in that order. Suffixes of any length are compared without integer conversion.
+    /// Null and destroyed objects compare equal and precede live objects.
     /// </remarks>
     public sealed class UnityObjectNameComparer<T> : IComparer<T>
         where T : UnityEngine.Object
@@ -33,11 +32,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             int digitsA = TrailingDigitRunStart(nameA);
             int digitsB = TrailingDigitRunStart(nameB);
 
-            if (digitsA < 0 || digitsB < 0)
-            {
-                return string.Compare(nameA, nameB, StringComparison.OrdinalIgnoreCase);
-            }
-
+            // Whole-name comparisons for mixed pairs would make Entry2, Entry10 and Entry1Z cycle.
             int prefixComparison = nameA
                 .AsSpan(0, digitsA)
                 .CompareTo(nameB.AsSpan(0, digitsB), StringComparison.OrdinalIgnoreCase);
@@ -58,7 +53,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 --index;
             }
 
-            return index == name.Length ? -1 : index;
+            return index;
         }
 
         private static int CompareDigitRuns(string nameA, int startA, string nameB, int startB)
@@ -101,15 +96,15 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <returns>A negative value when <paramref name="x"/> orders first, positive when it orders last, zero when neither does.</returns>
         public int Compare(T x, T y)
         {
-            // The Unity Object constraint ensures destroyed instances are rejected before reading their names.
-            if (x == y)
+            // Unity can reuse an unloaded asset's ID for a new live wrapper.
+            if (ReferenceEquals(x, y))
             {
                 return 0;
             }
 
             if (y == null)
             {
-                return 1;
+                return x == null ? 0 : 1;
             }
 
             if (x == null)

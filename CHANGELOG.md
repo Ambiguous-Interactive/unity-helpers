@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix [inconsistent sorting of Unity object names](./docs/features/utilities/math-and-extensions.md#sort-unity-objects-by-name) when text and numbered names mix. `SortByName()` also places null and destroyed entries before live objects, including reloaded assets ([#1887](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1887)).
 - Fix [`RuntimeSingleton<T>`](./docs/features/utilities/singletons.md#runtime-singleton) throwing `NullReferenceException` on worker threads when the main thread clears the cache ([#1842](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1842)).
 - Fix [`CS0433` compilation errors](./docs/guides/bundled-assembly-conflicts.md#duplicate-async-types) in projects that use `IAsyncDisposable` or `IAsyncEnumerable<T>` on Unity versions before 6000.5 ([#1837](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1837)).
 - Fix editing one component of a `[WButton]` vector, `Rect`, `Bounds` or `Quaternion` argument overwriting the others on every selected object ([guide](./docs/features/inspector/inspector-button.md#several-objects), [#1824](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1824)).

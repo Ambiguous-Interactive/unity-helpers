@@ -1043,6 +1043,21 @@ image's RGB intact instead of flattening it to black.
 
 ## Collections
 
+### Sort Unity Objects by Name
+
+Call `SortByName()` on the main thread to reorder a list or array in place. For example,
+`Item`, `Item2`, `Item10` and `Item1Z` sort in that order even when the input order changes.
+`UnityObjectNameComparer<T>.Instance` uses the same rules.
+
+- Compare prefixes without regard to case. Only a final run of ASCII digits counts as a number.
+  The entire name is the prefix when there is no such run.
+- Within a prefix, put the plain name first and compare numbered names by value.
+  Leading zeros do not change the value. Long timestamps work without conversion to an integer.
+- Break ties by asset or scene path in the editor and then by Unity object identity.
+  Identity can change between sessions, so use a persistent key for saved order.
+- Null and destroyed entries compare equal and sort before live entries.
+  An unloaded reference that Unity treats as null sorts before the reloaded asset, even if their IDs match.
+
 ### Value Enumeration
 
 See [avoiding enumerator boxing](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/enumeration-audit.md) to choose a traversal,
