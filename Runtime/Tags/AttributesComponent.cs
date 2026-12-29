@@ -200,8 +200,8 @@ namespace WallstopStudios.UnityHelpers.Tags
             if (
                 !_grants.TryGetValue(handle, out AttributeGrant grant)
                 || grant.IsApplying
-                || !handle.IsActive
                 || (!_awakened && this == null)
+                || !handle.IsActive
             )
             {
                 return 0;
@@ -399,6 +399,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         )
         {
             long version = grant.Version;
+            bool wasApplying = grant.IsApplying;
             grant.IsApplying = true;
             try
             {
@@ -448,7 +449,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 // Removal may have returned the snapshot to the pool and issued it again.
                 if (grant.Version == version)
                 {
-                    grant.IsApplying = false;
+                    grant.IsApplying = wasApplying;
                 }
             }
         }
