@@ -2733,9 +2733,13 @@ class PhaseGateLaunches:
             return Worker(mode, StubProcess(0), self._clock())
         gate_value = environment.get("UH_EDITOR_PHASE_GATE_DIR")
         gate_dir = Path(gate_value) if gate_value else None
-        worker_index = {"standalone": 1, "playmode": 2, "editmode_shard": 3, "proto_only": 5}.get(
-            mode.name, 4
-        )
+        worker_index = {
+            "standalone": 1,
+            "playmode": 2,
+            "editmode_shard": 3,
+            "proto_only": 5,
+            "editmode_isolated": 6,
+        }.get(mode.name, 4)
         process = GatePhaseProcess(
             mode.name,
             worker_index,
@@ -2748,6 +2752,87 @@ class PhaseGateLaunches:
             startup_log=self._startup_log,
         )
         return Worker(mode, process, self._clock())
+
+
+def test_manual_compatibility_run_staggers_four_editor_starts_and_keeps_players_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    editors = ("editmode", "editmode_isolated", "playmode", "editmode_shard")
+    modes, preparation, private = fake_run_inputs(tmp_path, (*editors, "standalone", "proto_only"))
+    for mode in modes:
+        mode.parameters["UnityVersion"] = "2021.3.45f1"
+        if mode.name in {"editmode", "editmode_shard"}:
+            mode.parameters["AssemblyNames"] = mode.name
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    clock = FakeStartupClock()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            **{name: [("test", "required", 2)] for name in editors},
+            "standalone": [("build", "required", 2)],
+            "proto_only": [("build", "required", 1)],
+        },
+        exit_after_events=dict.fromkeys(editors[:-1], "ready editmode_shard test 1"),
+        startup_log=COMPATIBILITY_REFRESH,
+        clock=clock.monotonic,
+    )
+
+    def launch(
+        mode: Mode,
+        directory: Path,
+        shell: str,
+        environment: dict[str, str],
+        stream: BinaryIO,
+        job: object,
+    ) -> Worker:
+        folder = Path(str(mode.parameters["ArtifactsPath"]))
+        if mode.name == "editmode_isolated":
+            for item in ("compilation", "migration"):
+                (folder / item).mkdir()
+        elif mode.name in {"editmode", "editmode_shard"}:
+            (folder / "results.xml").write_text(
+                '<test-run result="Passed" total="1" passed="1" duration="1">'
+                f'<test-suite type="Assembly" name="{mode.name}.dll" result="Passed">'
+                f'<test-case fullname="{mode.name}.Case" result="Passed" />'
+                "</test-suite></test-run>",
+                encoding="utf-8",
+            )
+        return launches.launch(mode, directory, shell, environment, stream, job)
+
+    monkeypatch.setattr(run_ci_modes, "launch", launch)
+    receipt = tmp_path / "receipt.json"
+    shell = "pwsh"
+    assert run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=60,
+        receipt=receipt,
+        output=None,
+        max_workers=4,
+        isolate_player_builds=True,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    for index, name in enumerate(editors):
+        if index:
+            assert events.index(f"ready {editors[index - 1]} test 1") < events.index(
+                f"launch {name} test 1"
+            )
+        assert events.index("ready editmode_shard test 1") < events.index(f"end {name} test 1")
+        assert events.index(f"end {name} test 1") < events.index("launch standalone build 1")
+    assert events.index("end standalone build 1") < events.index("launch proto_only build 1")
+    assert not (activity / "violations.txt").exists()
+    assert "did not report UDS startup" not in capsys.readouterr().out
+    timings = json.loads(receipt.read_text(encoding="utf-8"))
+    assert timings["Outcomes"] == {mode.outcome_key: "success" for mode in modes}
+    merged = (tmp_path / "editmode" / "results.xml").read_text(encoding="utf-8")
+    assert "editmode.Case" in merged
+    assert "editmode_shard.Case" in merged
 
 
 def test_compatibility_overlaps_editor_tests_only_after_refresh_and_keeps_players_alone(

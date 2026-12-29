@@ -489,7 +489,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           ./scripts/unity/assert-no-active-unity-editor.ps1
-          $editorWorkers = [Math]::Min(2, [Environment]::ProcessorCount)
+          $editorWorkers = [Math]::Min(4, [Environment]::ProcessorCount)
           Write-Host "Unity Compatibility editor worker limit is $editorWorkers."
           $variant = @()
           if ($env:UH_COMBINE_LATEST -eq 'true') { $variant += '--with-single-threaded' }

@@ -221,6 +221,9 @@ class Service(release.GitHubApi):
                 return ref_object(SOURCE)
             if endpoint.startswith("git/ref/"):
                 key = endpoint.removeprefix("git/ref/")
+                for pull in self.pulls:
+                    if key == f"heads/{field(pull, 'head', 'ref')}" and key not in self.refs:
+                        return ref_object(weekly.sha(field(pull, "head", "sha")))
                 if key not in self.refs:
                     raise api_error(404)
                 return self.refs[key]
@@ -255,8 +258,13 @@ class Service(release.GitHubApi):
                 return {"status": status}
             if endpoint.startswith("pulls/"):
                 return next(pull for pull in self.pulls if endpoint == f"pulls/{pull['number']}")
-            if endpoint in (f"git/commits/{HEAD}", f"git/commits/{LANDED}"):
+            if endpoint in (f"git/commits/{HEAD}", f"git/commits/{LANDED}", f"git/commits/{MOVED}"):
                 return {
+                    "committer": {
+                        "name": "github-actions[bot]",
+                        "email": "github-actions[bot]@users.noreply.github.com",
+                    },
+                    "message": f"release: {TARGET}\n\n{weekly.WEEKLY}\n",
                     "tree": {"sha": TREE if endpoint.endswith(HEAD) else self.landed_tree},
                     "parents": [{"sha": self.main}],
                 }
@@ -1142,7 +1150,12 @@ def test_weekly_workflow_is_read_only_until_enabled_and_serializes_writers() -> 
             "AUTO_COMMIT_APP_ID",
             "AUTO_COMMIT_APP_PRIVATE_KEY",
         }
-        assert field(jobs, name, "permissions") == {"contents": "read"}
+        assert field(jobs, name, "permissions") == field(jobs, "decide", "permissions")
+    prepare = workflow("release-prepare.yml")
+    assert field(prepare, "permissions") == field(jobs, "decide", "permissions")
+    submit_steps = cast("list[object]", field(prepare, "jobs", "prepare", "steps"))
+    (submit_step,) = (step for step in submit_steps if field(step, "id") == "submit")
+    assert field(submit_step, "env", "GITHUB_TOKEN") == "${{ github.token }}"
     assert field(jobs, "retry", "concurrency") == {
         "group": "release-auto-publish-${{ needs.decide.outputs.source }}",
         "cancel-in-progress": "false",
@@ -1310,6 +1323,11 @@ class LocalBranch(Service):
             if not head:
                 raise api_error(404)
             return ref_object(head)
+        if method == "GET" and head and endpoint == f"git/commits/{head}":
+            name, email, message = delivery.git(
+                "show", "-s", "--format=%cn%x00%ce%x00%B", head
+            ).split("\0")
+            return {"committer": {"name": name, "email": email}, "message": message}
         if method == "POST" and endpoint == "pulls":
             assert not any(field(p, "head", "ref") == f"release/{TARGET}" for p in self.pulls)
             assert body == {
@@ -1329,6 +1347,12 @@ class LocalBranch(Service):
         if method == "GET" and endpoint == "pulls/47":
             return pull_record(weekly.Pull(47, TARGET, head), self.main)
         return super().request(endpoint, method, body)
+
+    def submit(self) -> weekly.Pull:
+        self.runs.setdefault(
+            self.main, [workflow_run(path, self.main) for path in release.REQUIRED_WORKFLOWS]
+        )
+        return delivery.submit(self, self, REPO, self.main, TARGET, BODY)
 
 
 def commit_notes(text: str, *, weekly_marker: bool = True, version: str = TARGET) -> str:
@@ -1352,6 +1376,11 @@ def branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> LocalBranch:
             monkeypatch.delenv(name)
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "no-global-config"))
     monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "file")
+
+    def installed(version: str) -> bool:
+        return version == CURRENT
+
+    monkeypatch.setattr(weekly, "npm_published", installed)
     monkeypatch.chdir(tmp_path)
     delivery.git("init", "--bare", "--initial-branch=main", "upstream.git")
     delivery.git("init", "--initial-branch=main", "work")
@@ -1377,19 +1406,19 @@ def test_resume_existing_branch_pr_and_refresh_changed_base(
     if interrupt:
         branch.interrupt = interrupt
         with pytest.raises(OSError, match="Stopped"):
-            delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+            branch.submit()
         branch.interrupt = ""
-    opened = delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+    opened = branch.submit()
     assert opened == weekly.Pull(47, TARGET, candidate)
     assert delivery.release_date(TARGET, branch.main) == "2026-01-01"
-    assert delivery.submit(branch, REPO, branch.main, TARGET, BODY) == opened
+    assert branch.submit() == opened
     assert len(branch.pulls) == 1
 
     delivery.git("switch", "main")
     branch.main = commit_notes(NOTES, weekly_marker=False)
     delivery.git("switch", "--detach", branch.main)
     generated = commit_notes(PREPARED + "- Later\n")
-    updated = delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+    updated = branch.submit()
     assert updated.number == opened.number
     assert updated.head != candidate
     assert delivery.git("rev-parse", f"{updated.head}^1") == branch.main
@@ -1407,7 +1436,7 @@ def test_orphan_branch_must_be_the_exact_weekly_tree(branch: LocalBranch, manual
     delivery.git("switch", "--detach", branch.main)
     commit_notes(PREPARED + "- Unexpected\n")
     with pytest.raises(ValueError, match=r"person owns|differs from"):
-        delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+        branch.submit()
     assert delivery.git("rev-parse", f"origin/release/{TARGET}") == old
     assert not branch.pulls
 
@@ -1420,10 +1449,10 @@ def test_obsolete_weekly_pr_retires_only_after_the_replacement_exists(branch: Lo
     branch.pulls = [pull_record(obsolete)]
     branch.interrupt = "push"
     with pytest.raises(OSError, match="Stopped"):
-        delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+        branch.submit()
     assert not branch.writes
     branch.interrupt = ""
-    delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+    branch.submit()
     assert branch.writes == [("PATCH", "pulls/46", {"state": "closed"})]
 
 
@@ -1443,7 +1472,7 @@ def test_weekly_branch_cannot_reauthorize_a_human_change(branch: LocalBranch, ch
         delivery.git("config", "user.name", "github-actions[bot]")
     commit_notes(PREPARED)
     with pytest.raises(ValueError, match=r"outside the weekly|person owns|closed PR"):
-        delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+        branch.submit()
     assert not branch.writes
 
 
@@ -1474,27 +1503,32 @@ def test_retargeted_release_branch_cannot_be_reused(
         delivery.git("switch", "--detach", branch.main)
         commit_notes(PREPARED + "- Later\n")
     with pytest.raises(ValueError, match=r"ownership|closed PR"):
-        delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+        branch.submit()
     assert delivery.git("rev-parse", f"origin/release/{TARGET}") == old
     assert not branch.pulls
     assert not branch.writes
 
 
+@pytest.mark.parametrize(("listing", "reason"), [(1, "branch changed"), (2, "closed PR")])
 def test_release_pr_opened_after_listing_blocks_orphan_recovery(
-    branch: LocalBranch, monkeypatch: pytest.MonkeyPatch
+    branch: LocalBranch, monkeypatch: pytest.MonkeyPatch, listing: int, reason: str
 ) -> None:
     commit_notes(PREPARED)
     original = branch.pages
+    seen = 0
 
     def appeared(endpoint: str, key: str | None = None) -> list[object]:
+        nonlocal seen
         result = original(endpoint, key)
         if endpoint.startswith("pulls?state=open"):
-            branch.history.append(pull_record())
+            seen += 1
+            if seen == listing:
+                branch.history.append(pull_record())
         return result
 
     monkeypatch.setattr(branch, "pages", appeared)
-    with pytest.raises(ValueError, match="closed PR"):
-        delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+    with pytest.raises(ValueError, match=reason):
+        branch.submit()
     assert not delivery.git("for-each-ref", "--format=%(objectname)", "refs/remotes/origin")
     assert not branch.pulls
     assert not branch.writes
@@ -1504,6 +1538,189 @@ def test_new_head_with_a_manual_commit_never_pushes(branch: LocalBranch) -> None
     delivery.git("config", "user.name", "Maintainer")
     commit_notes(PREPARED, weekly_marker=True)
     with pytest.raises(ValueError, match="person owns"):
-        delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+        branch.submit()
     assert not branch.pulls
     assert not delivery.git("for-each-ref", "--format=%(objectname)", "refs/remotes/origin")
+
+
+@pytest.mark.parametrize(
+    ("version", "previous", "head"),
+    [("main", "", HEAD), ("release/3.9.0", "", HEAD), (TARGET, "main", HEAD), (TARGET, "", "HEAD")],
+)
+def test_push_requires_a_release_version_and_complete_shas(
+    branch: LocalBranch, version: str, previous: str, head: str
+) -> None:
+    with pytest.raises(ValueError, match=r"version|complete commit"):
+        delivery.push_release(branch, version, previous, head)
+    assert not delivery.git("ls-remote", "--heads", "origin")
+
+
+@pytest.mark.parametrize("race", ["create", "delete", "replace", "same"])
+def test_branch_change_during_push_keeps_the_maintainers_ref(
+    branch: LocalBranch, monkeypatch: pytest.MonkeyPatch, race: str
+) -> None:
+    ref = f"refs/heads/release/{TARGET}"
+    candidate = commit_notes(PREPARED)
+    if race in {"delete", "replace"}:
+        branch.submit()
+        delivery.git("switch", "main")
+        branch.main = commit_notes(NOTES, weekly_marker=False)
+        delivery.git("switch", "--detach", branch.main)
+        commit_notes(PREPARED + "- Updated\n")
+    before = list(branch.pulls)
+    original = delivery.git
+    expected = "" if race == "delete" else candidate if race == "same" else branch.main
+    changed = False
+
+    def change_before_push(*args: str, token: str = "") -> str:
+        nonlocal changed
+        if args[0] == "push":
+            assert not changed
+            changed = True
+            if race in {"delete", "replace"}:
+                original("push", "origin", f":{ref}")
+            if expected:
+                original("push", "origin", f"{expected}:{ref}")
+        return original(*args, token=token)
+
+    monkeypatch.setattr(delivery, "git", change_before_push)
+    with pytest.raises(ValueError, match=r"push|changed"):
+        branch.submit()
+    assert changed
+    assert branch.pulls == before
+    assert not branch.writes
+    actual = original("ls-remote", "--heads", "origin", ref)
+    assert actual == (f"{expected}\t{ref}" if expected else "")
+
+
+def test_refresh_cannot_discard_the_previous_tip(
+    branch: LocalBranch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = commit_notes(PREPARED)
+    branch.submit()
+    delivery.git("switch", "main")
+    branch.main = commit_notes(NOTES, weekly_marker=False)
+    delivery.git("switch", "--detach", branch.main)
+    detached = commit_notes(PREPARED + "- Changed\n")
+    original = delivery.git
+
+    def lose_parent(*args: str, token: str = "") -> str:
+        if args[0] == "push":
+            pytest.fail("A non-fast-forward update must stop before push")
+        if args[0] == "commit-tree":
+            return detached
+        return original(*args, token=token)
+
+    monkeypatch.setattr(delivery, "git", lose_parent)
+    with pytest.raises(ValueError, match=r"merge-base|fast-forward"):
+        branch.submit()
+    assert original("rev-parse", f"origin/release/{TARGET}") == first
+
+
+@pytest.mark.parametrize("with_pr", [False, True])
+@pytest.mark.parametrize("change", ["name", "email", "message"])
+def test_preview_blocks_a_maintainer_commit_on_the_release_branch(
+    service: Service, monkeypatch: pytest.MonkeyPatch, with_pr: bool, change: str
+) -> None:
+    if with_pr:
+        service.pulls = [pull_record()]
+    service.refs[f"heads/release/{TARGET}"] = ref_object(HEAD)
+    original = service.get
+
+    def changed(endpoint: str) -> object:
+        if endpoint == f"git/commits/{HEAD}":
+            return {
+                "committer": {
+                    "name": "Maintainer" if change == "name" else "github-actions[bot]",
+                    "email": "user@example.org"
+                    if change == "email"
+                    else "github-actions[bot]@users.noreply.github.com",
+                },
+                "message": "Edited"
+                if change == "message"
+                else f"release: {TARGET}\n\n{weekly.WEEKLY}",
+            }
+        return original(endpoint)
+
+    monkeypatch.setattr(service, "get", changed)
+    plan = weekly.decide(service, REPO)
+    assert plan.action == "blocked"
+    assert "release branch" in plan.reason
+    assert plan.version == TARGET
+    assert not service.writes
+
+
+@pytest.mark.parametrize("major", [False, True])
+@pytest.mark.parametrize(
+    "change", ["claim", "failed", "pending", "publication", "publisher", "main", "unchanged"]
+)
+def test_submit_rechecks_the_plan_after_the_build(
+    branch: LocalBranch,
+    service: Service,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    major: bool,
+    change: str,
+) -> None:
+    version = "4.0.0" if major else TARGET
+    prepared_notes = PREPARED.replace(TARGET, version)
+    if major:
+        monkeypatch.setattr(sys.modules[__name__], "TARGET", version)
+        service.notes = "## [Unreleased]\n### Removed\n- An API"
+        prepared_notes = prepared_notes.replace("### Added\n- New", "### Removed\n- An API")
+    service.main = branch.main
+    service.runs[branch.main] = [
+        workflow_run(path, branch.main) for path in release.REQUIRED_WORKFLOWS
+    ]
+    prepared = commit_notes(prepared_notes, version=version)
+    first = weekly.decide(service, REPO)
+    assert first.action == "prepare"
+    assert first.version == version
+    if change == "claim":
+        service.refs[f"tags/release-publish-claims/{version}"] = ref_object(MOVED)
+    elif change == "failed":
+        service.runs[branch.main][1]["conclusion"] = "failure"
+    elif change == "pending":
+        service.runs[branch.main][1]["status"] = "in_progress"
+    elif change == "publication":
+        service.refs[f"tags/{version}"] = ref_object(MOVED)
+    elif change == "publisher":
+        service.published.append({"status": "in_progress"})
+    elif change == "main":
+        service.main = MOVED
+    body = tmp_path / "body.md"
+    body.write_text(BODY, encoding="utf-8")
+    output = tmp_path / "outputs"
+    for key, value in {
+        **PRODUCTION,
+        "BASE_SHA": branch.main,
+        "VERSION": version,
+        "BUMP": first.bump,
+        "GITHUB_TOKEN": "reader",
+        "GITHUB_REPOSITORY": REPO,
+        "GITHUB_OUTPUT": str(output),
+        "APP_TOKEN": "app",
+        "PR_BODY": str(body),
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    def clients(repo: str, token: str) -> Service:
+        assert repo == REPO
+        return {"reader": service, "app": branch}[token]
+
+    monkeypatch.setattr(release, "GitHubApi", clients)
+    monkeypatch.setattr(sys, "argv", ["weekly_delivery.py", "submit"])
+    if change == "unchanged":
+        assert delivery.main() == 0
+        assert not service.writes
+        assert output.read_text(encoding="utf-8") == f"pull=47\nhead={prepared}\n"
+        assert delivery.git("ls-remote", "--heads", "origin") == (
+            f"{prepared}\trefs/heads/release/{version}"
+        )
+        return
+    assert delivery.main() == 1
+    assert not service.writes
+    assert not branch.writes
+    assert not branch.pulls
+    assert not output.exists()
+    assert not delivery.git("ls-remote", "--heads", "origin")

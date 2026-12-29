@@ -90,6 +90,8 @@ jobs:
       (needs.decide.outputs.action == 'prepare' || needs.decide.outputs.action == 'resume')
     permissions:
       contents: read
+      actions: read
+      pull-requests: read
     uses: ./.github/workflows/release-prepare.yml
     with:
       weekly_base: ${{ needs.decide.outputs.base }}
@@ -140,6 +142,8 @@ jobs:
     if: needs.decide.outputs.execute == 'true' && needs.wait.outputs.base != ''
     permissions:
       contents: read
+      actions: read
+      pull-requests: read
     uses: ./.github/workflows/release-prepare.yml
     with:
       weekly_base: ${{ needs.wait.outputs.base }}

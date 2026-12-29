@@ -72,7 +72,7 @@ def verify_pull(api: release.Api, repo: str, expected: Pull) -> release.Record:
 def weekly_parent(head: str, version: str, base: str) -> str:
     # A human may take over a weekly PR by pushing an edit, even with its original PR body.
     metadata = git("log", "-1", "--format=%cn <%ce>%n%s%n%b", sha(head))
-    committer = "github-actions[bot] <github-actions[bot]@users.noreply.github.com>"
+    committer = f"{weekly.COMMITTER} <{weekly.COMMITTER_EMAIL}>"
     if metadata != f"{committer}\nrelease: {version}\n{weekly.WEEKLY}":
         raise ValueError("A person owns the existing release branch.")
     parent = sha(git("rev-parse", f"{head}^1"))
@@ -106,7 +106,35 @@ def prepare_head(
     return old, sha(refreshed)
 
 
-def submit(app: release.GitHubApi, repo: str, base: str, version: str, body: str) -> Pull:
+def push_release(app: release.GitHubApi, version: str, previous: str, head: str) -> None:
+    """Permit only creation or a fast-forward from the exact tip checked by Prepare."""
+    if not matches(release.VERSION, version):
+        raise ValueError("Expected a strict release version.")
+    ref = f"refs/heads/release/{version}"
+    head = sha(head)
+    if previous:
+        git("merge-base", "--is-ancestor", sha(previous), head)
+    # An empty expected value requires a new branch. Even an ordinary fast-forward
+    # push could otherwise recreate a deleted branch or adopt one made during the build.
+    receipt = git(
+        "push",
+        "--porcelain",
+        "--no-follow-tags",
+        f"--force-with-lease={ref}:{previous}",
+        "origin",
+        f"{head}:{ref}",
+        token=app.token,
+    )
+    # Git reports success without updating anything if another writer pushed our
+    # exact object first. Let the next run verify ownership before using that ref.
+    flag = " " if previous else "*"
+    if not any(line.startswith(f"{flag}\t{head}:{ref}\t") for line in receipt.splitlines()):
+        raise ValueError("The release branch changed during push. Check it manually.")
+
+
+def submit(
+    api: release.Api, app: release.GitHubApi, repo: str, base: str, version: str, body: str
+) -> Pull:
     if (
         not matches(release.VERSION, version)
         or weekly.WEEKLY not in body.splitlines()
@@ -119,6 +147,16 @@ def submit(app: release.GitHubApi, repo: str, base: str, version: str, body: str
     for prior in pulls:
         if prior.version != version:
             weekly_parent(prior.head, prior.version, base)
+    # Prepare can take many minutes. A new claim, active publisher or red rerun
+    # can invalidate the plan without advancing main, even for a major release.
+    plan = weekly.decide(api, repo)
+    if (
+        plan.action != ("resume" if existing else "prepare")
+        or plan.base != base
+        or plan.version != version
+        or plan.pull != (str(existing.number) if existing else "")
+    ):
+        raise ValueError(f"Release decision changed before submission. {plan.reason}")
     if existing:
         verify_pull(app, repo, existing)
     else:
@@ -127,8 +165,10 @@ def submit(app: release.GitHubApi, repo: str, base: str, version: str, body: str
         raise ValueError("Main moved during release preparation. Run again.")
     branch = f"release/{version}"
     if head != previous:
-        git("push", "origin", f"{head}:refs/heads/{branch}", token=app.token)
+        push_release(app, version, previous, head)
     if existing is None:
+        if field(app.get(f"git/ref/heads/{branch}"), "object", "sha") != head:
+            raise ValueError("The release branch changed before opening the PR.")
         created = app.post(
             "pulls", {"head": branch, "base": "main", "title": f"release: {version}", "body": body}
         )
@@ -333,9 +373,10 @@ def main() -> int:
         if args.command == "date":
             print(release_date(version, base))
         elif args.command == "submit":
+            api = release.GitHubApi(repo, env["GITHUB_TOKEN"])
             app = release.GitHubApi(repo, env["APP_TOKEN"])
             opened = submit(
-                app, repo, base, version, Path(env["PR_BODY"]).read_text(encoding="utf-8")
+                api, app, repo, base, version, Path(env["PR_BODY"]).read_text(encoding="utf-8")
             )
             weekly.outputs({"pull": str(opened.number), "head": opened.head})
         else:

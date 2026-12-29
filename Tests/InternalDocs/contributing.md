@@ -1305,6 +1305,9 @@ move stops the run. The App closes obsolete weekly PRs only after their replacem
 A manually edited branch needs a maintainer's attention. Preview and preparation both check for
 release PRs across all base branches. Closing or retargeting a PR stops automatic reuse of its branch.
 A proposed version with a tag, publication claim, GitHub Release or npm package is blocked.
+Prepare rechecks the release decision after the build. The App creates a branch only if the name
+is still available and can advance an existing branch only from its verified commit. If someone
+edits, deletes or replaces the branch during preparation, the run stops for a maintainer.
 The App waits for pending checks and stops on failures before merging.
 
 If npm or GitHub is missing the current release or one of its four assets, the workflow first retries

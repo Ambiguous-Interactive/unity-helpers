@@ -49,7 +49,7 @@ test("compatibility is generated from the canonical licensed jobs and has separa
   const older = compatibility.jobs["unity-tests"];
   assert.match(
     older.steps.find((step) => step.id === "run_modes").run,
-    /^\$editorWorkers = \[Math\]::Min\(2, \[Environment\]::ProcessorCount\)$/m
+    /^\$editorWorkers = \[Math\]::Min\(4, \[Environment\]::ProcessorCount\)$/m
   );
   for (const [job, workers, seconds, minutes] of [
     [normal, 4, 5400, 100],

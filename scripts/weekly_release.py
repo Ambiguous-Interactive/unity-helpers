@@ -22,6 +22,8 @@ if TYPE_CHECKING:
 
 PACKAGE = "com.wallstop-studios.unity-helpers"
 WEEKLY = "<!-- unity-helpers:weekly -->"
+COMMITTER = "github-actions[bot]"
+COMMITTER_EMAIL = "github-actions[bot]@users.noreply.github.com"
 APP_LOGIN = "bot-auto-commit[bot]"
 APP_USER_ID = 291196754
 LEVELS = {"Fixed": 1, "Changed": 1, "Security": 1, "Added": 2, "Deprecated": 2, "Removed": 3}
@@ -228,6 +230,23 @@ def require_unused_head(api: release.Api, repo: str, version: str) -> None:
         raise ValueError("The release branch belongs to an open or closed PR. Check it manually.")
 
 
+def check_release_branch(api: release.Api, version: str, expected: str) -> None:
+    """A weekly PR can keep its title and author even after a maintainer edits the branch."""
+    ref = optional(api, f"git/ref/heads/release/{version}")
+    head = sha(field(ref, "object", "sha")) if ref is not None else ""
+    if expected and expected != head:
+        raise ValueError("The release branch changed while checking its PR.")
+    if not head:
+        return
+    commit = api.get(f"git/commits/{head}")
+    if (
+        field(commit, "committer", "name") != COMMITTER
+        or field(commit, "committer", "email") != COMMITTER_EMAIL
+        or str(field(commit, "message")).rstrip("\n") != f"release: {version}\n\n{WEEKLY}"
+    ):
+        raise ValueError("A person owns the existing release branch. Check it manually.")
+
+
 def validation(api: release.Api, repo: str, commit: str) -> tuple[str, str]:
     runs = [
         run
@@ -382,11 +401,12 @@ def decide(api: release.Api, repo: str) -> Decision:
                 raise ValueError("The proposed version already has a GitHub Release.")
             if npm_published(plan.version):
                 raise ValueError("The proposed version is already on npm.")
-            for pull in pulls:
-                if pull.version == plan.version:
-                    plan = replace(plan, action="resume", pull=str(pull.number))
-            if plan.action == "prepare":
+            existing = next((pull for pull in pulls if pull.version == plan.version), None)
+            if existing is None:
                 require_unused_head(api, repo, plan.version)
+            else:
+                plan = replace(plan, action="resume", pull=str(existing.number))
+            check_release_branch(api, plan.version, existing.head if existing else "")
         for commit in dict.fromkeys([base, plan.source or base]):
             state, detail = validation(api, repo, commit)
             if state != "passed":

@@ -56,6 +56,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: release-prepare
@@ -243,6 +245,7 @@ jobs:
         id: submit
         if: ${{ !inputs.dry_run }}
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           GH_PUSH_TOKEN: ${{ steps.app-token.outputs.token }}
           APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
           BUMP: ${{ inputs.bump }}

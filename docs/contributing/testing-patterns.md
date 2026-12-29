@@ -263,8 +263,9 @@ PR and push version jobs activate once and use separate persistent projects and 
 The default Unity job runs up to four editor workers together. These are the two EditMode shards, isolated EditMode and PlayMode. Each selected Standalone worker then runs alone, including WProto-only. This keeps IL2CPP builds from delaying tests in other workers ([#1190](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1190)). The controller allows 90 minutes for the schedule. The workflow step allows another 10 minutes for cleanup. Per-test and no-output limits still apply. The coordinator waits for every worker and kills timed-out worker trees before central license return. Mode receipts record elapsed time and all outcomes. The existing per-mode NUnit, redaction and artifact gates still apply. Manual diagnostic dispatches keep the serial path.
 
 Unity Compatibility runs one editor version at a time to leave a machine available for pull
-requests. Within that job, up to two editor workers can run tests concurrently. A runner with
-one available processor uses one worker. Each Standalone build still runs alone.
+requests. Within that job the two EditMode shards, isolated EditMode and PlayMode can run
+concurrently. The controller uses at most four editor workers and caps that number at the
+processor count reported by the runner. Each Standalone build still runs alone.
 
 The controller staggers editor launches to protect Unity Data Store startup. Unity 6.6 reports
 when that startup completes. The three older editors omit that message. For the verified builds

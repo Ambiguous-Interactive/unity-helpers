@@ -162,7 +162,7 @@ def render_job(job: str, block: str) -> str:
         # and avoid starving tests when only one processor is available (#1549).
         block = block.replace(
             "          $variant = @()\n",
-            "          $editorWorkers = [Math]::Min(2, [Environment]::ProcessorCount)\n"
+            "          $editorWorkers = [Math]::Min(4, [Environment]::ProcessorCount)\n"
             '          Write-Host "Unity Compatibility editor worker limit is $editorWorkers."\n'
             "          $variant = @()\n",
             1,
