@@ -65,6 +65,8 @@ The same applies to `Helpers.LogNotAssigned` and `ValidateAssignments`, whose on
 
 Use a static call when the code reporting a problem has no Unity receiver. Pass a context to make the Console entry select that object and honor its `DisableLogging()` setting. Omitting the context gives the pretty label `NO_NAME[NO_TYPE]`.
 
+`DisableLogging` and `EnableLogging` ignore a managed null reference. The main thread periodically removes filters for destroyed Unity objects. Call `WallstopStudiosLogger.SetGlobalLoggingEnabled(false)` to mute messages with or without a context. Turning logging back on preserves per-object filters.
+
 <!-- doc-sample: compiles -->
 
 ```csharp
