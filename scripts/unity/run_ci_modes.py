@@ -510,6 +510,14 @@ LICENSE_REVOKED = "License revoked:"
 # Healthy editors print this once the Unity Data Store is initialised, and several editors
 # initialising it at once raced and crashed one (#1452, #1144), so launches serialise on it.
 UDS_READY = "Initialising UDS system complete:"
+# These exact editors do not print UDS_READY. Their initial asset refresh finishes
+# after startup, inside the same project invocation. Keep new editors on the UDS gate
+# until their own startup logs have been checked.
+REFRESH_STARTUP_REVISIONS = {
+    "2021.3.45f1": "0da89fac8e79",
+    "2022.3.45f1": "a13dfa44d684",
+    "6000.5.2f1": "eb73d3b415a1",
+}
 WORKER_STARTUP_BUDGET_SECONDS = 300.0
 WORKER_STARTUP_POLL_SECONDS = 0.25
 EDITOR_PHASE_PREFIX = "[uh-editor-phase-v1]"
@@ -564,7 +572,7 @@ def await_worker_startup(
     """Wait for one worker to finish starting Unity, so the next launch cannot race its UDS init.
 
     Returns ``EXITED`` when the worker process ends (even at the deadline), ``READY`` when
-    the log shows UDS_READY, and ``TIMED_OUT`` when the startup budget expires with the worker
+    the log proves project startup, and ``TIMED_OUT`` when the startup budget expires with the worker
     still running; the caller fails open on that last result. The overall ``deadline`` beats
     ``READY``: once it is reached this raises TimeoutError like wait() instead of letting the
     caller launch past it. An unreadable log (for example Windows sharing while the child
@@ -576,7 +584,7 @@ def await_worker_startup(
     if poll_seconds <= 0:
         raise ValueError("Startup poll interval must be positive")
     budget_deadline = clock() + budget_seconds
-    scanner = EditorPhaseLogScanner(log_path)
+    scanner = EditorPhaseLogScanner(log_path, worker=worker)
     while True:
         if on_poll is not None:
             on_poll()
@@ -628,16 +636,28 @@ class EditorPhase:
     invocation_id: str
     name: str
     uds_required: bool
-    has_ready: bool = False
+    uds_ready: bool = False
+    matching_engine: bool = False
+    refresh_started: bool = False
+    refresh_completed: bool = False
     ended: bool = False
     signatures: set[str] = field(default_factory=set[str])
 
+    @property
+    def has_ready(self) -> bool:
+        return self.uds_ready or (self.refresh_completed and not self.signatures)
+
 
 class EditorPhaseLogScanner:
-    """Incrementally scan a worker log for editor phase boundaries and UDS markers."""
+    """Incrementally scan a worker log for editor phase boundaries and startup evidence."""
 
-    def __init__(self, path: Path) -> None:
+    def __init__(self, path: Path, *, worker: Worker | None = None) -> None:
         self.path = path
+        self._engine_banner: bytes | None = None
+        version = worker.mode.parameters.get("UnityVersion") if worker is not None else None
+        if isinstance(version, str) and version in REFRESH_STARTUP_REVISIONS:
+            revision = REFRESH_STARTUP_REVISIONS[version]
+            self._engine_banner = f"Initialize engine version: {version} ({revision})".encode()
         self._offset = 0
         self._carry = b""
         self.saw_phases = False
@@ -659,7 +679,7 @@ class EditorPhaseLogScanner:
         segment = self.current
         if segment is not None:
             if UDS_READY_BYTES in raw_line:
-                segment.has_ready = True
+                segment.uds_ready = True
             for signature, signature_bytes in zip(
                 UDS_FAILURE_SIGNATURES, UDS_FAILURE_SIGNATURE_BYTES, strict=True
             ):
@@ -698,6 +718,29 @@ class EditorPhaseLogScanner:
                         break
                 return
         self._process_markers(raw_line)
+        # Use complete lines only. Truncated output, a probe or an earlier invocation
+        # must never open the next editor's startup permit.
+        current = self.current
+        if (
+            self._engine_banner is not None
+            and current is not None
+            and current.uds_required
+            and not current.ended
+            and not current.refresh_completed
+        ):
+            if raw_line.startswith(b"Initialize engine version:"):
+                current.matching_engine = raw_line == self._engine_banner
+                current.refresh_started = False
+            elif (
+                current.matching_engine
+                and raw_line == b"Application.AssetDatabase Initial Refresh Start"
+            ):
+                current.refresh_started = True
+            elif (
+                current.refresh_started
+                and raw_line == b"Application.AssetDatabase Initial Refresh End"
+            ):
+                current.refresh_completed = True
 
     def update(self) -> None:
         size = self.path.stat().st_size
@@ -733,7 +776,8 @@ class EditorPhaseLogScanner:
                     return signature
             return None
         segment = self.failing_segment()
-        if segment is None or segment.has_ready:
+        # The compatibility launch signal cannot change the DataStore repair decision.
+        if segment is None or segment.uds_ready:
             return None
         for signature in UDS_FAILURE_SIGNATURES:
             if signature in segment.signatures:
@@ -1429,7 +1473,8 @@ def run(
                     if monitor is None:
                         monitor = EditorPhaseLogScanner(
                             Path(str(worker.mode.parameters["ArtifactsPath"]))
-                            / "mode-controller.log"
+                            / "mode-controller.log",
+                            worker=worker,
                         )
                         phase_monitors[id(worker)] = monitor
                     try:
@@ -1768,7 +1813,7 @@ def run(
                 )
                 seen_segments = len(monitor.segments) if monitor is not None else 0
                 if monitor is None:
-                    monitor = EditorPhaseLogScanner(log_path)
+                    monitor = EditorPhaseLogScanner(log_path, worker=worker)
                     phase_monitors[id(worker)] = monitor
                 try:
                     monitor.update()

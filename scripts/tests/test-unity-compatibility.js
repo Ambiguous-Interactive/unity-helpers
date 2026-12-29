@@ -47,10 +47,14 @@ test("compatibility is generated from the canonical licensed jobs and has separa
   ]);
   const normal = canonical.jobs["unity-tests"];
   const older = compatibility.jobs["unity-tests"];
+  assert.match(
+    older.steps.find((step) => step.id === "run_modes").run,
+    /^\$editorWorkers = \[Math\]::Min\(2, \[Environment\]::ProcessorCount\)$/m
+  );
   for (const [job, workers, seconds, minutes] of [
     [normal, 4, 5400, 100],
     [canonical.jobs["unity-tests-single-threaded"], 4, 3600, 70],
-    [older, 1, 5400, 100]
+    [older, "$editorWorkers", 5400, 100]
   ]) {
     const controller = job.steps.find((step) => step.id === "run_modes");
     assert.deepEqual(
@@ -60,7 +64,7 @@ test("compatibility is generated from the canonical licensed jobs and has separa
     );
     assert.deepEqual(
       controller.run.match(/--isolate-player-builds\b/g) ?? [],
-      workers === 1 ? [] : ["--isolate-player-builds"],
+      ["--isolate-player-builds"],
       job.name
     );
     assert.equal(controller["timeout-minutes"], minutes, job.name);
