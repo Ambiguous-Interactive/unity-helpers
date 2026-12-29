@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `AttributesComponent.ApplyMissingAttributeModifications` to [apply bonuses to stats initialized later](./docs/features/effects/effects-system.md#stats-initialized-after-application). The original bonuses and deadline stay in place ([#1819](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1819)).
 - Add explicit [recovery for protobuf byte deques and cyclic buffers](./docs/features/serialization/serialization.md#migrate-byte-collection-saves) so callers can migrate saves from a known writer without guessing how high bytes were encoded ([#1796](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1796)).
 - Explain [how to keep Unity fields in JSON saves](./docs/features/serialization/serialization.md#keeping-unity-fields-in-json-saves) when renaming a field or making it private ([#1727](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1727)).
 - Add [`RecordRing`](./docs/features/utilities/data-structures.md#bounded-byte-records) to queue variable-length events from multiple producers without allocating on each write or read. It counts refused records and bytes so callers can detect lost events ([#1789](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1789)).

@@ -34,12 +34,16 @@ function Assert-UnityCompilationFixtureResults {
         'run', '--quiet', '--project', (Join-Path $PSScriptRoot '../../python~'), '--locked', '--no-dev',
         'python', (Join-Path $PSScriptRoot '../nunit_results.py'), '--isolated-fixtures', $Path
     ) + @($FixtureName)
-    $PSNativeCommandUseErrorActionPreference = $false
-    $diagnostic = (& uv @arguments) -join [Environment]::NewLine
-    if ($LASTEXITCODE -ne 0) {
-        if ([string]::IsNullOrWhiteSpace($diagnostic)) {
-            throw "The isolated fixture verdict exited $LASTEXITCODE."
+    . (Join-Path $PSScriptRoot 'test-result-evidence.ps1')
+    $uv = (Get-Command uv -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $verdict = Invoke-UnityEvidenceProcess -FilePath $uv -Arguments $arguments
+    if ($verdict.ExitCode -ne 0) {
+        if ([string]::IsNullOrWhiteSpace($verdict.StandardOutput)) {
+            . (Join-Path $PSScriptRoot 'credential-redaction.ps1')
+            $diagnostic = ConvertTo-UnitySafeLogText -Text $verdict.StandardError.TrimEnd()
+            if ($diagnostic) { throw "$diagnostic (verifier exit $($verdict.ExitCode))" }
+            throw "The isolated fixture verdict exited $($verdict.ExitCode)."
         }
-        throw $diagnostic
+        throw $verdict.StandardOutput.TrimEnd()
     }
 }

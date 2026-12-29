@@ -183,6 +183,46 @@ namespace WallstopStudios.UnityHelpers.Tags
         }
 
         /// <summary>
+        /// Applies the modifiers that had no target when this component first received a bonus.
+        /// </summary>
+        /// <param name="handle">An active effect previously applied to this component.</param>
+        /// <returns>The number of modifiers applied by this call, including repeated modifiers.</returns>
+        /// <remarks>
+        /// Call on the main thread after initializing missing stats. The original grant supplies
+        /// each modifier and field name. Replacing a stat that already received a modifier
+        /// does not transfer its bonus.
+        /// This operation does not refresh the timer. An inactive handle, an absent grant or a nested
+        /// call on the same grant does nothing. If a subscriber throws, bonuses already applied remain
+        /// tracked. A retry skips them. Removal still releases each bonus from the stat that received it.
+        /// </remarks>
+        public int ApplyMissingAttributeModifications(EffectHandle handle)
+        {
+            if (
+                !_grants.TryGetValue(handle, out AttributeGrant grant)
+                || grant.IsApplying
+                || (!_awakened && this == null)
+                || !handle.IsActive
+            )
+            {
+                return 0;
+            }
+
+            int applied = 0;
+            try
+            {
+                ApplyGrantEntries(handle, grant, onlyMissing: true, ref applied);
+                return applied;
+            }
+            finally
+            {
+                if (!_awakened)
+                {
+                    CheckForDestruction();
+                }
+            }
+        }
+
+        /// <summary>
         /// Applies all attribute modifications from an effect without tracking a handle.
         /// Used for instant effects.
         /// </summary>
@@ -287,7 +327,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             // A direct replacement must never reuse a handler's positive refresh identity.
             long version = refresh == 0 ? --_directGrantVersion : refresh;
             bool registered = false;
-            bool applied = false;
+            int applied = 0;
             try
             {
                 // A custom getter can remove or replace the grant even on the first lookup.
@@ -299,38 +339,15 @@ namespace WallstopStudios.UnityHelpers.Tags
                     _pendingGrants ??= new LinkedListNode<Action>(CheckForDestruction);
                     PendingEffectCleanup.Watch(_pendingGrants);
                 }
-                int count = grant.Count;
-                for (int i = 0; i < count; ++i)
-                {
-                    string field = grant.GetFieldName(i);
-                    bool found = TryGetAttribute(field, out Attribute attribute);
-                    if (grant.Version != version || (!_awakened && this == null))
-                    {
-                        return;
-                    }
-
-                    if (!found)
-                    {
-                        continue;
-                    }
-
-                    applied = true;
-                    float oldValue = attribute;
-                    grant.Apply(i, attribute, handle);
-                    float currentValue = attribute;
-                    OnAttributeModified?.Invoke(field, oldValue, currentValue);
-
-                    // The callback may reapply the same handle with this exact pooled object.
-                    if (grant.Version != version || (!_awakened && this == null))
-                    {
-                        return;
-                    }
-                }
+                ApplyGrantEntries(handle, grant, onlyMissing: false, ref applied);
             }
             finally
             {
                 // Keep empty grants retryable without disturbing a replacement.
-                if (!registered || (!applied && grant.Version == version && _grants.Remove(handle)))
+                if (
+                    !registered
+                    || (applied == 0 && grant.Version == version && _grants.Remove(handle))
+                )
                 {
                     ReturnGrant(grant);
                 }
@@ -371,6 +388,69 @@ namespace WallstopStudios.UnityHelpers.Tags
             if (!_awakened && this == null)
             {
                 ReleaseDestroyedGrants();
+            }
+        }
+
+        private void ApplyGrantEntries(
+            EffectHandle handle,
+            AttributeGrant grant,
+            bool onlyMissing,
+            ref int applied
+        )
+        {
+            long version = grant.Version;
+            bool wasApplying = grant.IsApplying;
+            grant.IsApplying = true;
+            try
+            {
+                int count = grant.Count;
+                for (int i = 0; i < count; ++i)
+                {
+                    if (onlyMissing && grant.HasTarget(i))
+                    {
+                        continue;
+                    }
+
+                    string field = grant.GetFieldName(i);
+                    bool found = TryGetAttribute(field, out Attribute attribute);
+                    if (
+                        grant.Version != version
+                        || (!_awakened && this == null)
+                        || (onlyMissing && !handle.IsActive)
+                    )
+                    {
+                        return;
+                    }
+
+                    if (!found)
+                    {
+                        continue;
+                    }
+
+                    ++applied;
+                    float oldValue = attribute;
+                    grant.Apply(i, attribute, handle);
+                    float currentValue = attribute;
+                    OnAttributeModified?.Invoke(field, oldValue, currentValue);
+
+                    // The callback may reapply the same handle with this exact pooled object.
+                    if (
+                        grant.Version != version
+                        || (!_awakened && this == null)
+                        || (onlyMissing && !handle.IsActive)
+                    )
+                    {
+                        return;
+                    }
+                }
+            }
+            finally
+            {
+                // Removal may have returned the snapshot to the pool and issued it again.
+                if (grant.Version == version)
+                {
+                    grant.IsApplying = wasApplying;
+                }
             }
         }
 

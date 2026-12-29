@@ -765,6 +765,68 @@ class FrameworkEvidenceTests(unittest.TestCase):
         assert "Test Framework evidence changed during verification" in result.stderr
         assert "[test-framework]" not in result.stdout
 
+    def test_isolated_worker_checks_evidence_without_powershell_native_commands(self) -> None:
+        self.capture()
+        _, receipt = self.receipt()
+        driver = self.case / "worker.ps1"
+        (self.project / "--owned Ω.log").write_text("Native Crash Reporting")
+        (self.project / "result Ω.xml").write_text(
+            '<test-run><test-case classname="Fixture.Ω" result="Passed"/></test-run>',
+            encoding="utf-8",
+        )
+        driver.write_text(
+            r"""param($Library, $Directory, $ProcessId, $Project)
+            Set-StrictMode -Version Latest
+            $ErrorActionPreference = 'Stop'
+            . (Join-Path $Library 'catastrophic-patterns.ps1')
+            . (Join-Path $Library 'test-framework-evidence.ps1')
+            . (Join-Path $Library 'compilation-fixture-results.ps1')
+            Set-Location -LiteralPath $Project
+            $commands = Set-PSBreakpoint -Command git*,uv* -Action {}
+            $null = git --version
+            $null = & (Get-Command uv -CommandType Application | Select-Object -First 1).Source --version
+            if ($commands[0].HitCount -ne 1 -or $commands[1].HitCount -ne 1) { throw 'Unobserved native launch control.' }
+            $global:LASTEXITCODE = 41
+            $summary = Get-NativeReportSummary -LogPath '--owned Ω.log'
+            if ($summary.NativeReportHeaderCount -ne 1) { throw 'The worker lost its native observation.' }
+            Assert-UnityTestFrameworkEvidence -Directory $Directory -ProcessId $ProcessId -Project $Project
+            Assert-UnityCompilationFixtureResults -Path 'result Ω.xml' -FixtureName 'Fixture.Ω'
+            if ($commands[0].HitCount -ne 1 -or $commands[1].HitCount -ne 1) {
+                throw "Evidence used the PowerShell native command processor. Git and uv counts including controls were $($commands.HitCount)."
+            }
+            if ($global:LASTEXITCODE -ne 41) { throw 'Evidence replaced the caller exit status.' }
+            """,
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [
+                require_tool("pwsh"),
+                "-NoProfile",
+                "-NonInteractive",
+                "-File",
+                str(driver),
+                str(ROOT / "scripts/unity/lib"),
+                str(self.output),
+                str(receipt["ProcessId"]),
+                str(self.project),
+            ],
+            env=self.environment,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert "[test-framework]" in result.stdout
+
+    def test_git_failure_is_distinct_from_a_recorded_revision_mismatch(self) -> None:
+        self.capture()
+        self.environment["GIT_DIR"] = str(self.case / "missing")
+        result = self.verify()
+        assert result.returncode != 0
+        assert "git rev-parse exited 128" in result.stderr
+        assert "checkout does not match" not in result.stderr
+        assert "[test-framework]" not in result.stdout
+
     def test_verifier_rejects_an_unrelated_recorded_checkout(self) -> None:
         self.capture()
         result = self.verify(recorded_revision="0" * 40)

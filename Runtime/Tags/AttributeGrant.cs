@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Tags
     {
         internal long Version { get; private set; }
         internal int Count { get; private set; }
+        internal bool IsApplying { get; set; }
         internal int Capacity => _entries.Length;
 
         // Only set while detached, so a live stat cannot root a component through its grant.
@@ -38,6 +39,11 @@ namespace WallstopStudios.UnityHelpers.Tags
         internal string GetFieldName(int index)
         {
             return _entries[index].modification.attribute;
+        }
+
+        internal bool HasTarget(int index)
+        {
+            return _entries[index].target != null;
         }
 
         internal void Apply(int index, Attribute target, EffectHandle handle)
@@ -89,6 +95,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         {
             Array.Clear(_entries, 0, Count);
             Count = 0;
+            IsApplying = false;
             Version = 0;
             PendingRecipient = null;
         }

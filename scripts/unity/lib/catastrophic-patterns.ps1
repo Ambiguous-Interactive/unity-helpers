@@ -22,16 +22,19 @@ function Get-NativeReportSummary {
         NativeReportHeaderLines = @(); UnknownNativeConditionLines = @(); LocationsTruncated = $false
     }
     if ([string]::IsNullOrWhiteSpace($LogPath) -or -not (Test-Path -LiteralPath $LogPath -PathType Leaf)) { return $summary }
-    $priorExitVariable = Get-Variable -Name LASTEXITCODE -Scope Global -ErrorAction SilentlyContinue
-    $hadExitVariable = $null -ne $priorExitVariable
-    $priorExitCode = if ($hadExitVariable) { $priorExitVariable.Value } else { $null }
     $nativeReader = $null
     try {
-        $nativeReader = [IO.File]::OpenRead($LogPath)
+        . (Join-Path $PSScriptRoot 'test-result-evidence.ps1')
+        $nativeReader = [IO.File]::OpenRead((Convert-Path -LiteralPath $LogPath -ErrorAction Stop))
         $scriptsRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $output = @(& uv run --project (Join-Path $scriptsRoot 'python~') --locked --no-dev python (Join-Path $scriptsRoot 'unity/native_report_summary.py') "--log-path=$LogPath")
-        if ($global:LASTEXITCODE -ne 0) { throw 'Native report scanner failed.' }
-        $value = ($output -join "`n") | ConvertFrom-Json -AsHashtable -ErrorAction Stop
+        $uv = (Get-Command uv -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+        $arguments = @(
+            'run', '--project', (Join-Path $scriptsRoot 'python~'), '--locked', '--no-dev',
+            'python', (Join-Path $scriptsRoot 'unity/native_report_summary.py'), "--log-path=$LogPath"
+        )
+        $scan = Invoke-UnityEvidenceProcess -FilePath $uv -Arguments $arguments
+        if ($scan.ExitCode -ne 0) { throw "Native report scanner exited $($scan.ExitCode)." }
+        $value = $scan.StandardOutput | ConvertFrom-Json -AsHashtable -ErrorAction Stop
         if ($value -isnot [Collections.IDictionary] -or $value.Count -ne 6 -or
             $value.State -notin @('missing-log', 'observed', 'unreadable-log') -or
             $value.LocationsTruncated -isnot [bool]) { throw 'Invalid native report scanner response.' }
@@ -57,10 +60,6 @@ function Get-NativeReportSummary {
         return $summary
     }
     finally {
-        try { if ($null -ne $nativeReader) { $nativeReader.Dispose() } }
-        finally {
-            if ($hadExitVariable) { $global:LASTEXITCODE = $priorExitCode }
-            else { Remove-Variable -Name LASTEXITCODE -Scope Global -ErrorAction SilentlyContinue }
-        }
+        if ($null -ne $nativeReader) { $nativeReader.Dispose() }
     }
 }
