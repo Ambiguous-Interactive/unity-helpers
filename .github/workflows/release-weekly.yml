@@ -120,6 +120,7 @@ jobs:
       branch_head: ${{ steps.wait.outputs.branch_head }}
       version: ${{ steps.wait.outputs.version }}
       bump: ${{ steps.wait.outputs.bump }}
+      pull: ${{ steps.wait.outputs.pull }}
       action: ${{ steps.wait.outputs.action }}
       reason: ${{ steps.wait.outputs.reason }}
     steps:
@@ -222,7 +223,9 @@ jobs:
           REASON: ${{ needs.wait.outputs.reason || needs.decide.outputs.reason }}
           VERSION: ${{ needs.wait.outputs.version || needs.decide.outputs.version }}
           BUMP: ${{ needs.wait.outputs.bump || needs.decide.outputs.bump }}
-          PR_NUMBER: ${{ needs.refresh.outputs.pull || needs.prepare.outputs.pull || needs.decide.outputs.pull }}
+          PR_NUMBER: >-
+            ${{ needs.refresh.outputs.pull || needs.wait.outputs.pull ||
+            (needs.wait.outputs.base == '' && (needs.prepare.outputs.pull || needs.decide.outputs.pull)) || '' }}
           SOURCE: ${{ needs.merge.outputs.source || needs.decide.outputs.source }}
           RESULTS: ${{ join(needs.*.result, ',') }}
           RETRY: ${{ needs.retry.result }}

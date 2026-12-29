@@ -834,6 +834,37 @@ def test_async_receipt_is_polled_without_resubmission(
     assert not service.writes
 
 
+@pytest.mark.parametrize("outcome", ["merged", "failed", "error", "wrong-tree", "wrong-base"])
+def test_last_merge_poll_checks_the_receipt_and_squash(
+    service: Service, monkeypatch: pytest.MonkeyPatch, outcome: str
+) -> None:
+    service.pulls = [pull_record()]
+    app = Service()
+    app.target = service
+    refused = outcome in ("failed", "error")
+    app.deferred = ["pending"] * 59 + [outcome if refused else "merged"]
+    calls: list[float] = []
+
+    def delay(seconds: float) -> None:
+        calls.append(seconds)
+        if len(calls) == 60:
+            if outcome == "wrong-base":
+                service.main = MOVED
+            elif outcome == "wrong-tree":
+                service.landed_tree = MOVED
+
+    monkeypatch.setattr(time, "sleep", delay)
+    if outcome == "merged":
+        assert delivery.merge(service, app, REPO, PULL, BASE) == LANDED
+    else:
+        with pytest.raises(ValueError, match="refused" if refused else "differs from"):
+            delivery.merge(service, app, REPO, PULL, BASE)
+    assert calls == [3] * 60
+    assert not app.deferred
+    assert len(app.writes) == 1
+    assert not service.writes
+
+
 @pytest.mark.parametrize("conflict", ["claim", "npm", "release"])
 @pytest.mark.parametrize("resume", [False, True])
 def test_reserved_target_stops_preparation_and_final_merge(
@@ -1072,6 +1103,57 @@ def test_refresh_report_prefers_recomputed_action() -> None:
         field(steps[0], "env", "DECISION")
         == "${{ needs.wait.outputs.action || needs.decide.outputs.action }}"
     )
+
+
+@pytest.mark.parametrize(
+    ("moved", "planned", "refreshed", "expected"),
+    [
+        (False, "", "", "47"),
+        (True, "", "", ""),
+        (True, "48", "", "48"),
+        (True, "48", "49", "49"),
+        (True, "", "49", "49"),
+    ],
+)
+def test_report_links_only_the_pr_for_the_reported_version(
+    moved: bool, planned: str, refreshed: str, expected: str
+) -> None:
+    jobs = field(workflow(), "jobs")
+    steps = cast("list[object]", field(jobs, "report", "steps"))
+    env = field(steps[0], "env")
+    wait = {"base": MOVED, "version": TARGET, "pull": planned} if moved else {}
+    wait_outputs = {
+        key: evaluate(str(value), {"steps": {"wait": {"outputs": wait}}})
+        for key, value in release.record(field(jobs, "wait", "outputs")).items()
+    }
+    context = {
+        "needs": {
+            "decide": {"outputs": {"version": "3.8.1", "pull": "47"}},
+            "prepare": {"outputs": {"pull": "47"}},
+            "wait": {"outputs": wait_outputs},
+            "refresh": {"outputs": {"pull": refreshed}},
+        }
+    }
+    assert evaluate(str(field(env, "VERSION")), context) == (TARGET if moved else "3.8.1")
+    assert evaluate(str(field(env, "PR_NUMBER")), context) == expected
+
+
+@pytest.mark.parametrize("complete", [False, True])
+@pytest.mark.parametrize("state", ["failure", "pending"])
+def test_active_publication_cannot_hide_unhealthy_main(
+    service: Service, complete: bool, state: str
+) -> None:
+    if not complete:
+        service.release = None
+    service.published.append({"status": "in_progress"})
+    if state == "failure":
+        service.runs[BASE][1]["conclusion"] = "failure"
+    else:
+        service.runs[BASE][1]["status"] = "in_progress"
+    decision = weekly.decide(service, REPO)
+    assert decision.action == "blocked"
+    assert "unity-compatibility.yml" in decision.reason
+    assert not service.writes
 
 
 def test_two_retry_workers_cannot_both_acquire_the_first_claim(
@@ -1377,9 +1459,10 @@ class LocalBranch(Service):
             if not head:
                 raise api_error(404)
             return ref_object(head)
-        if method == "GET" and head and endpoint == f"git/commits/{head}":
+        if method == "GET" and endpoint.startswith("git/commits/"):
+            commit = weekly.sha(endpoint.removeprefix("git/commits/"))
             name, email, message = delivery.git(
-                "show", "-s", "--format=%cn%x00%ce%x00%B", head
+                "show", "-s", "--format=%cn%x00%ce%x00%B", commit
             ).split("\0")
             return {"committer": {"name": name, "email": email}, "message": message}
         if method == "POST" and endpoint == "pulls":
@@ -1674,14 +1757,15 @@ def test_refresh_cannot_discard_the_previous_tip(
     assert original("rev-parse", f"origin/release/{TARGET}") == first
 
 
-@pytest.mark.parametrize("with_pr", [False, True])
+@pytest.mark.parametrize("kind", ["branch", "current-pr", "obsolete-pr"])
 @pytest.mark.parametrize("change", ["name", "email", "message"])
 def test_preview_blocks_a_maintainer_commit_on_the_release_branch(
-    service: Service, monkeypatch: pytest.MonkeyPatch, with_pr: bool, change: str
+    service: Service, monkeypatch: pytest.MonkeyPatch, kind: str, change: str
 ) -> None:
-    if with_pr:
-        service.pulls = [pull_record()]
-    service.refs[f"heads/release/{TARGET}"] = ref_object(HEAD)
+    version = "3.8.1" if kind == "obsolete-pr" else TARGET
+    if kind != "branch":
+        service.pulls = [pull_record(weekly.Pull(47, version, HEAD))]
+    service.refs[f"heads/release/{version}"] = ref_object(HEAD)
     original = service.get
 
     def changed(endpoint: str) -> object:
@@ -1695,7 +1779,7 @@ def test_preview_blocks_a_maintainer_commit_on_the_release_branch(
                 },
                 "message": "Edited"
                 if change == "message"
-                else f"release: {TARGET}\n\n{weekly.WEEKLY}",
+                else f"release: {version}\n\n{weekly.WEEKLY}",
             }
         return original(endpoint)
 

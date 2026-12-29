@@ -418,7 +418,7 @@ def decide(api: release.Api, repo: str) -> Decision:
             "actions/workflows/release.yml/runs?event=workflow_dispatch", "workflow_runs"
         )
         if any(field(run, "status") != "completed" for run in publish_runs):
-            return replace(plan, action="skip", reason="Release Publish is already running.")
+            plan = replace(plan, action="skip", reason="Release Publish is already running.")
         if plan.action == "retry":
             source, original, claim = release_source(
                 api, repo, base, current, has_publication=npm or github is not None
@@ -433,6 +433,10 @@ def decide(api: release.Api, repo: str) -> Decision:
                 raise ValueError("The proposed version already has a GitHub Release.")
             if npm_published(plan.version):
                 raise ValueError("The proposed version is already on npm.")
+            # Prepare would close these PRs after opening the replacement.
+            for prior in pulls:
+                if prior.version != plan.version:
+                    check_release_branch(api, prior.version, prior.head)
             existing = next((pull for pull in pulls if pull.version == plan.version), None)
             if existing is None:
                 require_unused_head(api, repo, plan.version)

@@ -339,7 +339,12 @@ def merge(api: release.Api, app: release.GitHubApi, repo: str, pull: Pull, base:
         },
     )
     request_id = field(receipt, "uuid") or field(receipt, "details", "uuid")
-    for _ in range(60):
+    # Inspect the submission immediately, then every response up to the deadline.
+    for poll in range(61):
+        if poll:
+            time.sleep(3)
+            if isinstance(request_id, str) and re.fullmatch(r"[0-9a-f-]{36}", request_id):
+                receipt = app.get(f"pulls/{pull.number}/merge-async/{request_id}")
         if field(receipt, "status") in ("failed", "error"):
             raise ValueError("GitHub refused the protected squash merge.")
         current = api.get(f"pulls/{pull.number}")
@@ -358,9 +363,6 @@ def merge(api: release.Api, app: release.GitHubApi, repo: str, pull: Pull, base:
             return landed
         if field(current, "state") != "open":
             raise ValueError("The release PR closed before merging.")
-        time.sleep(3)
-        if isinstance(request_id, str) and re.fullmatch(r"[0-9a-f-]{36}", request_id):
-            receipt = app.get(f"pulls/{pull.number}/merge-async/{request_id}")
     raise ValueError("GitHub did not confirm the release merge. Check its state before retrying.")
 
 
