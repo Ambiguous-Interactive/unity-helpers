@@ -68,6 +68,29 @@ def enabled(environment: Mapping[str, str]) -> bool:
     )
 
 
+def visible_lines(body: list[str]) -> Iterator[str]:
+    """Only a standalone comment may hide later entries, never a literal in a list item."""
+    # A final blank line is masked only when the fence never closed.
+    mask = tools.fence_mask([*body, ""])
+    if mask.pop():
+        raise ValueError("Unclosed code fence in [Unreleased].")
+    comment = False
+    for line, fenced in zip(body, mask, strict=True):
+        if fenced:
+            if comment:
+                raise ValueError("Overlapping comment and code fence in [Unreleased].")
+            continue
+        if comment or re.match(r" {0,3}<!--", line):
+            _, end, rest = line.partition("-->")
+            if rest.strip():
+                raise ValueError("Unexpected text after a comment in [Unreleased].")
+            comment = not end
+            continue
+        yield re.sub(r"<!--.*?-->", "", line)
+    if comment:
+        raise ValueError("Unclosed comment in [Unreleased].")
+
+
 def classify(changelog: str, current: str) -> Decision:
     """Use only real entries in the same section Release Prepare will rotate."""
     lines = tools.normalize(changelog).split("\n")
@@ -77,19 +100,21 @@ def classify(changelog: str, current: str) -> Decision:
     ]
     if len(indices) != 1:
         raise ValueError("Expected one [Unreleased] heading.")
-    body, _ = tools.section_body(lines, mask, indices[0])
-    visible = "\n".join(
-        line for line, fenced in zip(body, tools.fence_mask(body), strict=True) if not fenced
-    )
+    body, end = tools.section_body(lines, mask, indices[0])
+    if end < len(lines) and end != tools.heading(lines, mask, current):
+        raise ValueError(f"Unexpected heading after [Unreleased]. Expected ## [{current}].")
     section = ""
     levels: dict[str, int] = {}
-    for line in re.sub(r"<!--.*?-->", "", visible, flags=re.DOTALL).splitlines():
+    can_continue = False
+    for line in visible_lines(body):
         if not line.strip():
+            can_continue = False
             continue
         # Markdown headings can start up to three spaces in. Never treat a
         # deeper or malformed heading as a continuation of a lower bump.
         if heading := re.fullmatch(r" {0,3}###[ \t]+(.*)", line):
             section = re.sub(r"[ \t]+#+$", "", heading[1].strip())
+            can_continue = False
         elif entry := re.fullmatch(r"\s*[-*+]\s+(\S.*)", line):
             if section not in LEVELS:
                 name = re.sub(r"[^\w -]", "", section[:80]) or "(missing)"
@@ -98,7 +123,8 @@ def classify(changelog: str, current: str) -> Decision:
                 levels["Breaking"] = 3
             else:
                 levels[section] = LEVELS[section]
-        elif line == line.lstrip() or line.lstrip().startswith("#") or not levels:
+            can_continue = True
+        elif not can_continue or line == line.lstrip() or line.lstrip().startswith("#"):
             raise ValueError("Unexpected content in [Unreleased].")
     if not levels:
         return Decision("skip", "No entries in [Unreleased].", current)

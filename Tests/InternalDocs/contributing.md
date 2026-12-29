@@ -1298,6 +1298,10 @@ The highest change in `[Unreleased]` determines the version.
 | Added or Deprecated                               | Minor     | Prepare and merge after checks    |
 | Removed or an entry starting with `**Breaking:**` | Major     | Prepare and wait for a maintainer |
 
+Use `###` headings for change types and one bullet per entry. Put multiline comments on their
+own lines and close code fences. The next `##` heading, if present, should name the current
+package version. The planner stops if it cannot tell where the release notes end.
+
 An entry under an unknown heading, a release PR outside the weekly workflow or incomplete or
 failed main validation blocks delivery. Fix the cause before running again. **Release Prepare**
 regenerates the candidate if main moves while checks run. Only the new head can merge. A second
