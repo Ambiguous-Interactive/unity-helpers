@@ -57,9 +57,16 @@ namespace WallstopStudios.UnityHelpers.Utils
         where T : RuntimeSingleton<T>
     {
         /// <summary>
-        /// Gets a value indicating whether an instance is currently assigned.
+        /// Reports whether the current cache contains a live instance.
         /// </summary>
-        public static bool HasInstance => _instance != null && !_instance._isPendingDestruction;
+        public static bool HasInstance
+        {
+            get
+            {
+                T cached = Volatile.Read(ref _instance);
+                return cached != null && !cached._isPendingDestruction;
+            }
+        }
 
         public static long InitializeCount => Interlocked.Read(ref _initializeCount);
 
@@ -72,6 +79,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         protected static long _initializeCount;
 
+        // Keep this field compatible with derived types. Readers must validate and use the same reference.
         protected internal static T _instance;
 
         private static readonly SingletonCreationPolicy _creationPolicy = ResolveCreationPolicy();
@@ -83,7 +91,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private static bool _isFirstSceneSearched;
 
-        private bool _isPendingDestruction;
+        private volatile bool _isPendingDestruction;
 
         /* The play session in which this awoke, or 0 outside play mode. */
         private int _playSession;
@@ -100,6 +108,11 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// when Unity has begun application shutdown, while a synchronous explicit clear is running,
         /// or when creation callbacks call ClearInstance or immediately destroy the new instance.
         /// </summary>
+        /// <remarks>
+        /// A worker can read a cached instance. A cache miss requires the main thread and throws
+        /// <see cref="InvalidOperationException"/> on a worker. Use <see cref="TryGetInstance"/>
+        /// when the cache can change between calls.
+        /// </remarks>
         /// <example>
         /// <code>
         /// public sealed class GameServices : RuntimeSingleton&lt;GameServices&gt;
@@ -116,14 +129,12 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             get
             {
-                if (HasInstance)
+                T cached = Volatile.Read(ref _instance);
+                if (cached != null && !cached._isPendingDestruction)
                 {
-                    if (RuntimeSingletonRegistry.IsFirstSceneLoading)
-                    {
-                        UseCopyOfFirstScene();
-                    }
-
-                    return _instance;
+                    return RuntimeSingletonRegistry.IsFirstSceneLoading
+                        ? UseCopyOfFirstScene(cached)
+                        : cached;
                 }
 
                 UnityMainThreadGuard.EnsureMainThread();
@@ -135,10 +146,11 @@ namespace WallstopStudios.UnityHelpers.Utils
                     return null;
                 }
 
-                _instance = FindAvailableInstance();
-                if (_instance != null)
+                T found = FindAvailableInstance();
+                Volatile.Write(ref _instance, found);
+                if (found != null)
                 {
-                    return _instance;
+                    return found;
                 }
 
                 if (
@@ -158,12 +170,13 @@ namespace WallstopStudios.UnityHelpers.Utils
                 }
 
                 GameObject instance = new($"{type.Name}-Singleton", type);
-                if (HasInstance)
+                T awakened = ReadCachedInstance();
+                if (!ReferenceEquals(awakened, null))
                 {
-                    return _instance;
+                    return awakened;
                 }
 
-                _instance = null;
+                Volatile.Write(ref _instance, null);
                 if (instance == null)
                 {
                     return null;
@@ -181,8 +194,8 @@ namespace WallstopStudios.UnityHelpers.Utils
                     return null;
                 }
 
-                _instance = attachedInstance;
-                return _instance;
+                Volatile.Write(ref _instance, attachedInstance);
+                return attachedInstance;
             }
         }
 
@@ -236,20 +249,24 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>
-        /// Returns the assigned live instance without searching or creating one. Only while the first scene
-        /// loads, it uses the copy in that scene, as <see cref="Instance"/> does.
+        /// Reads the assigned live instance without creating one.
         /// </summary>
+        /// <remarks>
+        /// Only the main thread searches for a replacement in the first scene while it loads.
+        /// Each worker call takes one snapshot. The component can be destroyed after the lookup.
+        /// </remarks>
         /// <param name="instance">The assigned instance, or null when absent or pending destruction.</param>
         /// <returns>Whether an assigned instance is available.</returns>
         public static bool TryGetInstance(out T instance)
         {
-            T cached = _instance;
+            T cached = Volatile.Read(ref _instance);
             if (cached != null && !cached._isPendingDestruction)
             {
                 if (RuntimeSingletonRegistry.IsFirstSceneLoading)
                 {
-                    UseCopyOfFirstScene();
-                    cached = _instance;
+                    cached = UseCopyOfFirstScene(cached);
+                    instance = cached;
+                    return !ReferenceEquals(cached, null);
                 }
 
                 instance = cached;
@@ -258,6 +275,12 @@ namespace WallstopStudios.UnityHelpers.Utils
 
             instance = null;
             return false;
+        }
+
+        private static T ReadCachedInstance()
+        {
+            T cached = Volatile.Read(ref _instance);
+            return cached != null && !cached._isPendingDestruction ? cached : null;
         }
 
         private static SingletonCreationPolicy ResolveCreationPolicy()
@@ -330,15 +353,15 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static void StartPlaySession()
         {
             /* Startup code of the game can run first and have created the instance already. */
-            T created =
-                HasInstance && _instance._playSession == RuntimeSingletonRegistry.PlaySession
-                    ? _instance
-                    : null;
+            T created = ReadCachedInstance();
             ResetCachedInstance();
-            if (created != null)
+            if (
+                !ReferenceEquals(created, null)
+                && created._playSession == RuntimeSingletonRegistry.PlaySession
+            )
             {
-                _instance = created;
                 created._awokeDuringStartup = true;
+                Volatile.Write(ref _instance, created);
                 Interlocked.Exchange(ref _initializeCount, 1);
             }
         }
@@ -347,15 +370,15 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// Uses the copy of the first scene before it awakes, so that objects which awake earlier do not keep
         /// the instance that this copy replaces.
         /// </summary>
-        private static void UseCopyOfFirstScene()
+        private static T UseCopyOfFirstScene(T cached)
         {
             if (
                 _isFirstSceneSearched
                 || !UnityMainThreadGuard.IsMainThread
-                || !IsReplacedByFirstScene(_instance)
+                || !IsReplacedByFirstScene(cached)
             )
             {
-                return;
+                return cached;
             }
 
             // The objects of the scene are inactive until Unity activates them all, before the first one awakes.
@@ -370,19 +393,21 @@ namespace WallstopStudios.UnityHelpers.Utils
                 if (copy.gameObject.activeInHierarchy)
                 {
                     ReplaceStartupInstance(copy, initializeCount: 0);
-                    return;
+                    // Destruction callbacks can clear the replacement before they return.
+                    return ReadCachedInstance();
                 }
 
                 hasInactiveCopy = true;
             }
 
             _isFirstSceneSearched = !hasInactiveCopy;
+            return cached;
         }
 
         private static void ReplaceStartupInstance(T copy, long initializeCount)
         {
             T startupInstance = _instance;
-            _instance = copy;
+            Volatile.Write(ref _instance, copy);
             Interlocked.Exchange(ref _initializeCount, initializeCount);
             if (copy.transform.IsChildOf(startupInstance.transform))
             {
@@ -402,7 +427,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static void ResetCachedInstance()
         {
             Interlocked.Exchange(ref _initializeCount, 0);
-            _instance = null;
+            Volatile.Write(ref _instance, null);
             // A cache reset must also clear remembered misses.
             _creationRefusedFrame = -1;
             _isFirstSceneSearched = false;
@@ -450,7 +475,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             this.AssignRelationalComponents();
             if (!HasInstance)
             {
-                _instance = instance;
+                Volatile.Write(ref _instance, instance);
                 _creationRefusedFrame = -1;
             }
             else if (IsReplacedByFirstScene(_instance))
@@ -491,7 +516,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             if (_instance == this)
             {
-                _instance = null;
+                Volatile.Write(ref _instance, null);
             }
         }
 

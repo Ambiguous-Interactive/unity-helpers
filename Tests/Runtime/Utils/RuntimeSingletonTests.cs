@@ -9,7 +9,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using System;
     using System.Collections;
     using System.Text.RegularExpressions;
-    using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.SceneManagement;
@@ -20,6 +19,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
     using WallstopStudios.UnityHelpers.Utils;
     using Object = UnityEngine.Object;
+#if !UNITY_WEBGL || UNITY_EDITOR
+    using System.Threading;
+    using System.Threading.Tasks;
+#endif
+
 #if WALLSTOP_UNITY_HELPERS_ODIN_INSPECTOR && !WALLSTOP_UNITY_HELPERS_DISABLE_ODIN_BASES
     using Sirenix.OdinInspector;
 #endif
@@ -31,6 +35,55 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         private static readonly Regex RefusalPattern = new(
             $".*{nameof(NeverCreatedSingleton)}.*{nameof(SingletonCreationPolicy.NeverCreate)}.*"
         );
+
+#if !UNITY_WEBGL || UNITY_EDITOR
+        private static void AssertCacheMissOnWorker()
+        {
+            Task.Run(() =>
+                {
+                    Assert.IsFalse(TestRuntimeSingleton.HasInstance);
+                    Assert.IsFalse(
+                        TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton instance)
+                    );
+                    Assert.IsTrue(ReferenceEquals(instance, null));
+                    InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
+                        () =>
+                            _ = TestRuntimeSingleton.Instance
+                    );
+                    StringAssert.Contains("main thread", failure.Message);
+                })
+                .GetAwaiter()
+                .GetResult();
+        }
+
+        private static void CheckConcurrentLookup(TestRuntimeSingleton expected)
+        {
+            bool hadInstance = TestRuntimeSingleton.HasInstance;
+            bool found = TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton snapshot);
+            if (!ReferenceEquals(snapshot, found ? expected : null))
+            {
+                Assert.Fail("TryGetInstance returned an inconsistent snapshot.");
+            }
+
+            if (!hadInstance)
+            {
+                return;
+            }
+
+            try
+            {
+                if (!ReferenceEquals(TestRuntimeSingleton.Instance, expected))
+                {
+                    Assert.Fail("Instance returned an unchecked cache value.");
+                }
+            }
+            catch (InvalidOperationException ex)
+                when (ex.Message.Contains("must be accessed on Unity's main thread"))
+            {
+                // A clear between HasInstance and Instance is a legitimate cache miss.
+            }
+        }
+#endif
 
         [SetUp]
         public override void BaseSetUp()
@@ -166,6 +219,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Track(expected.gameObject);
             ((IRuntimeSingletonLifecycle)expected).MarkPendingDestruction();
 
+#if !UNITY_WEBGL || UNITY_EDITOR
+            AssertCacheMissOnWorker();
+#endif
             Assert.IsFalse(TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton instance));
             Assert.IsTrue(ReferenceEquals(instance, null));
             Assert.AreSame(expected, TestRuntimeSingleton._instance);
@@ -180,11 +236,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Object.DestroyImmediate(expected.gameObject); // UNH-SUPPRESS: destroyed cache is the test subject
             TestRuntimeSingleton._instance = expected;
 
+#if !UNITY_WEBGL || UNITY_EDITOR
+            AssertCacheMissOnWorker();
+#endif
             Assert.IsFalse(TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton instance));
             Assert.IsTrue(ReferenceEquals(instance, null));
             Assert.AreSame(expected, TestRuntimeSingleton._instance);
         }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         [TestCase(false)]
         [TestCase(true)]
         public void TryGetInstanceCanReadAssignedOrAbsentCacheOnAWorker(bool assigned)
@@ -210,6 +270,98 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.AreSame(expected, result);
             Assert.AreEqual(assigned, TestRuntimeSingleton.HasInstance);
         }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void WorkerReadsStayConsistentDuringCacheChanges(bool firstSceneLoading)
+        {
+            TestRuntimeSingleton expected = TestRuntimeSingleton.Instance;
+            Track(expected.gameObject);
+            long initializeCount = TestRuntimeSingleton.InitializeCount;
+            if (firstSceneLoading)
+            {
+                RuntimeSingletonRegistry.BeginFirstSceneLoad();
+            }
+
+            try
+            {
+                const int phaseCount = 8;
+                const int iterationsPerPhase = 512;
+                TimeSpan watchdog = TimeSpan.FromSeconds(10);
+                using Barrier ready = new(2);
+                Task worker = Task.Run(() =>
+                {
+                    try
+                    {
+                        for (int phase = 0; phase < phaseCount; ++phase)
+                        {
+                            Assert.IsTrue(ready.SignalAndWait(watchdog));
+                            bool assigned = phase % 2 == 0;
+                            Assert.AreEqual(assigned, TestRuntimeSingleton.HasInstance);
+                            Assert.AreEqual(
+                                assigned,
+                                TestRuntimeSingleton.TryGetInstance(
+                                    out TestRuntimeSingleton initial
+                                )
+                            );
+                            Assert.IsTrue(ReferenceEquals(initial, assigned ? expected : null));
+                            if (assigned)
+                            {
+                                Assert.IsTrue(
+                                    ReferenceEquals(TestRuntimeSingleton.Instance, expected)
+                                );
+                            }
+                            Assert.IsTrue(ready.SignalAndWait(watchdog));
+
+                            for (int i = 0; i < iterationsPerPhase; ++i)
+                            {
+                                CheckConcurrentLookup(expected);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        // Release a waiting writer if a worker assertion fails.
+                        ready.RemoveParticipant();
+                    }
+                });
+
+                int completed = 0;
+                for (int phase = 0; phase < phaseCount; ++phase)
+                {
+                    // Hold each alternating state until the worker observes it, then race freely.
+                    Volatile.Write(
+                        ref TestRuntimeSingleton._instance,
+                        phase % 2 == 0 ? expected : null
+                    );
+                    if (!ready.SignalAndWait(watchdog) || !ready.SignalAndWait(watchdog))
+                    {
+                        break;
+                    }
+
+                    for (int i = 0; i < iterationsPerPhase; ++i)
+                    {
+                        Volatile.Write(ref TestRuntimeSingleton._instance, null);
+                        Volatile.Write(ref TestRuntimeSingleton._instance, expected);
+                        Thread.SpinWait(4);
+                    }
+                    ++completed;
+                }
+                worker.GetAwaiter().GetResult();
+                Assert.AreEqual(phaseCount, completed);
+                Assert.AreSame(expected, TestRuntimeSingleton.Instance);
+                Assert.AreEqual(initializeCount, TestRuntimeSingleton.InitializeCount);
+            }
+            finally
+            {
+                Volatile.Write(ref TestRuntimeSingleton._instance, expected);
+                if (firstSceneLoading)
+                {
+                    RuntimeSingletonRegistry.EndFirstSceneLoad();
+                }
+            }
+        }
+#endif
 
         [Test]
         public void TryGetInstanceDoesNotCreateForNeverCreatePolicy()
@@ -1050,6 +1202,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsTrue(instance.gameObject.name.Contains("Singleton"));
         }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         [Test]
         public void InstanceThrowsWhenCreatedFromBackgroundThread()
         {
@@ -1088,6 +1241,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             Assert.AreSame(instance, backgroundInstance);
         }
+#endif
 
         [Test]
         public void BackgroundAccessAfterCacheResetDoesNotCreateADuplicate()
@@ -1097,6 +1251,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             RuntimeSingletonRegistry.ResetAllRegisteredCaches();
 
+#if !UNITY_WEBGL || UNITY_EDITOR
             InvalidOperationException exception = Assert.Throws<InvalidOperationException>(() =>
             {
                 Task.Run(() =>
@@ -1109,6 +1264,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             Assert.IsTrue(exception != null);
             StringAssert.Contains("main thread", exception.Message);
+#endif
             Assert.IsFalse(TestRuntimeSingleton.HasInstance);
             Assert.AreEqual(
                 1,
@@ -1312,11 +1468,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             Assert.IsFalse(RuntimeCleanupSingleton.HasInstance);
             Assert.IsFalse(RuntimeCleanupPartnerSingleton.HasInstance);
+#if !UNITY_WEBGL || UNITY_EDITOR
             InvalidOperationException workerFailure = Assert.Throws<InvalidOperationException>(() =>
             {
                 Task.Run(() => RuntimeCleanupPartnerSingleton.Instance).GetAwaiter().GetResult();
             });
             StringAssert.Contains("main thread", workerFailure.Message);
+#endif
             RuntimeCleanupPartnerSingleton replacement;
             if (authoredReplacement)
             {

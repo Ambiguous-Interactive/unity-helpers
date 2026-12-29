@@ -127,8 +127,12 @@ Contents
 - `HasInstance` lets you check for an existing instance without creating one.
 - `TryGetInstance(out T instance)` returns the assigned live instance in one call. It returns
   `false` and a managed `null` when the cache is empty, destroyed, or pending destruction. It
-  never creates a GameObject or enters the main-thread creation guard. It searches only while the first
-  scene loads, for the copy in that scene that replaces an auto-loaded instance.
+  never creates a GameObject or enters the main-thread creation guard. Only the main thread searches
+  for a scene-authored replacement while the first scene loads.
+- A worker can read a cached instance. Each call takes its own snapshot, so the cache can change
+  between `HasInstance` and `Instance`. A cache miss on a worker makes `Instance` throw
+  `InvalidOperationException`. Use `TryGetInstance` for a single lookup. A snapshot does not keep
+  the component alive. Check it again on the main thread before using Unity APIs.
 - `Preserve` (virtual, default `true`) controls `DontDestroyOnLoad`.
 - `CreationPolicy` reports whether on-demand creation is allowed; see [Controlling on-demand creation](#controlling-on-demand-creation).
 - Handles duplicate detection and cleans up the instance reference on destroy. When play mode starts, the
