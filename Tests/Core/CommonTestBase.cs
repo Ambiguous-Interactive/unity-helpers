@@ -46,32 +46,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         private const float TrackedDisposalTimeoutSeconds = 30f;
         private const int TrackedObjectDestroyMaxFrames = 30;
 
-        /// <summary>
-        /// True when the package logger (<see cref="WallstopStudiosLogger"/>) actually emits at
-        /// runtime in THIS build. Its <c>Log/LogDebug/LogWarn/LogError</c> bodies are compiled out
-        /// unless one of <c>ENABLE_UBERLOGGING</c> / <c>DEVELOPMENT_BUILD</c> / <c>DEBUG</c> /
-        /// <c>UNITY_EDITOR</c> or a granular <c>*_LOGGING</c> symbol is set -- so a NON-development
-        /// IL2CPP player, which is what the standalone CI tier builds, produces NO such logs. A test
-        /// that asserts a log routed through the package logger must skip that assertion when this is
-        /// false, otherwise it fails with "expected log did not appear" for a log the build
-        /// intentionally omits.
-        /// <para>This evaluates the same symbol set the logger's <c>[Conditional]</c> attributes
-        /// carry, but it is resolved HERE, in Tests.Core. That is the right answer for every fixture
-        /// that does not manipulate the symbols itself; a fixture that does (see
-        /// <c>ConditionalLoggingStrippedTests</c>) must reason from its own file, because
-        /// <c>[Conditional]</c> is decided at the call site's file position.</para>
-        /// Kept as a <c>static readonly</c> (not <c>const</c>)
-        /// so <c>if (WallstopLoggingCompiledIn)</c> guards do not trip the unreachable-code warning
-        /// that the assembly's warnings-as-errors setting would otherwise promote to a build break.
-        /// </summary>
-        protected static readonly bool WallstopLoggingCompiledIn =
-#if ENABLE_UBERLOGGING || DEBUG_LOGGING || WARN_LOGGING || ERROR_LOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
+        /// <summary>Whether project symbols retain calls to Log and LogDebug.</summary>
+        protected static readonly bool WallstopDebugLoggingCompiledIn =
+#if ENABLE_UBERLOGGING || DEBUG_LOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
             true;
 #else
             false;
 #endif
 
-        /// <summary>Whether this build includes error calls even when other log levels differ.</summary>
+        /// <summary>Whether project symbols retain calls to LogWarn.</summary>
+        protected static readonly bool WallstopWarningLoggingCompiledIn =
+#if ENABLE_UBERLOGGING || WARN_LOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
+            true;
+#else
+            false;
+#endif
+
+        /// <summary>Whether project symbols retain calls to LogError.</summary>
         protected static readonly bool WallstopErrorLoggingCompiledIn =
 #if ENABLE_UBERLOGGING || ERROR_LOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
             true;
@@ -200,25 +191,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         /// </summary>
         protected int LeakGuardBaselineCountForTests => _testStartRootIds.Count;
 
-        /// <summary>
-        /// Registers a <see cref="LogAssert.Expect(LogType, Regex)"/> expectation only when the
-        /// package logger is compiled in for this build (see <see cref="WallstopLoggingCompiledIn"/>).
-        /// Use for logs produced via <see cref="WallstopStudiosLogger"/> (<c>component.Log/LogWarn/
-        /// LogError</c>) so the expectation is silently skipped in a NON-development player where those
-        /// bodies are no-ops. For logs emitted via raw <c>UnityEngine.Debug.Log*</c> (which are NOT
-        /// stripped) keep using <see cref="LogAssert.Expect(LogType, Regex)"/> directly.
-        /// </summary>
+        /// <summary>Expects a conditional package log when this build retains its level.</summary>
+        /// <remarks>
+        /// Conditional calls use the symbols at the call site. For file-local overrides,
+        /// unconditional calls or raw Unity logs, set expectations at the call site.
+        /// </remarks>
         protected static void ExpectWallstopLog(
             UnityEngine.LogType type,
             System.Text.RegularExpressions.Regex pattern
         )
         {
-            if (!WallstopLoggingCompiledIn)
+            bool retained = type switch
             {
-                return;
+                LogType.Error => WallstopErrorLoggingCompiledIn,
+                LogType.Warning => WallstopWarningLoggingCompiledIn,
+                _ => WallstopDebugLoggingCompiledIn,
+            };
+            if (retained)
+            {
+                LogAssert.Expect(type, pattern);
             }
-
-            LogAssert.Expect(type, pattern);
         }
 
         /// <summary>

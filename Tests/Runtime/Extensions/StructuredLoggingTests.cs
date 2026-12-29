@@ -242,6 +242,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             DestroyTrackedObjects();
             Assert.That(_context == null, Is.True);
             FormattableString message = $"Structured destroyed {_sink}";
+            // Keep the filter active for four full sweep intervals, including the final worker call.
+            GameObject live = Track(new GameObject("StructuredLiveFilter"));
+            live.DisableLogging();
             try
             {
                 RunWorker(() =>
@@ -254,19 +257,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 });
                 Assert.That(_sink.Calls, Is.Zero);
 
-                for (int i = 0; i < 10; ++i)
+                for (int i = 0; i < 9; ++i)
                 {
                     WallstopStudiosLogger.LogErrorAlways(message);
                 }
                 int worker = RunWorker(() =>
                     WallstopStudiosLogger.LogErrorAlways(message, _context)
                 );
-                Assert.That(_sink.Calls, Is.EqualTo(11));
+                Assert.That(_sink.Calls, Is.EqualTo(10));
                 Assert.That(_sink.Caller, Is.EqualTo(worker));
                 Assert.That(_sink.Last.Context, Is.SameAs(_context));
             }
             finally
             {
+                live.EnableLogging();
                 _context.EnableLogging();
             }
         }
