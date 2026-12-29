@@ -1,3 +1,58 @@
+# The Windows worker can lose its console after Unity exits. Evidence must only use child-owned pipes.
+function Invoke-UnityEvidenceProcess {
+    param(
+        [string]$FilePath,
+        [string[]]$Arguments,
+        [string]$StandardInput,
+        [ValidateRange(1, 2147483647)][int]$TimeoutMilliseconds = 120000
+    )
+
+    $start = [Diagnostics.ProcessStartInfo]::new($FilePath)
+    $start.WorkingDirectory = $ExecutionContext.SessionState.Path.CurrentFileSystemLocation.ProviderPath
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+    $start.StandardOutputEncoding = $start.StandardInputEncoding
+    $start.StandardErrorEncoding = $start.StandardInputEncoding
+    foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
+
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $process = [Diagnostics.Process]::Start($start)
+    if ($null -eq $process) { throw 'The Unity evidence process did not start.' }
+    try {
+        $stdout = $process.StandardOutput.ReadToEndAsync()
+        $stderr = $process.StandardError.ReadToEndAsync()
+        $inputFailed = $false
+        if ($StandardInput) {
+            $bytes = $start.StandardInputEncoding.GetBytes($StandardInput)
+            $write = $process.StandardInput.BaseStream.WriteAsync($bytes, 0, $bytes.Length)
+            try {
+                if (-not $write.Wait($TimeoutMilliseconds)) { throw 'The Unity evidence input timed out.' }
+            } catch [AggregateException] {
+                # A child that exits before reading stdin still owns its nonzero status and diagnostic.
+                $inputFailed = $true
+            }
+        }
+        try { $process.StandardInput.Close() }
+        catch [IO.IOException] { $inputFailed = $true }
+        $remaining = [Math]::Max(0, $TimeoutMilliseconds - [int]$clock.ElapsedMilliseconds)
+        $tasks = [Threading.Tasks.Task[]]@($stdout, $stderr, $process.WaitForExitAsync())
+        if (-not [Threading.Tasks.Task]::WaitAll($tasks, $remaining)) { throw 'The Unity evidence process timed out.' }
+        if ($inputFailed -and $process.ExitCode -eq 0) { throw 'The Unity evidence process did not receive its input.' }
+        return [pscustomobject]@{ ExitCode = $process.ExitCode; StandardOutput = $stdout.Result; StandardError = $stderr.Result }
+    } finally {
+        try {
+            if (-not $process.HasExited) {
+                $process.Kill($true)
+                $null = $process.WaitForExit(5000)
+            }
+        } finally { $process.Dispose() }
+    }
+}
+
 function Assert-TestResultEvidenceCheckout {
     param([string]$RepositoryRoot)
 

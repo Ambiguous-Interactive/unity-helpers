@@ -126,15 +126,6 @@ def test_partial_read_failure_retains_delivered_observations(
     assert value["UnknownNativeConditionLines"] == [2]
 
 
-def test_native_pattern_helper_runs_without_dev_dependencies() -> None:
-    source = (REPOSITORY / "scripts/unity/lib/catastrophic-patterns.ps1").read_text(
-        encoding="utf-8"
-    )
-    commands = [line for line in source.splitlines() if "uv run" in line]
-    assert commands, "pattern helper must invoke the locked Python module"
-    assert all("--locked --no-dev" in command for command in commands)
-
-
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file permission fixture")
 def test_unreadable_log_is_reported(tmp_path: Path) -> None:
     path = tmp_path / "denied.log"
@@ -147,20 +138,42 @@ def test_unreadable_log_is_reported(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "response",
+    ("response", "exit_code"),
     [
-        '{"State":"observed"}',
-        '{"State":"observed","NativeReportHeaderCount":-1}',
-        "[]",
-        "invalid-json",
+        ('{"State":"observed"}', 0),
+        ('{"State":"observed","NativeReportHeaderCount":-1}', 0),
+        ("[]", 0),
+        ("invalid-json", 0),
+        ("valid", 43),
     ],
 )
-def test_native_protocol_failures_cannot_report_observation(tmp_path: Path, response: str) -> None:
+def test_native_protocol_failures_cannot_report_observation(
+    tmp_path: Path, response: str, exit_code: int
+) -> None:
     path = tmp_path / "owned.log"
     path.write_text("Native Crash Reporting", encoding="utf-8")
+    if response == "valid":
+        response = json.dumps(scanner.summarize(str(path)))
+    (tmp_path / "run").write_text(
+        "import json, sys\nfrom pathlib import Path\n"
+        "Path('arguments.json').write_text(json.dumps(sys.argv))\n"
+        f"print({response!r})\nsys.exit({exit_code})\n",
+        encoding="utf-8",
+    )
     script = tmp_path / "protocol.ps1"
     script.write_text(
-        "param([string]$Helper,[string]$Log,[string]$Response)\n$ErrorActionPreference='Stop'\n. $Helper\nfunction uv { $global:LASTEXITCODE=0; $Response }\n$global:LASTEXITCODE=41\n$value=Get-NativeReportSummary -LogPath $Log\n@{value=$value; exitCode=$global:LASTEXITCODE} | ConvertTo-Json -Depth 5 -Compress\n",
+        """param([string]$Helper,[string]$Log,[string]$Python)
+        $ErrorActionPreference='Stop'
+        . $Helper
+        function Get-Command {
+            [CmdletBinding()]param($Name, $CommandType)
+            if ($Name -ne 'uv' -or $CommandType -ne 'Application') { throw 'Unexpected tool.' }
+            [pscustomobject]@{ Source=$Python }
+        }
+        $global:LASTEXITCODE=41
+        $value=Get-NativeReportSummary -LogPath $Log
+        @{value=$value; exitCode=$global:LASTEXITCODE} | ConvertTo-Json -Depth 5 -Compress
+        """,
         encoding="utf-8",
     )
     result = pwsh(
@@ -169,16 +182,54 @@ def test_native_protocol_failures_cannot_report_observation(tmp_path: Path, resp
         str(REPOSITORY / "scripts/unity/lib/catastrophic-patterns.ps1"),
         "-Log",
         str(path),
-        "-Response",
-        response,
+        "-Python",
+        sys.executable,
+        cwd=tmp_path,
     )
     assert result.returncode == 0, result.stderr
+    arguments = json.loads((tmp_path / "arguments.json").read_bytes())
+    assert arguments == [
+        "run",
+        "--project",
+        str(REPOSITORY / "scripts/python~"),
+        "--locked",
+        "--no-dev",
+        "python",
+        str(REPOSITORY / "scripts/unity/native_report_summary.py"),
+        f"--log-path={path}",
+    ]
     # Warning stream belongs to diagnostics, separately from the final JSON receipt.
     receipt = cast("dict[str, object]", json.loads(result.stdout.splitlines()[-1]))
     value = cast("dict[str, object]", receipt["value"])
     assert value["State"] == "unreadable-log"
     assert value["NativeReportHeaderCount"] == 0
     assert receipt["exitCode"] == 41
+    if exit_code:
+        assert f"scanner exited {exit_code}" in result.stdout
+
+
+def test_evidence_process_drains_both_pipes_while_sending_input(tmp_path: Path) -> None:
+    script = tmp_path / "process.ps1"
+    script.write_text(
+        """param($Helper, $Python)
+        $ErrorActionPreference = 'Stop'
+        . $Helper
+        $code = 'import sys; sys.stderr.write("x"*262144); sys.stdout.buffer.write(sys.stdin.buffer.read()); sys.exit(37)'
+        $payload = "Ω" * 262144
+        $result = Invoke-UnityEvidenceProcess -FilePath $Python -Arguments @('-c', $code) -StandardInput $payload
+        if ($result.ExitCode -ne 37 -or $result.StandardError -cne ('x' * 262144) -or $result.StandardOutput -cne $payload) {
+            throw 'The evidence process lost its exit status or stream contents.'
+        }
+        """,
+        encoding="utf-8",
+    )
+    result = pwsh(
+        script,
+        str(REPOSITORY / "scripts/unity/lib/test-result-evidence.ps1"),
+        sys.executable,
+    )
+    assert result.returncode == 0, result.stderr
+    assert not result.stdout
 
 
 @pytest.mark.parametrize(
@@ -233,7 +284,7 @@ def test_native_success_preserves_exit_status(tmp_path: Path, present: bool) -> 
 def test_catalogues_remain_available_without_python_and_isolate_mutation(tmp_path: Path) -> None:
     script = tmp_path / "catalogue.ps1"
     script.write_text(
-        "param([string]$Helper)\n$ErrorActionPreference='Stop'\n. $Helper\nfunction uv { throw 'Python bootstrap intentionally unavailable.' }\n$first=@(Get-CatastrophicPatterns); $first[0].Label='changed'\n$second=@(Get-CatastrophicPatterns)\n@{ label=$second[0].Label; catastrophic=$second.Count; environment=@(Get-EnvironmentWarningPatterns).Count } | ConvertTo-Json -Compress\n",
+        "param([string]$Helper)\n$ErrorActionPreference='Stop'\n. $Helper\n$env:PATH = ''\n$first=@(Get-CatastrophicPatterns); $first[0].Label='changed'\n$second=@(Get-CatastrophicPatterns)\n@{ label=$second[0].Label; catastrophic=$second.Count; environment=@(Get-EnvironmentWarningPatterns).Count } | ConvertTo-Json -Compress\n",
         encoding="utf-8",
     )
     result = pwsh(
@@ -261,7 +312,6 @@ def test_relative_option_filename_survives_native_cli_boundary(tmp_path: Path) -
         str(REPOSITORY / "scripts/unity/lib/catastrophic-patterns.ps1"),
         "-Folder",
         str(tmp_path),
-        cwd=tmp_path,
     )
     assert result.returncode == 0, result.stderr
     assert cast("dict[str, object]", json.loads(result.stdout))["NativeReportHeaderCount"] == 1
@@ -296,7 +346,7 @@ def test_native_read_handle_closes_after_child_completion(tmp_path: Path, failur
     path = tmp_path / "owned.log"
     path.write_text("Native Crash Reporting", encoding="utf-8")
     script = tmp_path / "released.ps1"
-    fixture = "function uv { throw 'Owned scanner launch failure.' }" if failure else ""
+    fixture = "$env:PATH = ''" if failure else ""
     script.write_text(
         "param([string]$Helper,[string]$Log)\n$ErrorActionPreference='Stop'\n. $Helper\n"
         + fixture

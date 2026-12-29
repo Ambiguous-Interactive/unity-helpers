@@ -1,24 +1,38 @@
 # MIT License - Copyright (c) wallstop studios
 
+. (Join-Path $PSScriptRoot 'test-result-evidence.ps1')
+
+function Get-UnityFrameworkGitHashes {
+    param([string]$Repository, [string[]]$Arguments, [int]$Count)
+
+    $git = (Get-Command git -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+    $result = Invoke-UnityEvidenceProcess -FilePath $git -Arguments (@('-C', $Repository) + $Arguments)
+    if ($result.ExitCode -ne 0) { throw "Test Framework verifier git $($Arguments[0]) exited $($result.ExitCode)." }
+    $hashes = ($result.StandardOutput -replace '\r?\n\z', '') -split '\r?\n'
+    if ($hashes.Count -ne $Count -or @($hashes -cnotmatch '\A[0-9a-f]{40}(?:[0-9a-f]{24})?\z').Count) {
+        throw "Test Framework verifier git $($Arguments[0]) returned missing or malformed hashes."
+    }
+    return $hashes
+}
+
 function Get-UnityFrameworkVerifierIdentity {
     param([string]$Repository)
 
     $inputs = @(
         'scripts/unity/lib/test-framework-evidence.ps1',
+        'scripts/unity/lib/test-result-evidence.ps1',
         'scripts/unity/framework_evidence.py',
         'scripts/python~/pyproject.toml',
         'scripts/python~/uv.lock'
     )
-    $revision = git -C $Repository rev-parse --verify HEAD
-    if ($LASTEXITCODE -ne 0 -or ($env:GITHUB_SHA -and $revision -cne $env:GITHUB_SHA)) {
+    $revision = Get-UnityFrameworkGitHashes -Repository $Repository -Arguments @('rev-parse', '--verify', 'HEAD') -Count 1
+    if ($env:GITHUB_SHA -and $revision -cne $env:GITHUB_SHA) {
         throw 'The Test Framework verifier checkout does not match the recorded revision.'
     }
-    $objects = @(git -C $Repository rev-parse @($inputs | ForEach-Object { "${revision}:$_" }))
-    if ($LASTEXITCODE -ne 0 -or $objects.Count -ne $inputs.Count) {
-        throw 'The Test Framework verifier could not identify its tracked inputs.'
-    }
-    $observed = @(git -C $Repository hash-object -- @inputs)
-    if ($LASTEXITCODE -ne 0 -or ($observed -join ',') -cne ($objects -join ',')) {
+    $names = @($inputs | ForEach-Object { "${revision}:$_" })
+    $objects = Get-UnityFrameworkGitHashes -Repository $Repository -Arguments (@('rev-parse') + $names) -Count $inputs.Count
+    $observed = Get-UnityFrameworkGitHashes -Repository $Repository -Arguments (@('hash-object', '--') + $inputs) -Count $inputs.Count
+    if (($observed -join ',') -cne ($objects -join ',')) {
         throw 'The Test Framework verifier inputs do not match the recorded checkout.'
     }
     $files = foreach ($inputPath in $inputs) {
@@ -34,6 +48,19 @@ function Get-UnityFrameworkVerifierIdentity {
     }
     $hashes = (Get-FileHash -LiteralPath $files -Algorithm SHA256 -ErrorAction Stop).Hash
     return (@($revision) + $hashes) -join ','
+}
+
+function Invoke-UnityFrameworkVerifier {
+    param([string]$Uv, [string[]]$Arguments, [string]$Receipt)
+
+    $result = Invoke-UnityEvidenceProcess -FilePath $Uv -Arguments $Arguments -StandardInput $Receipt
+    if ($result.ExitCode -ne 0) {
+        . (Join-Path $PSScriptRoot 'credential-redaction.ps1')
+        $diagnostic = ConvertTo-UnitySafeLogText -Text $result.StandardError.TrimEnd()
+        if ($diagnostic) { throw "$diagnostic (verifier exit $($result.ExitCode))" }
+        throw "Test Framework verifier exited $($result.ExitCode)."
+    }
+    return $result.StandardOutput
 }
 
 function Assert-UnityTestFrameworkEvidence {
@@ -56,15 +83,13 @@ function Assert-UnityTestFrameworkEvidence {
     $streams = [Collections.Generic.Dictionary[string, IO.FileStream]]::new([StringComparer]::Ordinal)
     $retainedStates = [ordered]@{}
     $notes = [Collections.Generic.List[string]]::new()
-    $PSNativeCommandUseErrorActionPreference = $false
     try {
         foreach ($snapshot in $snapshots) {
             if ($snapshot.Attributes -band [IO.FileAttributes]::ReparsePoint) {
                 throw 'Linked Test Framework snapshot directory.'
             }
-            $output = @(& $uv @arguments --process-id $ProcessId -- $snapshot.FullName 2>&1)
-            if ($LASTEXITCODE -ne 0) { throw ($output -join [Environment]::NewLine) }
-            $verified = ($output -join [Environment]::NewLine) | ConvertFrom-Json -AsHashtable
+            $output = Invoke-UnityFrameworkVerifier -Uv $uv -Arguments ($arguments + @('--process-id', $ProcessId, '--', $snapshot.FullName))
+            $verified = $output | ConvertFrom-Json -AsHashtable -ErrorAction Stop
             if (-not [string]::Equals([IO.Path]::GetFullPath($verified.project), [IO.Path]::GetFullPath($Project), $pathComparison)) {
                 throw 'Test Framework snapshot does not match this Unity process/project.'
             }
@@ -104,8 +129,7 @@ function Assert-UnityTestFrameworkEvidence {
         }
         # Bind all checked bytes to the same snapshot before reporting success.
         $receipt = ConvertTo-Json -InputObject $retainedStates -Depth 5 -Compress -EscapeHandling EscapeNonAscii
-        $output = @($receipt | & $uv @arguments --check-retained-state 2>&1)
-        if ($LASTEXITCODE -ne 0) { throw ($output -join [Environment]::NewLine) }
+        $null = Invoke-UnityFrameworkVerifier -Uv $uv -Arguments ($arguments + '--check-retained-state') -Receipt $receipt
         if ((Get-UnityFrameworkVerifierIdentity -Repository $repository) -cne $toolIdentity) {
             throw 'The Test Framework verifier checkout changed during verification.'
         }
