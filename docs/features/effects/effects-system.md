@@ -242,6 +242,10 @@ the caller and a retry skips the bonuses that already took effect. Removing the 
 callback stops the remaining work. A component that received no bonuses has no grant to
 complete and can still get its first grant on a regular refresh.
 
+If you use `ForceApplyAttributeModifications` on a different GameObject, call
+`ForceRemoveAttributeModifications(handle)` on that component to remove all its bonuses.
+The handler cleans up only the components on its own GameObject.
+
 ## Authoring Guide
 
 1. Define stats:

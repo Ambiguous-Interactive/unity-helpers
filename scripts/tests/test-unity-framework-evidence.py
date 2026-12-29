@@ -771,7 +771,8 @@ class FrameworkEvidenceTests(unittest.TestCase):
         driver = self.case / "worker.ps1"
         (self.project / "--owned Ω.log").write_text("Native Crash Reporting")
         (self.project / "result Ω.xml").write_text(
-            '<test-run><test-case classname="Fixture.Ω" result="Passed"/></test-run>'
+            '<test-run><test-case classname="Fixture.Ω" result="Passed"/></test-run>',
+            encoding="utf-8",
         )
         driver.write_text(
             r"""param($Library, $Directory, $ProcessId, $Project)
