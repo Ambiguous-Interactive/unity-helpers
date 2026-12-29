@@ -257,59 +257,70 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             try
             {
-                const int iterations = 4096;
+                const int phaseCount = 8;
+                const int iterationsPerPhase = 512;
                 TimeSpan watchdog = TimeSpan.FromSeconds(10);
                 using Barrier ready = new(2);
                 Task worker = Task.Run(() =>
                 {
-                    Assert.IsTrue(TestRuntimeSingleton.HasInstance);
-                    Assert.IsTrue(
-                        TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton initial)
-                    );
-                    Assert.IsTrue(ReferenceEquals(initial, expected));
-                    Assert.IsTrue(ReferenceEquals(TestRuntimeSingleton.Instance, expected));
-                    Assert.IsTrue(ready.SignalAndWait(watchdog));
-
-                    for (int i = 0; i < iterations; ++i)
+                    try
                     {
-                        bool hadInstance = TestRuntimeSingleton.HasInstance;
-                        bool found = TestRuntimeSingleton.TryGetInstance(
-                            out TestRuntimeSingleton snapshot
-                        );
-                        if (!ReferenceEquals(snapshot, found ? expected : null))
+                        for (int phase = 0; phase < phaseCount; ++phase)
                         {
-                            Assert.Fail("TryGetInstance returned an inconsistent snapshot.");
-                        }
-
-                        if (!hadInstance)
-                        {
-                            continue;
-                        }
-
-                        try
-                        {
-                            if (!ReferenceEquals(TestRuntimeSingleton.Instance, expected))
+                            Assert.IsTrue(ready.SignalAndWait(watchdog));
+                            bool assigned = phase % 2 == 0;
+                            Assert.AreEqual(assigned, TestRuntimeSingleton.HasInstance);
+                            Assert.AreEqual(
+                                assigned,
+                                TestRuntimeSingleton.TryGetInstance(
+                                    out TestRuntimeSingleton initial
+                                )
+                            );
+                            Assert.IsTrue(ReferenceEquals(initial, assigned ? expected : null));
+                            if (assigned)
                             {
-                                Assert.Fail("Instance returned an unchecked cache value.");
+                                Assert.IsTrue(
+                                    ReferenceEquals(TestRuntimeSingleton.Instance, expected)
+                                );
+                            }
+                            Assert.IsTrue(ready.SignalAndWait(watchdog));
+
+                            for (int i = 0; i < iterationsPerPhase; ++i)
+                            {
+                                CheckConcurrentLookup(expected);
                             }
                         }
-                        catch (InvalidOperationException ex)
-                            when (ex.Message.Contains("must be accessed on Unity's main thread"))
-                        {
-                            // A clear between HasInstance and Instance is a legitimate cache miss.
-                        }
+                    }
+                    finally
+                    {
+                        // Release a waiting writer if a worker assertion fails.
+                        ready.RemoveParticipant();
                     }
                 });
 
-                bool started = ready.SignalAndWait(watchdog);
-                for (int i = 0; i < iterations; ++i)
+                int completed = 0;
+                for (int phase = 0; phase < phaseCount; ++phase)
                 {
-                    Volatile.Write(ref TestRuntimeSingleton._instance, null);
-                    Volatile.Write(ref TestRuntimeSingleton._instance, expected);
-                    Thread.SpinWait(4);
+                    // Hold each alternating state until the worker observes it, then race freely.
+                    Volatile.Write(
+                        ref TestRuntimeSingleton._instance,
+                        phase % 2 == 0 ? expected : null
+                    );
+                    if (!ready.SignalAndWait(watchdog) || !ready.SignalAndWait(watchdog))
+                    {
+                        break;
+                    }
+
+                    for (int i = 0; i < iterationsPerPhase; ++i)
+                    {
+                        Volatile.Write(ref TestRuntimeSingleton._instance, null);
+                        Volatile.Write(ref TestRuntimeSingleton._instance, expected);
+                        Thread.SpinWait(4);
+                    }
+                    ++completed;
                 }
                 worker.GetAwaiter().GetResult();
-                Assert.IsTrue(started);
+                Assert.AreEqual(phaseCount, completed);
                 Assert.AreSame(expected, TestRuntimeSingleton.Instance);
                 Assert.AreEqual(initializeCount, TestRuntimeSingleton.InitializeCount);
             }
@@ -320,6 +331,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 {
                     RuntimeSingletonRegistry.EndFirstSceneLoad();
                 }
+            }
+        }
+
+        private static void CheckConcurrentLookup(TestRuntimeSingleton expected)
+        {
+            bool hadInstance = TestRuntimeSingleton.HasInstance;
+            bool found = TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton snapshot);
+            if (!ReferenceEquals(snapshot, found ? expected : null))
+            {
+                Assert.Fail("TryGetInstance returned an inconsistent snapshot.");
+            }
+
+            if (!hadInstance)
+            {
+                return;
+            }
+
+            try
+            {
+                if (!ReferenceEquals(TestRuntimeSingleton.Instance, expected))
+                {
+                    Assert.Fail("Instance returned an unchecked cache value.");
+                }
+            }
+            catch (InvalidOperationException ex)
+                when (ex.Message.Contains("must be accessed on Unity's main thread"))
+            {
+                // A clear between HasInstance and Instance is a legitimate cache miss.
             }
         }
 #endif

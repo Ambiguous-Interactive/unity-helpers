@@ -8,7 +8,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using System.Collections.Generic;
     using System.Reflection;
     using System.Text.RegularExpressions;
-    using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
@@ -18,6 +17,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
     using WallstopStudios.UnityHelpers.Utils;
     using Object = UnityEngine.Object;
+#if !UNITY_WEBGL || UNITY_EDITOR
+    using System.Threading.Tasks;
+#endif
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -192,8 +194,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreEqual(1, AutoRuntimeSingleton.AwakenCount);
             Assert.AreEqual(1, AutoRuntimeSingleton.InitializeCount);
 
+#if !UNITY_WEBGL || UNITY_EDITOR
             Task<AutoRuntimeSingleton> workerAccess = Task.Run(() => AutoRuntimeSingleton.Instance);
             Assert.AreSame(loaded, workerAccess.GetAwaiter().GetResult());
+#endif
         }
 
         [Test]
