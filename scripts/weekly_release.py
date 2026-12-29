@@ -211,7 +211,7 @@ def managed_pull(pull: object, repo: str) -> Pull:
 def release_prs(api: release.Api, repo: str) -> list[Pull]:
     pulls = [
         managed_pull(pull, repo)
-        for pull in api.pages("pulls?state=open&base=main")
+        for pull in api.pages("pulls?state=open")
         if str(field(pull, "head", "ref")).casefold().startswith("release/")
         or re.match(r"^release(?:\s*:|\s+v?\d)", str(field(pull, "title")).strip(), re.IGNORECASE)
         or release.MARKER in str(field(pull, "body")).splitlines()
@@ -219,6 +219,13 @@ def release_prs(api: release.Api, repo: str) -> list[Pull]:
     if len({pull.version for pull in pulls}) != len(pulls):
         raise ValueError("Multiple release PRs target the same version.")
     return pulls
+
+
+def require_unused_head(api: release.Api, repo: str, version: str) -> None:
+    """Recover an interrupted push only if the branch has never had a PR on any base."""
+    owner = repo.split("/")[0]
+    if api.pages(f"pulls?state=all&head={owner}:release/{version}"):
+        raise ValueError("The release branch belongs to an open or closed PR. Check it manually.")
 
 
 def validation(api: release.Api, repo: str, commit: str) -> tuple[str, str]:
@@ -378,6 +385,8 @@ def decide(api: release.Api, repo: str) -> Decision:
             for pull in pulls:
                 if pull.version == plan.version:
                     plan = replace(plan, action="resume", pull=str(pull.number))
+            if plan.action == "prepare":
+                require_unused_head(api, repo, plan.version)
         for commit in dict.fromkeys([base, plan.source or base]):
             state, detail = validation(api, repo, commit)
             if state != "passed":

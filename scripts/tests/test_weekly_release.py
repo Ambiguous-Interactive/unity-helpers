@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -175,6 +176,7 @@ class Service(release.GitHubApi):
         self.main = BASE
         self.notes = NOTES
         self.pulls: list[dict[str, object]] = []
+        self.history: list[dict[str, object]] = []
         self.prior = pull_record(weekly.Pull(11, CURRENT, SOURCE))
         self.prior.update(state="closed", merged_at="2026-12-20", merge_commit_sha=SOURCE)
         self.runs = {
@@ -314,10 +316,21 @@ class Service(release.GitHubApi):
                 if "status=completed" in endpoint:
                     return [row for row in rows if field(row, "status") == "completed"]
                 return rows
-        if endpoint == "pulls?state=open&base=main":
-            return list(self.pulls)
-        if endpoint.startswith("pulls?state=closed"):
-            return [self.prior] if endpoint.endswith(f"release/{CURRENT}") else []
+        if endpoint.startswith("pulls?"):
+            query = dict(urllib.parse.parse_qsl(endpoint.partition("?")[2], strict_parsing=True))
+            assert set(query) <= {"state", "base", "head"}
+            matches: list[object] = []
+            for row in [*self.pulls, self.prior, *self.history]:
+                if query["state"] not in ("all", row["state"]):
+                    continue
+                if "base" in query and query["base"] != field(row, "base", "ref"):
+                    continue
+                if "head" in query:
+                    owner = str(field(row, "head", "repo", "full_name")).split("/")[0]
+                    if query["head"] != f"{owner}:{field(row, 'head', 'ref')}":
+                        continue
+                matches.append(row)
+            return matches
         if endpoint.startswith("actions/runs?head_sha="):
             assert key == "workflow_runs"
             return list(self.runs[endpoint.split("=")[1]])
@@ -1415,18 +1428,9 @@ def test_obsolete_weekly_pr_retires_only_after_the_replacement_exists(branch: Lo
 
 
 @pytest.mark.parametrize("change", ["preserved-marker", "different-committer", "closed-pr"])
-def test_weekly_branch_cannot_reauthorize_a_human_change(
-    branch: LocalBranch, change: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_weekly_branch_cannot_reauthorize_a_human_change(branch: LocalBranch, change: str) -> None:
     if change == "closed-pr":
-        original = branch.pages
-
-        def history(endpoint: str, key: str | None = None) -> list[object]:
-            if endpoint.startswith("pulls?state=closed"):
-                return [{**pull_record(), "state": "closed"}]
-            return original(endpoint, key)
-
-        monkeypatch.setattr(branch, "pages", history)
+        branch.history = [{**pull_record(), "state": "closed"}]
     else:
         if change == "different-committer":
             delivery.git("config", "user.name", "Maintainer")
@@ -1440,6 +1444,59 @@ def test_weekly_branch_cannot_reauthorize_a_human_change(
     commit_notes(PREPARED)
     with pytest.raises(ValueError, match=r"outside the weekly|person owns|closed PR"):
         delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+    assert not branch.writes
+
+
+@pytest.mark.parametrize("state", ["open", "closed"])
+def test_preview_respects_a_retargeted_release_pr(service: Service, state: str) -> None:
+    changed = pull_record()
+    changed.update(state=state, base={"ref": "maintenance", "repo": {"full_name": REPO}})
+    service.history.append(changed)
+    decision = weekly.decide(service, REPO)
+    assert decision.action == "blocked"
+    assert decision.version == TARGET
+    assert not service.writes
+
+
+@pytest.mark.parametrize("state", ["open", "closed"])
+@pytest.mark.parametrize("moved", [True, False])
+def test_retargeted_release_branch_cannot_be_reused(
+    branch: LocalBranch, state: str, moved: bool
+) -> None:
+    old = commit_notes(PREPARED)
+    delivery.git("push", "origin", f"{old}:refs/heads/release/{TARGET}")
+    changed = pull_record(weekly.Pull(46, TARGET, old))
+    changed.update(state=state, base={"ref": "maintenance", "repo": {"full_name": REPO}})
+    branch.history.append(changed)
+    if moved:
+        delivery.git("switch", "main")
+        branch.main = commit_notes(NOTES, weekly_marker=False)
+        delivery.git("switch", "--detach", branch.main)
+        commit_notes(PREPARED + "- Later\n")
+    with pytest.raises(ValueError, match=r"ownership|closed PR"):
+        delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+    assert delivery.git("rev-parse", f"origin/release/{TARGET}") == old
+    assert not branch.pulls
+    assert not branch.writes
+
+
+def test_release_pr_opened_after_listing_blocks_orphan_recovery(
+    branch: LocalBranch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    commit_notes(PREPARED)
+    original = branch.pages
+
+    def appeared(endpoint: str, key: str | None = None) -> list[object]:
+        result = original(endpoint, key)
+        if endpoint.startswith("pulls?state=open"):
+            branch.history.append(pull_record())
+        return result
+
+    monkeypatch.setattr(branch, "pages", appeared)
+    with pytest.raises(ValueError, match="closed PR"):
+        delivery.submit(branch, REPO, branch.main, TARGET, BODY)
+    assert not delivery.git("for-each-ref", "--format=%(objectname)", "refs/remotes/origin")
+    assert not branch.pulls
     assert not branch.writes
 
 

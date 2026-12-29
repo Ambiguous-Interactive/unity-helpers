@@ -82,7 +82,7 @@ def weekly_parent(head: str, version: str, base: str) -> str:
 
 
 def prepare_head(
-    api: release.Api, repo: str, base: str, version: str, existing: Pull | None
+    api: release.Api, base: str, version: str, existing: Pull | None
 ) -> tuple[str, str]:
     branch = f"release/{version}"
     ref = weekly.optional(api, f"git/ref/heads/{branch}")
@@ -92,10 +92,6 @@ def prepare_head(
         raise ValueError("Release Prepare did not build the planned weekly commit.")
     if existing is not None and existing.head != old:
         raise ValueError("The release branch changed before preparation.")
-    if existing is None and api.pages(
-        f"pulls?state=closed&base=main&head={repo.split('/')[0]}:{branch}"
-    ):
-        raise ValueError("The release branch belongs to a closed PR. Check it manually.")
     if not old:
         return old, head
     tree = sha(git("rev-parse", "HEAD^{tree}"))
@@ -119,12 +115,14 @@ def submit(app: release.GitHubApi, repo: str, base: str, version: str, body: str
         raise ValueError("Invalid weekly release metadata.")
     pulls = weekly.release_prs(app, repo)
     existing = next((pull for pull in pulls if pull.version == version), None)
-    previous, head = prepare_head(app, repo, base, version, existing)
+    previous, head = prepare_head(app, base, version, existing)
     for prior in pulls:
         if prior.version != version:
             weekly_parent(prior.head, prior.version, base)
     if existing:
         verify_pull(app, repo, existing)
+    else:
+        weekly.require_unused_head(app, repo, version)
     if weekly.main_head(app) != base:
         raise ValueError("Main moved during release preparation. Run again.")
     branch = f"release/{version}"

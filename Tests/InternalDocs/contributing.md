@@ -1302,7 +1302,8 @@ An entry under an unknown heading, a release PR outside the weekly workflow or i
 failed main validation blocks delivery. Fix the cause before running again. **Release Prepare**
 regenerates the candidate if main moves while checks run. Only the new head can merge. A second
 move stops the run. The App closes obsolete weekly PRs only after their replacement is open.
-A manually edited branch or a closed PR for the requested version needs a maintainer's attention.
+A manually edited branch needs a maintainer's attention. Preview and preparation both check for
+release PRs across all base branches. Closing or retargeting a PR stops automatic reuse of its branch.
 A proposed version with a tag, publication claim, GitHub Release or npm package is blocked.
 The App waits for pending checks and stops on failures before merging.
 
