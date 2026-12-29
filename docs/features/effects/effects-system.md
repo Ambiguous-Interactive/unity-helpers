@@ -220,6 +220,28 @@ If a clone's activation callback ends the hold, the handler discards the unfinis
 Behavior callbacks begin after all behavior clones are ready. Shared cosmetics receive removal
 callbacks for the templates that started, even if a callback edits the definition.
 
+### Stats initialized after application
+
+Suppose a shield grants 7 health and 5 armor. The health field starts at 100 and the armor
+field is null when you apply the shield. Health rises to 107. If you later set armor to 50,
+refreshing the shield leaves armor at 50. To collect the missing bonus, call the method
+on the main thread, on the component that received the health bonus.
+
+```csharp
+stats.armor = new WallstopStudios.UnityHelpers.Tags.Attribute(50f);
+int applied = stats.ApplyMissingAttributeModifications(handle);
+```
+
+The call returns 1. Health stays at 107, armor rises to 55 and the timer keeps its deadline.
+Calling again returns 0. When the shield expires, the original stats return to 100 and 50.
+
+The component uses the modifiers it captured at the first grant. Each modifier can apply once,
+even if several target the same stat. Editing the definition or replacing a field that already
+received a bonus does not transfer that bonus. If a subscriber throws, the exception reaches
+the caller and a retry skips the bonuses that already took effect. Removing the handle from a
+callback stops the remaining work. A component that received no bonuses has no grant to
+complete and can still get its first grant on a regular refresh.
+
 ## Authoring Guide
 
 1. Define stats:
@@ -1175,8 +1197,10 @@ What that buys you:
   cleanup also throws.
 - **Refresh preserves each component’s first grant.** A new stats component or one that
   received no bonuses can collect its bonuses on refresh. If health received a bonus while
-  armor was null, restoring armor and refreshing keeps the health bonus alone. A new
-  application after removing the handle can grant both.
+  armor was null, restoring armor and refreshing keeps the health bonus alone.
+  To add the missing armor bonus, call
+  [`stats.ApplyMissingAttributeModifications(handle)`](#stats-initialized-after-application)
+  after initializing the field.
 - **A failed refresh keeps the earlier effect.** If a callback throws, the handler restores the
   original deadline and removes the bonuses, tags and cosmetics this refresh added. A stats
   component that missed its bonuses can receive them on the next application. For example, if

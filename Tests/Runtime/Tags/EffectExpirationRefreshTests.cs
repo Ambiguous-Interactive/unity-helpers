@@ -38,6 +38,352 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(armor, stats.armor.CurrentValue);
         }
 
+        /// <summary>Completing a partial grant keeps both the original handle and its accepted deadline.</summary>
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void LateStatCanCompleteAPartialGrant(bool reset, bool failedRefresh)
+        {
+            EffectHandler handler = CreateTarget();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            stats.armor = null;
+            AttributeEffect effect = CreateShield();
+            effect.resetDurationOnReapplication = reset;
+            EffectHandle original = handler.ApplyEffectAtTime(effect, 10f).Value;
+            Assert.AreEqual(107f, stats.health.CurrentValue);
+            stats.armor = new Attribute(50f);
+            if (failedRefresh)
+            {
+                InvalidOperationException failure = new("Refuse the first refresh");
+                void FailOnce(EffectHandle _)
+                {
+                    throw failure;
+                }
+                handler.OnEffectApplied += FailOnce;
+                try
+                {
+                    Assert.AreSame(
+                        failure,
+                        Assert.Throws<InvalidOperationException>(() =>
+                            handler.ApplyEffectAtTime(effect, 12f, 40f)
+                        )
+                    );
+                }
+                finally
+                {
+                    handler.OnEffectApplied -= FailOnce;
+                }
+                AssertRemaining(handler, original, 7f);
+                AssertStats(stats, 107f, 50f);
+            }
+            Assert.IsTrue(original.Equals(handler.ApplyEffectAtTime(effect, 12f, 40f).Value));
+            AssertRemaining(handler, original, reset ? 40f : 7f);
+            AssertStats(stats, 107f, 50f);
+            Assert.AreEqual(1, stats.notifications.Count);
+            Assert.AreEqual((Health, 100f, 107f), stats.notifications[0]);
+            Assert.AreEqual(1, stats.ApplyMissingAttributeModifications(original));
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(original));
+            Assert.AreEqual(2, stats.notifications.Count);
+            Assert.AreEqual((Armor, 50f, 55f), stats.notifications[1]);
+            AssertRemaining(handler, original, reset ? 40f : 7f);
+            AssertStats(stats, 107f, 55f);
+            float expiry = reset ? 52f : 19f;
+            handler.ProcessEffectExpirations(expiry - 1f);
+            Assert.IsTrue(original.IsActive);
+            AssertStats(stats, 107f, 55f);
+            handler.ProcessEffectExpirations(expiry);
+            Assert.IsFalse(original.IsActive);
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(original));
+            AssertStats(stats, 100f, 50f);
+            Assert.AreEqual(4, stats.notifications.Count);
+            Assert.AreEqual((Health, 107f, 100f), stats.notifications[2]);
+            Assert.AreEqual((Armor, 55f, 50f), stats.notifications[3]);
+            Assert.IsFalse(handler.GetComponent<TagHandler>().HasTag(Shield));
+        }
+
+        /// <summary>A public refresh preserves the first grant until the caller opts in.</summary>
+        [Test]
+        public void LateStatCanCompleteAPartialGrantThroughThePublicApi()
+        {
+            EffectHandler handler = CreateTarget();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            stats.armor = null;
+            AttributeEffect effect = CreateShield();
+            Assert.IsTrue(handler.TryApplyEffect(effect, out EffectHandle handle));
+            Assert.AreEqual(107f, stats.health.CurrentValue);
+            stats.armor = new Attribute(50f);
+            Assert.IsTrue(handle.Equals(handler.ApplyEffect(effect, 40f).Value));
+            AssertStats(stats, 107f, 50f);
+            Assert.AreEqual(1, stats.ApplyMissingAttributeModifications(handle));
+            AssertStats(stats, 107f, 55f);
+            handle.Remove();
+            AssertStats(stats, 100f, 50f);
+        }
+
+        /// <summary>Completion tracks each original modifier and the exact object that received it.</summary>
+        [TestCase(false, TestName = "LateStat.ReplacementFieldsUseTheOriginalModifiers")]
+        [TestCase(true, TestName = "LateStat.AliasReceivesEachMissingModifierOnce")]
+        public void CompletionUsesTheOriginalModifiersAndRemembersEachTarget(bool alias)
+        {
+            EffectHandler handler = CreateTarget();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            Attribute health = stats.health;
+            stats.armor = null;
+            AttributeEffect effect = CreateShield();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 2f)
+            );
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(handle));
+            effect.modifications.Clear();
+            effect.modifications.Add(
+                new AttributeModification(Health, ModificationAction.Addition, 70f)
+            );
+            stats.health = new Attribute(200f);
+            Attribute armor = alias ? health : new Attribute(50f);
+            stats.armor = armor;
+
+            Assert.AreEqual(2, stats.ApplyMissingAttributeModifications(handle));
+            Assert.AreEqual(alias ? 114f : 107f, health.CurrentValue);
+            AssertStats(stats, 200f, alias ? 114f : 57f);
+            stats.armor = new Attribute(30f);
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(handle));
+            AssertStats(stats, 200f, 30f);
+            handle.Remove();
+            Assert.AreEqual(100f, health.CurrentValue);
+            Assert.AreEqual(alias ? 100f : 50f, armor.CurrentValue);
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(handle));
+            AssertStats(stats, 200f, 30f);
+        }
+
+        /// <summary>A nested call cannot duplicate a partially applied modifier after an exception.</summary>
+        [Test]
+        public void ThrowingLateStatCallbackLeavesOnlyUnappliedModifiersToRetry()
+        {
+            EffectHandler handler = CreateTarget();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            stats.armor = null;
+            AttributeEffect effect = CreateShield();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 2f)
+            );
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            stats.armor = new Attribute(50f);
+            InvalidOperationException failure = new("Interrupted armor bonus");
+            int nested = -1;
+            void Interrupt(string field, float previous, float current)
+            {
+                nested = stats.ApplyMissingAttributeModifications(handle);
+                throw failure;
+            }
+            stats.OnAttributeModified += Interrupt;
+            try
+            {
+                Assert.AreSame(
+                    failure,
+                    Assert.Throws<InvalidOperationException>(() =>
+                        stats.ApplyMissingAttributeModifications(handle)
+                    )
+                );
+            }
+            finally
+            {
+                stats.OnAttributeModified -= Interrupt;
+            }
+            Assert.AreEqual(0, nested);
+            AssertStats(stats, 107f, 55f);
+            Assert.AreEqual(1, stats.ApplyMissingAttributeModifications(handle));
+            Assert.AreEqual(3, stats.notifications.Count);
+            Assert.AreEqual((Armor, 50f, 55f), stats.notifications[1]);
+            Assert.AreEqual((Armor, 55f, 57f), stats.notifications[2]);
+            AssertStats(stats, 107f, 57f);
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(handle));
+            handle.Remove();
+            AssertStats(stats, 100f, 50f);
+        }
+
+        /// <summary>Removing the effect during a late grant stops all subsequent applications.</summary>
+        [Test]
+        public void RemovalDuringCompletionStopsTheRestOfTheGrant()
+        {
+            EffectHandler handler = CreateTarget();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            stats.armor = null;
+            AttributeEffect effect = CreateShield();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 2f)
+            );
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            stats.armor = new Attribute(50f);
+            int additions = 0;
+            stats.OnAttributeModified += (_, previous, current) =>
+            {
+                if (previous < current)
+                {
+                    ++additions;
+                    handle.Remove();
+                }
+            };
+
+            Assert.AreEqual(1, stats.ApplyMissingAttributeModifications(handle));
+            Assert.AreEqual(1, additions);
+            Assert.IsFalse(handle.IsActive);
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(handle));
+            AssertStats(stats, 100f, 50f);
+        }
+
+        /// <summary>Direct changes without an active handler retain their original snapshot.</summary>
+        [Test]
+        public void AnUnownedGrantCannotApplyLateModifiers()
+        {
+            EffectHandler handler = CreateTarget();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            stats.armor = null;
+            EffectHandle handle = EffectHandle.CreateInstance(CreateShield());
+            stats.ForceApplyAttributeModifications(handle);
+            stats.armor = new Attribute(50f);
+            Assert.IsFalse(handle.IsActive);
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(handle));
+            AssertStats(stats, 107f, 50f);
+            stats.ForceRemoveAttributeModifications(handle);
+            AssertStats(stats, 100f, 50f);
+        }
+
+        /// <summary>Destroying a never-active recipient releases the new bonus and its earlier grant.</summary>
+        [Test]
+        public void DestroyingAnInactiveRecipientDuringCompletionReleasesEveryBonus()
+        {
+            GameObject target = CreateTrackedGameObject(
+                nameof(DestroyingAnInactiveRecipientDuringCompletionReleasesEveryBonus)
+            );
+            target.SetActive(false);
+            EffectHandler handler = target.AddComponent<EffectHandler>();
+            TestAttributesComponent stats = target.AddComponent<TestAttributesComponent>();
+            Attribute health = stats.health;
+            stats.armor = null;
+            AttributeEffect effect = CreateShield();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 2f)
+            );
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            Assert.AreEqual(107f, health.CurrentValue);
+            Attribute armor = new(50f);
+            stats.armor = armor;
+            int notifications = 0;
+            stats.OnAttributeModified += (_, _, _) =>
+            {
+                ++notifications;
+                Object.DestroyImmediate(stats); // UNH-SUPPRESS UNH001: remove an inactive recipient during its first late bonus
+            };
+
+            Assert.AreEqual(1, stats.ApplyMissingAttributeModifications(handle));
+            Assert.IsTrue(stats == null);
+            Assert.AreEqual(1, notifications);
+            Assert.AreEqual(100f, health.CurrentValue);
+            Assert.AreEqual(50f, armor.CurrentValue);
+            handle.Remove();
+            Assert.IsFalse(handle.IsActive);
+        }
+
+        /// <summary>A getter can replace the grant with a shorter snapshot before returning.</summary>
+        [Test]
+        public void LateStatLookupLeavesAReplacementGrantAlone()
+        {
+            EffectHandler handler = CreateTarget();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            stats.armor = null;
+            AttributeEffect effect = CreateShield();
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            stats.armor = new Attribute(50f);
+            Dictionary<string, Func<object, Attribute>> getters =
+                AttributeUtilities.GetOptimizedAttributeFields(typeof(TestAttributesComponent));
+            Assert.IsTrue(getters.TryGetValue(Armor, out Func<object, Attribute> original));
+            try
+            {
+                getters[Armor] = owner =>
+                {
+                    getters[Armor] = original;
+                    stats.ForceRemoveAttributeModifications(handle);
+                    effect.modifications.Clear();
+                    effect.modifications.Add(
+                        new AttributeModification(Health, ModificationAction.Addition, 3f)
+                    );
+                    stats.ForceApplyAttributeModifications(handle);
+                    return original(owner);
+                };
+
+                Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(handle));
+                Assert.IsTrue(handle.IsActive);
+                AssertStats(stats, 103f, 50f);
+                handle.Remove();
+                AssertStats(stats, 100f, 50f);
+            }
+            finally
+            {
+                getters[Armor] = original;
+            }
+        }
+
+        /// <summary>One component's late bonus must not replace another component's share of the same stat.</summary>
+        [Test]
+        public void SharedLateStatKeepsItsOtherRecipientsBonus()
+        {
+            EffectHandler handler = CreateTarget();
+            TestAttributesComponent first =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            TestAttributesComponent second =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            second.armor = null;
+            AttributeEffect effect = CreateShield();
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, 10f).Value;
+            AssertStats(first, 107f, 55f);
+            second.armor = first.armor;
+            Assert.AreEqual(1, second.ApplyMissingAttributeModifications(handle));
+            AssertStats(first, 107f, 60f);
+            second.ForceRemoveAttributeModifications(handle);
+            AssertStats(first, 107f, 55f);
+            AssertStats(second, 100f, 55f);
+            Assert.AreEqual(0, second.ApplyMissingAttributeModifications(handle));
+            handler.ProcessEffectExpirations(19f);
+            AssertStats(first, 100f, 50f);
+            AssertStats(second, 100f, 50f);
+        }
+
+        /// <summary>No modifier can run ahead of the first application from a callback.</summary>
+        [Test]
+        public void LateStatCompletionWaitsUntilTheInitialGrantIsReady()
+        {
+            EffectHandler handler = CreateTarget();
+            TestAttributesComponent stats =
+                handler.gameObject.AddComponent<TestAttributesComponent>();
+            AttributeEffect effect = CreateShield();
+            int nested = -1;
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(default));
+            stats.OnAttributeModified += (field, previous, current) =>
+            {
+                if (string.Equals(field, Health, StringComparison.Ordinal) && previous < current)
+                {
+                    List<EffectHandle> active = handler.GetActiveEffects();
+                    Assert.AreEqual(1, active.Count);
+                    nested = stats.ApplyMissingAttributeModifications(active[0]);
+                }
+            };
+
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            Assert.AreEqual(0, nested);
+            AssertStats(stats, 107f, 55f);
+            handle.Remove();
+            AssertStats(stats, 100f, 50f);
+        }
+
         [TestCase(false, false, TestName = "FailedRefresh.LateStats.KeepDuration")]
         [TestCase(false, true, TestName = "FailedRefresh.LateStats.ResetDuration")]
         [TestCase(true, false, TestName = "FailedRefresh.RestoredFields.KeepDuration")]
@@ -92,6 +438,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             AssertStats(stats, 100f, 50f);
             Assert.AreEqual(2, stats.notifications.Count);
             Assert.AreEqual((Health, 107f, 100f), stats.notifications[1]);
+            Assert.AreEqual(0, stats.ApplyMissingAttributeModifications(original));
             Assert.IsTrue(tags.HasTag(Shield));
 
             Assert.IsTrue(original.Equals(handler.ApplyEffectAtTime(effect, 12f, 40f).Value));
