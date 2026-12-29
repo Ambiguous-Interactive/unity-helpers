@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using System;
     using System.Collections;
     using System.Text.RegularExpressions;
+    using System.Threading;
     using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEngine;
@@ -31,6 +32,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         private static readonly Regex RefusalPattern = new(
             $".*{nameof(NeverCreatedSingleton)}.*{nameof(SingletonCreationPolicy.NeverCreate)}.*"
         );
+
+        private static void AssertCacheMissOnWorker()
+        {
+            Task.Run(() =>
+                {
+                    Assert.IsFalse(TestRuntimeSingleton.HasInstance);
+                    Assert.IsFalse(
+                        TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton instance)
+                    );
+                    Assert.IsTrue(ReferenceEquals(instance, null));
+                    InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
+                        () =>
+                            _ = TestRuntimeSingleton.Instance
+                    );
+                    StringAssert.Contains("main thread", failure.Message);
+                })
+                .GetAwaiter()
+                .GetResult();
+        }
 
         [SetUp]
         public override void BaseSetUp()
@@ -166,6 +186,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Track(expected.gameObject);
             ((IRuntimeSingletonLifecycle)expected).MarkPendingDestruction();
 
+            AssertCacheMissOnWorker();
             Assert.IsFalse(TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton instance));
             Assert.IsTrue(ReferenceEquals(instance, null));
             Assert.AreSame(expected, TestRuntimeSingleton._instance);
@@ -180,6 +201,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Object.DestroyImmediate(expected.gameObject); // UNH-SUPPRESS: destroyed cache is the test subject
             TestRuntimeSingleton._instance = expected;
 
+            AssertCacheMissOnWorker();
             Assert.IsFalse(TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton instance));
             Assert.IsTrue(ReferenceEquals(instance, null));
             Assert.AreSame(expected, TestRuntimeSingleton._instance);
@@ -209,6 +231,86 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             Assert.AreSame(expected, result);
             Assert.AreEqual(assigned, TestRuntimeSingleton.HasInstance);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void WorkerReadsStayConsistentDuringCacheChanges(bool firstSceneLoading)
+        {
+            TestRuntimeSingleton expected = TestRuntimeSingleton.Instance;
+            Track(expected.gameObject);
+            long initializeCount = TestRuntimeSingleton.InitializeCount;
+            if (firstSceneLoading)
+            {
+                RuntimeSingletonRegistry.BeginFirstSceneLoad();
+            }
+
+            try
+            {
+                const int iterations = 4096;
+                TimeSpan watchdog = TimeSpan.FromSeconds(10);
+                using Barrier ready = new(2);
+                Task worker = Task.Run(() =>
+                {
+                    Assert.IsTrue(TestRuntimeSingleton.HasInstance);
+                    Assert.IsTrue(
+                        TestRuntimeSingleton.TryGetInstance(out TestRuntimeSingleton initial)
+                    );
+                    Assert.IsTrue(ReferenceEquals(initial, expected));
+                    Assert.IsTrue(ReferenceEquals(TestRuntimeSingleton.Instance, expected));
+                    Assert.IsTrue(ready.SignalAndWait(watchdog));
+
+                    for (int i = 0; i < iterations; ++i)
+                    {
+                        bool hadInstance = TestRuntimeSingleton.HasInstance;
+                        bool found = TestRuntimeSingleton.TryGetInstance(
+                            out TestRuntimeSingleton snapshot
+                        );
+                        if (!ReferenceEquals(snapshot, found ? expected : null))
+                        {
+                            Assert.Fail("TryGetInstance returned an inconsistent snapshot.");
+                        }
+
+                        if (!hadInstance)
+                        {
+                            continue;
+                        }
+
+                        try
+                        {
+                            if (!ReferenceEquals(TestRuntimeSingleton.Instance, expected))
+                            {
+                                Assert.Fail("Instance returned an unchecked cache value.");
+                            }
+                        }
+                        catch (InvalidOperationException ex)
+                            when (ex.Message.Contains("must be accessed on Unity's main thread"))
+                        {
+                            // A clear between HasInstance and Instance is a legitimate cache miss.
+                        }
+                    }
+                });
+
+                bool started = ready.SignalAndWait(watchdog);
+                for (int i = 0; i < iterations; ++i)
+                {
+                    Volatile.Write(ref TestRuntimeSingleton._instance, null);
+                    Volatile.Write(ref TestRuntimeSingleton._instance, expected);
+                    Thread.SpinWait(4);
+                }
+                worker.GetAwaiter().GetResult();
+                Assert.IsTrue(started);
+                Assert.AreSame(expected, TestRuntimeSingleton.Instance);
+                Assert.AreEqual(initializeCount, TestRuntimeSingleton.InitializeCount);
+            }
+            finally
+            {
+                Volatile.Write(ref TestRuntimeSingleton._instance, expected);
+                if (firstSceneLoading)
+                {
+                    RuntimeSingletonRegistry.EndFirstSceneLoad();
+                }
+            }
         }
 
         [Test]
