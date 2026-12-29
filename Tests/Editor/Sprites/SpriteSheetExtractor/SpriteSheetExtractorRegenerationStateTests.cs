@@ -386,6 +386,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             left._isExpanded = true;
             extractor._discoveredSheets.Add(right);
             extractor._gridColumns = 2;
+            extractor._sortMode = SpriteSheetExtractor.SortMode.ByName;
+            extractor._serializedObject.Update();
             extractor.RegenerateAllPreviewTextures();
 
             List<SpriteSheetExtractor.SpriteEntryData> first = extractor.GetSortedSprites(left);

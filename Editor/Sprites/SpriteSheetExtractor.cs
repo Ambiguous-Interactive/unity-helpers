@@ -2964,6 +2964,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <returns>True if the config was loaded successfully, false otherwise.</returns>
         internal bool LoadConfig(SpriteSheetEntry entry)
         {
+            if (!TryReadConfig(entry))
+            {
+                return false;
+            }
+
+            if (entry._texture != null && IsEntryStale(entry))
+            {
+                SchedulePreviewRegenerationForEntry(entry);
+            }
+            return true;
+        }
+
+        private bool TryReadConfig(SpriteSheetEntry entry)
+        {
             if (entry == null || string.IsNullOrWhiteSpace(entry._assetPath))
             {
                 return false;
@@ -3068,7 +3082,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (File.Exists(fullConfigPath))
             {
-                _ = LoadConfig(entry);
+                _ = TryReadConfig(entry);
             }
         }
 
@@ -3278,8 +3292,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     continue;
                 }
 
-                TryAutoLoadConfig(entry);
-                entry._lastCacheKey = entry.GetBoundsCacheKey(this);
                 _discoveredSheets.Add(entry);
                 if (generatePreviews)
                 {
@@ -6968,6 +6980,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 _sprites = new List<SpriteEntryData>(),
             };
 
+            // The saved detection settings must describe the very first set of rectangles.
+            TryAutoLoadConfig(entry);
             RepopulateSpritesForEntryIntoList(entry, entry._sprites);
 
             entry._lastCacheKey = entry.GetBoundsCacheKey(this);
@@ -7461,7 +7475,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 _cachedAlgorithmResult = grid;
                 _gridDisplayText = displayText;
                 _gridImport = DescribeImport(_assetPath);
-                _gridSettings = GetBoundsCacheKey(extractor);
+                _gridSettings = GetDetectionKey(extractor);
             }
 
             /// <summary>Gets the grid that was detected in the current import with the current settings.</summary>
@@ -7474,7 +7488,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 bool isCurrent =
                     _cachedAlgorithmResult is { IsValid: true }
                     && _gridImport.HasValue
-                    && _gridSettings == GetBoundsCacheKey(extractor)
+                    && _gridSettings == GetDetectionKey(extractor)
                     && _gridImport == DescribeImport(_assetPath);
                 grid = isCurrent ? _cachedAlgorithmResult.Value : default;
                 displayText = isCurrent ? _gridDisplayText : null;
@@ -7494,42 +7508,53 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     return 0;
                 }
 
-                ExtractionMode effectiveExtractionMode = extractor.GetEffectiveExtractionMode(this);
-                GridSizeMode effectiveGridSizeMode = extractor.GetEffectiveGridSizeMode(this);
-                int effectiveGridColumns = extractor.GetEffectiveGridColumns(this);
-                int effectiveGridRows = extractor.GetEffectiveGridRows(this);
-                int effectiveCellWidth = extractor.GetEffectiveCellWidth(this);
-                int effectiveCellHeight = extractor.GetEffectiveCellHeight(this);
-                int effectivePaddingLeft = extractor.GetEffectivePaddingLeft(this);
-                int effectivePaddingRight = extractor.GetEffectivePaddingRight(this);
-                int effectivePaddingTop = extractor.GetEffectivePaddingTop(this);
-                int effectivePaddingBottom = extractor.GetEffectivePaddingBottom(this);
-                float effectiveAlphaThreshold = extractor.GetEffectiveAlphaThreshold(this);
-                AutoDetectionAlgorithm effectiveAlgorithm =
-                    extractor.GetEffectiveAutoDetectionAlgorithm(this);
-                int effectiveExpectedCount = extractor.GetEffectiveExpectedSpriteCount(this);
-                bool effectiveSnapToDivisor = extractor.GetEffectiveSnapToTextureDivisor(this);
+                // Replacing sprites discards their selections and pivots. Ignore inactive settings.
+                ExtractionMode mode = extractor.GetEffectiveExtractionMode(this);
+                int sheet = Objects.HashCode(
+                    mode,
+                    _texture != null ? _texture.width : 0,
+                    _texture != null ? _texture.height : 0
+                );
+                if (mode == ExtractionMode.AlphaDetection)
+                {
+                    return Objects.HashCode(sheet, extractor.GetEffectiveAlphaThreshold(this));
+                }
 
-                int textureWidth = _texture != null ? _texture.width : 0;
-                int textureHeight = _texture != null ? _texture.height : 0;
+                if (mode != ExtractionMode.GridBased && mode != ExtractionMode.PaddedGrid)
+                {
+                    return sheet;
+                }
 
+                GridSizeMode sizeMode = extractor.GetEffectiveGridSizeMode(this);
+                int grid =
+                    sizeMode == GridSizeMode.Manual
+                        ? Objects.HashCode(
+                            Mathf.Max(1, extractor.GetEffectiveGridColumns(this)),
+                            Mathf.Max(1, extractor.GetEffectiveGridRows(this))
+                        )
+                        : GetDetectionKey(extractor);
+                return mode == ExtractionMode.PaddedGrid
+                    ? Objects.HashCode(
+                        sheet,
+                        sizeMode,
+                        grid,
+                        extractor.GetEffectivePaddingLeft(this),
+                        extractor.GetEffectivePaddingRight(this),
+                        extractor.GetEffectivePaddingTop(this),
+                        extractor.GetEffectivePaddingBottom(this)
+                    )
+                    : Objects.HashCode(sheet, sizeMode, grid);
+            }
+
+            private int GetDetectionKey(SpriteSheetExtractor extractor)
+            {
                 return Objects.HashCode(
-                    effectiveExtractionMode,
-                    effectiveGridSizeMode,
-                    effectiveGridColumns,
-                    effectiveGridRows,
-                    effectiveCellWidth,
-                    effectiveCellHeight,
-                    effectivePaddingLeft,
-                    effectivePaddingRight,
-                    effectivePaddingTop,
-                    effectivePaddingBottom,
-                    effectiveAlphaThreshold,
-                    effectiveAlgorithm,
-                    effectiveExpectedCount,
-                    effectiveSnapToDivisor,
-                    textureWidth,
-                    textureHeight
+                    extractor.GetEffectiveAlphaThreshold(this),
+                    extractor.GetEffectiveAutoDetectionAlgorithm(this),
+                    extractor.GetEffectiveExpectedSpriteCount(this),
+                    extractor.GetEffectiveSnapToTextureDivisor(this),
+                    _texture != null ? _texture.width : 0,
+                    _texture != null ? _texture.height : 0
                 );
             }
         }

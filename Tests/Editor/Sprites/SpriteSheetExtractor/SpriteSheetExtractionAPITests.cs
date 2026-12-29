@@ -1021,6 +1021,96 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             );
         }
 
+        [TestCase(false, TestName = "ManualGrid.ApplyInactiveDetection.KeepsChoices")]
+        [TestCase(true, TestName = "ManualGrid.UndoInheritedPadding.KeepsChoices")]
+        public void InactiveSettingsPreserveManualSpriteExports(bool undoPadding)
+        {
+            string folder =
+                $"{Root}/{nameof(InactiveSettingsPreserveManualSpriteExports)}{undoPadding}";
+            SpriteSheetExtractor window = CreateGridWindow(folder);
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            window.InitializeOverridesFromGlobal(sheet);
+            sheet._useGlobalSettings = false;
+            sheet._sourcePreviewExpanded = false;
+            if (undoPadding)
+            {
+                sheet._paddingLeftOverride = null;
+                window._extractionMode = SpriteSheetExtractor.ExtractionMode.PaddedGrid;
+                Undo.IncrementCurrentGroup();
+                EditSetting(window, nameof(SpriteSheetExtractor._paddingLeft), 4);
+                Assert.That(window._paddingLeft, Is.EqualTo(4));
+            }
+            else
+            {
+                window._autoDetectionAlgorithm = AutoDetectionAlgorithm.UniformGrid;
+                window._expectedSpriteCountHint = 16;
+            }
+
+            SpriteSheetExtractor.SpriteEntryData first = sheet._sprites[0];
+            first._usePivotOverride = true;
+            first._pivotModeOverride = PivotMode.Custom;
+            first._customPivotOverride = new Vector2(0.25f, 0.75f);
+            sheet._sprites[1]._isSelected = false;
+            if (undoPadding)
+            {
+                Undo.PerformUndo();
+                Assert.That(window._paddingLeft, Is.Zero);
+            }
+            else
+            {
+                window.ApplyGlobalSettingsToAll();
+            }
+
+            window.ExtractSelectedSprites();
+
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(3));
+            TextureImporter output =
+                AssetImporter.GetAtPath($"{folder}/Sheet_000.png") as TextureImporter;
+            Assert.IsTrue(output != null);
+            Assert.That(output.spritePivot, Is.EqualTo(new Vector2(0.25f, 0.75f)));
+            Assert.That(sheet._sprites[0], Is.SameAs(first));
+            Assert.IsFalse(sheet._sprites[1]._isSelected);
+        }
+
+        [TestCase(false, TestName = "SavedGrid.DiscoverThenApply.ExportsSavedCount")]
+        [TestCase(true, TestName = "SavedGrid.Reload.ExportsSavedCount")]
+        public void SavedGridIsExtractedBeforeRepaint(bool reload)
+        {
+            string folder = $"{Root}/{nameof(SavedGridIsExtractedBeforeRepaint)}{reload}";
+            SpriteSheetExtractor window = CreateGridWindow(folder);
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Auto;
+            window._autoDetectionAlgorithm = AutoDetectionAlgorithm.UniformGrid;
+            window._expectedSpriteCountHint = 16;
+            Assert.IsTrue(window.SaveConfig(sheet));
+
+            window._expectedSpriteCountHint = 4;
+            if (reload)
+            {
+                window.InitializeOverridesFromGlobal(sheet);
+                sheet._useGlobalSettings = false;
+                window.CheckAndRegenerateIfNeeded(sheet);
+                Assert.That(sheet._sprites, Has.Count.EqualTo(4));
+                sheet._sourcePreviewExpanded = false;
+                Assert.IsTrue(window.LoadConfig(sheet));
+            }
+            else
+            {
+                window.DiscoverSpriteSheets(generatePreviews: false);
+                sheet = window._discoveredSheets[0];
+                Assert.IsTrue(sheet._configLoaded);
+                window._expectedSpriteCountHint = 16;
+                window.ApplyGlobalSettingsToAll();
+            }
+
+            window.ExtractSelectedSprites();
+
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(16));
+            _ = ReadPixels($"{folder}/Sheet_000.png", out int width, out int height);
+            Assert.That(new[] { width, height }, Is.EqualTo(new[] { 16, 16 }));
+            Assert.IsFalse(window.IsEntryStale(sheet));
+        }
+
         [TestCase(false, TestName = "ApplyGlobal.ExpectedCount")]
         [TestCase(true, TestName = "ApplyGlobal.AutomaticGrid")]
         public void ApplyingGlobalSettingsReplacesDormantGridAndPivotOverrides(
