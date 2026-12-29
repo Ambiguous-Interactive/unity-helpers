@@ -1387,6 +1387,65 @@ await FileHelper.CopyFileAsync(
 - Cancellable copy operations
 - Streaming file operations
 
+### Read text, lines and bytes
+
+`DurableFile` reads block the calling thread. Keep large reads off the frame loop. Each call
+reads one file of known length that fits in a byte array. A successful read returns `true`
+and a null error. The following calls give you a value you can keep. On failure they return
+`false`, a null value and the exception.
+
+| Call                                                                   | Result                                                |
+| ---------------------------------------------------------------------- | ----------------------------------------------------- |
+| `TryReadAllText(path, out string text, out Exception error)`           | UTF-8 text, including line endings.                   |
+| `TryReadAllText(path, encoding, out string text, out Exception error)` | Text in the supplied encoding. A null encoding fails. |
+| `TryReadAllLines(path, out string[] lines, out Exception error)`       | UTF-8 lines without their endings.                    |
+| `TryReadAllBytesOwned(path, out byte[] bytes, out Exception error)`    | An exact-length array with no lease to dispose.       |
+
+Text and line reads use `StreamReader`. A recognized byte order mark can select a different
+decoder, even when you supply an encoding. The default reads follow `File.ReadAllText` and
+`File.ReadAllLines` on the current platform. Invalid bytes usually become replacement characters.
+On Mono, the reader can drop an incomplete character at the end of a file.
+
+For strict decoding of unmarked UTF-8, pass `new UTF8Encoding(false, true)` from `System.Text`.
+When the reader keeps a built-in `UTF8Encoding`, `UnicodeEncoding` or `UTF32Encoding` with
+`DecoderExceptionFallback`, `DurableFile` checks the file bytes once more to catch an incomplete
+final character. A decoding failure returns no partial text. Custom encodings use their streaming
+decoder alone.
+
+Lines split at LF, CR or CRLF. A final line ending adds no extra line. An empty file gives an
+empty string or an empty array.
+
+Use `IsMissing` after a failed read. It recognizes `FileNotFoundException` and
+`DirectoryNotFoundException`. It also checks whether a directory currently occupies the file
+path. A locked or unreadable file needs separate handling. Keep the exception for diagnostics.
+Its message can contain file paths or decoding details. Show players a fixed message instead.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public static class NotesPreview
+{
+    public static string GetStatus(string path)
+    {
+        if (DurableFile.TryReadAllLines(path, out string[] lines, out Exception error))
+        {
+            return $"{lines.Length} saved lines";
+        }
+
+        return DurableFile.IsMissing(path, error)
+            ? "No saved notes"
+            : "Could not read saved notes";
+    }
+}
+```
+
+For repeated binary reads, use the [pooled byte buffer](#durable-writes-for-player-data).
+Both text and line reads borrow a buffer for the file bytes and return it after decoding.
+Returning the buffer to the shared pool does not erase its bytes.
+
 ### Durable Writes for Player Data
 
 `File.WriteAllText` empties the destination before it writes a single byte. If the game is killed, the
