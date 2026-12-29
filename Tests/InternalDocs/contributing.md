@@ -1332,8 +1332,11 @@ first run. A lost response or interrupted publisher leaves the claim in place. A
 claim is blocked for 15 minutes after an automatic dispatcher or a weekly retry finishes, including
 a [rerun](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
 of an older workflow. The check covers the [35-day workflow lifetime](https://docs.github.com/en/actions/reference/limits).
-This gives a queued publication time to appear in Actions. A preview skips the retry job. Check the publication history
-before requesting a retry or using **Release Publish** manually at the claimed commit. Weekly merges
+This gives a queued publication time to appear in Actions. A preview skips the retry job. An active
+dispatcher or a previous attempt that ran the retry job also reserves the claim. To retry an existing
+claim, check the publication history and start a fresh **Weekly release** run. GitHub keeps the
+[same run ID](https://docs.github.com/en/actions/reference/workflows-and-actions/variables) across
+attempts, so rerunning a job could hide a previous dispatch. Weekly merges
 also require a main branch rule that keeps PRs up to date through the server's final merge check.
 
 Each pushed commit gets its own validation runs. Unity Compatibility shares a group for ordinary

@@ -204,6 +204,8 @@ class Service(release.GitHubApi):
         self.target: Service | None = None
         self.strict: object = True
         self.preview = False
+        self.prior_retry = False
+        self.lost_response = False
         self.dispatchers: dict[str, list[object]] = {}
         self.deferred: list[str] = []
 
@@ -266,6 +268,8 @@ class Service(release.GitHubApi):
                 self.refs[key] = {"ref": ref, **ref_object(str(field(body, "sha")))}
                 return self.refs[key]
             if endpoint == "actions/workflows/release.yml/dispatches":
+                if self.lost_response:
+                    raise TimeoutError("Accepted request, publisher still invisible")
                 self.published.append({"status": "queued"})
                 return None
             if method == "PUT" and endpoint == "pulls/47/merge-async":
@@ -279,14 +283,15 @@ class Service(release.GitHubApi):
         raise AssertionError((method, endpoint))
 
     def pages(self, endpoint: str, key: str | None = None) -> list[object]:
-        if endpoint == "actions/runs/82/jobs?filter=latest":
+        if endpoint in ("actions/runs/82/jobs?filter=latest", "actions/runs/82/jobs?filter=all"):
             assert key == "jobs"
-            return [
-                {
-                    "name": "Resume publication of the exact release commit",
-                    "conclusion": "skipped" if self.preview else "success",
-                }
+            retry_name = "Resume publication of the exact release commit"
+            jobs: list[object] = [
+                {"name": retry_name, "conclusion": "skipped" if self.preview else "success"}
             ]
+            if self.prior_retry and endpoint.endswith("filter=all"):
+                jobs.append({"name": retry_name, "conclusion": "failure"})
+            return jobs
         if endpoint == "rules/branches/main":
             return [
                 {"type": "deletion"},
@@ -296,7 +301,7 @@ class Service(release.GitHubApi):
                 },
             ]
         for name in ("release-weekly.yml", "release-auto-publish.yml"):
-            if endpoint.startswith(f"actions/workflows/{name}/runs?status=completed&created="):
+            if endpoint.startswith(f"actions/workflows/{name}/runs?") and "created=" in endpoint:
                 assert key == "workflow_runs"
                 if self.dispatcher_date:
                     dates = endpoint.split("created=")[1]
@@ -305,7 +310,10 @@ class Service(release.GitHubApi):
                         upper and self.dispatcher_date > upper
                     ):
                         return []
-                return self.dispatchers.get(name, [])
+                rows = self.dispatchers.get(name, [])
+                if "status=completed" in endpoint:
+                    return [row for row in rows if field(row, "status") == "completed"]
+                return rows
         if endpoint == "pulls?state=open&base=main":
             return list(self.pulls)
         if endpoint.startswith("pulls?state=closed"):
@@ -324,6 +332,8 @@ class Service(release.GitHubApi):
 @pytest.fixture
 def service(monkeypatch: pytest.MonkeyPatch) -> Service:
     api = Service()
+    monkeypatch.setenv("GITHUB_RUN_ID", "73")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
 
     def registry(version: str) -> bool:
         if version == CURRENT:
@@ -671,6 +681,31 @@ def test_newest_failed_validation_on_page_two_blocks_delivery() -> None:
     assert "unity-compatibility.yml" in detail
 
 
+@pytest.mark.parametrize("during_plan", [False, True])
+def test_second_main_movement_stops_refresh(
+    service: Service, monkeypatch: pytest.MonkeyPatch, during_plan: bool
+) -> None:
+    service.main = MOVED
+
+    def advance(_seconds: float) -> None:
+        assert service.main == MOVED
+        service.main = SOURCE
+
+    if during_plan:
+        original = weekly.decide
+
+        def moved_plan(api: release.Api, repo: str) -> weekly.Decision:
+            advance(0)
+            return original(api, repo)
+
+        monkeypatch.setattr(weekly, "decide", moved_plan)
+    else:
+        service.runs[MOVED][0]["status"] = "in_progress"
+    with pytest.raises(ValueError, match="moved again"):
+        delivery.wait_for_checks(service, REPO, PULL, BASE, refresh=True, sleep=advance)
+    assert not service.writes
+
+
 def test_new_main_requires_fresh_preparation_and_checks(service: Service) -> None:
     service.main = MOVED
     service.pulls = [pull_record(base=MOVED)]
@@ -888,6 +923,68 @@ def test_prior_dispatcher_reserves_retry_before_queued_run_is_visible(
     service.published = [{"status": "completed", "conclusion": "failure"}]
     delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
     assert len(service.writes) == 1
+
+
+@pytest.mark.parametrize("visible", [False, True])
+def test_same_run_after_lost_response_never_resends(
+    service: Service, monkeypatch: pytest.MonkeyPatch, visible: bool
+) -> None:
+    service.release = None
+    service.registry = False
+    service.refs.clear()
+    service.lost_response = True
+    with pytest.raises(TimeoutError, match="publisher still invisible"):
+        delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
+    assert not service.published
+    assert len(service.writes) == 2
+    assert service.writes[-1][1].endswith("dispatches")
+    service.lost_response = False
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+    if visible:
+        service.dispatchers["release-weekly.yml"] = [
+            {"id": 73, "updated_at": datetime.now(UTC).isoformat(), "status": "in_progress"}
+        ]
+    with pytest.raises(ValueError, match="fresh weekly run"):
+        delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
+    assert len(service.writes) == 2
+    assert not service.published
+    assert weekly.decide(service, REPO).action == "blocked"
+
+
+@pytest.mark.parametrize("name", ["release-weekly.yml", "release-auto-publish.yml"])
+def test_active_dispatcher_still_reserves_its_previous_attempt(service: Service, name: str) -> None:
+    service.release = None
+    service.refs[f"tags/release-publish-claims/{CURRENT}"] = ref_object(SOURCE)
+    service.dispatchers[name] = [
+        {"id": 82, "updated_at": datetime.now(UTC).isoformat(), "status": "in_progress"}
+    ]
+    with pytest.raises(ValueError, match="dispatcher"):
+        delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
+    assert not service.writes
+
+
+def test_skipped_rerun_does_not_hide_prior_dispatch(service: Service) -> None:
+    service.release = None
+    service.refs[f"tags/release-publish-claims/{CURRENT}"] = ref_object(SOURCE)
+    service.preview = True
+    service.prior_retry = True
+    service.dispatchers["release-weekly.yml"] = [
+        {"id": 82, "updated_at": datetime.now(UTC).isoformat(), "status": "completed"}
+    ]
+    with pytest.raises(ValueError, match="recent dispatcher"):
+        delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
+    assert not service.writes
+
+
+def test_fresh_run_can_retry_while_it_appears_in_active_runs(service: Service) -> None:
+    service.release = None
+    service.refs[f"tags/release-publish-claims/{CURRENT}"] = ref_object(SOURCE)
+    service.dispatchers["release-weekly.yml"] = [
+        {"id": 73, "updated_at": datetime.now(UTC).isoformat(), "status": "in_progress"}
+    ]
+    delivery.retry(service, REPO, BASE, CURRENT, SOURCE)
+    assert len(service.writes) == 1
+    assert len(service.published) == 1
 
 
 def test_claim_appearing_during_the_final_plan_cannot_dispatch_twice(

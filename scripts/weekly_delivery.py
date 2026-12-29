@@ -205,19 +205,25 @@ def wait_for_checks(
     sleep: Callable[[float], object] = time.sleep,
 ) -> Decision | None:
     deadline = time.monotonic() + timeout
+    moved_to = ""
     while time.monotonic() < deadline:
         latest = weekly.main_head(api)
+        if moved_to and moved_to != latest:
+            raise ValueError("Main moved again. Run weekly preparation again.")
         if latest == base:
             if ready(api, repo, pull, base):
                 return None
         else:
             if not refresh:
                 raise ValueError("Main moved again. Run weekly preparation again.")
+            moved_to = latest
             state, detail = weekly.validation(api, repo, latest)
             if state == "failed":
                 raise ValueError(detail)
             if state == "passed":
                 plan = weekly.decide(api, repo)
+                if plan.base and plan.base != latest:
+                    raise ValueError("Main moved again. Run weekly preparation again.")
                 if plan.action not in ("prepare", "resume"):
                     raise ValueError(f"Main changed. {plan.reason}")
                 return plan

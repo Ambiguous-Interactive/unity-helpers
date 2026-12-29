@@ -253,20 +253,20 @@ def validation(api: release.Api, repo: str, commit: str) -> tuple[str, str]:
     return state, f"Validation {state} on {commit[:12]}."
 
 
-def completed_dispatchers(api: release.Api, workflow: str, now: datetime) -> Iterator[object]:
+def recent_dispatchers(api: release.Api, workflow: str, now: datetime) -> Iterator[object]:
     # Reruns keep the original creation date. Cover the 35-day workflow lifetime
     # in small ranges because Actions limits each filtered search to 1,000 runs.
     # The bounds are inclusive, so six-day windows cover today and 35 prior dates.
     for days in range(0, 36, 6):
         upper = (now - timedelta(days=days)).date()
         lower = upper - timedelta(days=5)
-        completed = api.pages(
-            f"actions/workflows/{workflow}/runs?status=completed&created={lower}..{upper}",
+        runs = api.pages(
+            f"actions/workflows/{workflow}/runs?created={lower}..{upper}",
             "workflow_runs",
         )
-        if len(completed) >= 1000:
+        if len(runs) >= 1000:
             raise ValueError("Too many recent workflows to confirm the retry reservation.")
-        yield from completed
+        yield from runs
 
 
 def check_recent_dispatchers(api: release.Api) -> None:
@@ -274,10 +274,21 @@ def check_recent_dispatchers(api: release.Api) -> None:
     # Both senders share the same source concurrency group. A previous sender can
     # finish before its dispatch appears in Release Publish. Count its completed
     # workflow as a temporary reservation, even on cancellation or a lost response.
+    # A rerun replaces its own previous attempt in the workflow listing.
+    # The publisher can still be invisible after an accepted dispatch.
+    current = os.environ.get("GITHUB_RUN_ID", "")
+    if not current.isdecimal() or os.environ.get("GITHUB_RUN_ATTEMPT") != "1":
+        raise ValueError("Start a fresh weekly run to retry an existing publication claim.")
     now = datetime.now(UTC)
     cutoff = now - timedelta(minutes=15)
     for workflow in ("release-auto-publish.yml", "release-weekly.yml"):
-        for run in completed_dispatchers(api, workflow, now):
+        for run in recent_dispatchers(api, workflow, now):
+            if field(run, "status") != "completed":
+                if workflow == "release-weekly.yml" and str(field(run, "id")) == current:
+                    continue
+                raise ValueError(
+                    f"Another dispatcher ({workflow}) is still active. Check it before retrying."
+                )
             stamp = datetime.fromisoformat(str(field(run, "updated_at")))
             if stamp.tzinfo is None:
                 raise ValueError("Missing time zone on a previous release dispatcher.")
@@ -286,12 +297,12 @@ def check_recent_dispatchers(api: release.Api) -> None:
                     run_id = field(run, "id")
                     if not safe_integer(run_id):
                         raise ValueError("Invalid previous weekly workflow ID.")
-                    jobs = api.pages(f"actions/runs/{run_id}/jobs?filter=latest", "jobs")
-                    if any(
-                        field(job, "name") == "Resume publication of the exact release commit"
-                        and field(job, "conclusion") == "skipped"
-                        for job in jobs
-                    ):
+                    retries = [
+                        job
+                        for job in api.pages(f"actions/runs/{run_id}/jobs?filter=all", "jobs")
+                        if field(job, "name") == "Resume publication of the exact release commit"
+                    ]
+                    if retries and all(field(job, "conclusion") == "skipped" for job in retries):
                         continue
                 raise ValueError(
                     f"A recent dispatcher ({workflow}) reserves this claim for 15 minutes. "
