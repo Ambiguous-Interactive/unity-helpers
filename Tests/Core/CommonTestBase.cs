@@ -71,6 +71,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             false;
 #endif
 
+        /// <summary>Whether this build includes error calls even when other log levels differ.</summary>
+        protected static readonly bool WallstopErrorLoggingCompiledIn =
+#if ENABLE_UBERLOGGING || ERROR_LOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
+            true;
+#else
+            false;
+#endif
+
         /*
             PlayMode scene operations can replay completed tests and leak expected logs into other fixtures. A
             static handler registry suppresses replayed matches; EditMode uses LogAssert.Expect.
@@ -265,11 +273,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             string fieldName
         )
         {
-            /*
-                The package logger omits missing-component errors in non-development players; retain behavior
-                assertions without requiring absent logs.
-            */
-            if (!WallstopLoggingCompiledIn)
+            if (!WallstopErrorLoggingCompiledIn)
             {
                 return;
             }

@@ -324,8 +324,11 @@ Unbounded collections without filters or depth limits use a cached Unity query a
 ## Common Options (All Attributes)
 
 - `Optional` (default: false)
-  - If `false`, logs a descriptive error when no match is found
-  - If `true`, suppresses the error (field remains null/empty)
+  - A failed search sets a single field to `null` or empties the collection.
+  - Required fields then report an error. If a synchronous log callback adds the missing component and
+    runs assignment again, the field keeps the new reference. If the callback destroys the owner,
+    assignment stops. Disabling the owner still lets later fields bind.
+  - Set `Optional = true` to suppress the error.
 
 - `IncludeInactive` (default: true)
   - If `true`, includes disabled components and inactive GameObjects

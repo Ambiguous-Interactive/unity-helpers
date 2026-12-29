@@ -62,9 +62,13 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     public abstract class BaseRelationalComponentAttribute : System.Attribute
     {
         /// <summary>
-        /// When true, no error is logged when a matching component cannot be found.
-        /// When false (default), a descriptive error is logged identifying the field and expected type.
+        /// Suppresses the error for a missing match when true.
         /// </summary>
+        /// <remarks>
+        /// A failed search clears a single field or empties a collection. By default it then reports
+        /// the field name and expected type. A synchronous log callback can bind the field again.
+        /// If the callback destroys the owner, assignment stops.
+        /// </remarks>
         public bool Optional { get; set; } = false;
 
         /// <summary>
@@ -300,49 +304,31 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             return ValueHelpers.IsAssigned(currentValue);
         }
 
-        // Stack capture costs about 400x the successful binding path; the message already identifies the field (#564).
-        internal static void LogMissingComponentError<TAttribute>(
+        /// <summary>Clears a missing single field before a log callback can repair it.</summary>
+        /// <returns>Whether the owner is still alive for the next field.</returns>
+        internal static bool HandleMissingComponent<TAttribute>(
             Component component,
             FieldMetadata<TAttribute> metadata,
             string relationshipType
         )
             where TAttribute : BaseRelationalComponentAttribute
         {
-            if (!metadata.attribute.Optional)
+            if (metadata.kind == FieldKind.Single)
             {
-                component.LogError(
-                    $"Unable to find {relationshipType} component of type {metadata.field.FieldType} for field '{metadata.field.Name}'",
-                    stackTrace: false
-                );
-            }
-        }
-
-        /// <summary>
-        /// Assigns null to a single-component field when no matching component was found.
-        /// This ensures the field is explicitly cleared rather than retaining stale references.
-        /// </summary>
-        /// <typeparam name="TAttribute">The relational component attribute type.</typeparam>
-        /// <param name="component">The component whose field will be assigned.</param>
-        /// <param name="metadata">The field metadata containing attribute and accessor information.</param>
-        /// <remarks>
-        /// Call only after <see cref="ShouldSkipAssignment{TAttribute}"/> has allowed assignment.
-        /// Live preassigned values are skipped there; destroyed references are cleared here.
-        /// Arrays, lists, and hash sets are unchanged.
-        /// Call this after <see cref="LogMissingComponentError{TAttribute}"/> to ensure single fields
-        /// are explicitly nulled when no matching component is found.
-        /// </remarks>
-        internal static void AssignNullToSingleField<TAttribute>(
-            Component component,
-            FieldMetadata<TAttribute> metadata
-        )
-            where TAttribute : BaseRelationalComponentAttribute
-        {
-            if (metadata.kind != FieldKind.Single)
-            {
-                return;
+                metadata.SetValue(component, null);
             }
 
-            metadata.SetValue(component, null);
+            if (metadata.attribute.Optional)
+            {
+                return true;
+            }
+
+            // The field name identifies the problem without an expensive stack trace (#564).
+            component.LogError(
+                $"Unable to find {relationshipType} component of type {metadata.field.FieldType} for field '{metadata.field.Name}'",
+                stackTrace: false
+            );
+            return component != null;
         }
 
         internal static void SetEmptyCollection<TAttribute>(
