@@ -1063,6 +1063,19 @@ whenever something downstream wants files rather than sub-assets — a third-par
    **X** / **Y**.
 5. Set **Output Directory**, then click **Extract N Sprite(s)**.
 
+Undo and Redo restore the grid and sort order immediately, even with the source preview closed or
+the overlay off. **Apply Global to All** copies the automatic grid and sheet pivot settings
+before the next repaint. **Find Sprite Sheets** uses saved detection settings for the first
+crop. **Load Config** updates the grid even with the preview closed.
+
+Changing or undoing the global extraction mode preserves selections and pivot overrides on
+sheets that use their own mode. For example, changing automatic detection or padding leaves a
+manual, unpadded grid alone. Undo does not remove PNGs already written by **Extract**.
+
+The window keeps thumbnails for up to 50 sheets. Reopen a sheet to restore its thumbnails. The
+window remembers its sprite selection and pivot overrides, and extracts every selected sheet even
+when its thumbnails are missing.
+
 Scripts and batch jobs can call `SpriteSheetExtractionAPI.Extract` with explicit source and output
 asset paths, a pixel rectangle, normalized pivot, and border. The output folder must already exist
 under `Assets` or a writable local `Packages` path. The API returns extracted and skipped counts
