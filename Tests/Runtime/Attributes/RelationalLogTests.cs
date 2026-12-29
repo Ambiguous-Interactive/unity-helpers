@@ -114,6 +114,58 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
         }
 
         [Test]
+        public void RepairCallbackCanReportAnErrorWithoutAContext(
+            [Values(Detached, Parent, Sibling, Child)] string relation
+        )
+        {
+            Action assign = PrepareHierarchy(relation);
+            if (!WallstopErrorLoggingCompiledIn)
+            {
+                assign();
+                Assert.AreEqual(0, _reports);
+                Assert.IsTrue(ReferenceEquals(null, _probe.single));
+                return;
+            }
+
+            SpriteRenderer replacement = null;
+            SpriteRenderer nested = null;
+            _onError = message =>
+            {
+                if (!message.Contains($"'{nameof(_probe.single)}'", StringComparison.Ordinal))
+                {
+                    return;
+                }
+                replacement = AddMatch(relation);
+                assign();
+                nested = _probe.single;
+                try
+                {
+                    WallstopStudiosLogger.DisableLogging(null);
+                    WallstopStudiosLogger.LogErrorAlways(
+                        $"Repair report for {relation}",
+                        pretty: false,
+                        stackTrace: false
+                    );
+                }
+                finally
+                {
+                    WallstopStudiosLogger.EnableLogging(null);
+                }
+            };
+
+            ExpectError(LogType.Error, $"^Repair report for {relation}$");
+            assign();
+
+            Assert.IsTrue(replacement != null);
+            Assert.AreSame(replacement, nested);
+            Assert.AreSame(replacement, _probe.single);
+            CollectionAssert.AreEqual(new[] { replacement }, _probe.matches);
+            int beforeRetry = _reports;
+            assign();
+            Assert.AreEqual(beforeRetry, _reports);
+        }
+
+        [Test]
         public void DisablingOwnerAllowsLaterFieldsToBind(
             [Values(Detached, Parent, Sibling, Child)] string relation
         )
