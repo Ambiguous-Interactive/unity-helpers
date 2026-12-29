@@ -86,8 +86,10 @@ def classify(changelog: str, current: str) -> Decision:
     for line in re.sub(r"<!--.*?-->", "", visible, flags=re.DOTALL).splitlines():
         if not line.strip():
             continue
-        if line.startswith("### "):
-            section = line[4:].strip()
+        # Markdown headings can start up to three spaces in. Never treat a
+        # deeper or malformed heading as a continuation of a lower bump.
+        if heading := re.fullmatch(r" {0,3}###[ \t]+(.*)", line):
+            section = re.sub(r"[ \t]+#+$", "", heading[1].strip())
         elif entry := re.fullmatch(r"\s*[-*+]\s+(\S.*)", line):
             if section not in LEVELS:
                 name = re.sub(r"[^\w -]", "", section[:80]) or "(missing)"
@@ -96,7 +98,7 @@ def classify(changelog: str, current: str) -> Decision:
                 levels["Breaking"] = 3
             else:
                 levels[section] = LEVELS[section]
-        elif line == line.lstrip() or not levels:
+        elif line == line.lstrip() or line.lstrip().startswith("#") or not levels:
             raise ValueError("Unexpected content in [Unreleased].")
     if not levels:
         return Decision("skip", "No entries in [Unreleased].", current)

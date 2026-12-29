@@ -68,6 +68,10 @@ PRODUCTION = {
         ("### Changed\n* **Breaking:** A", "major", "4.0.0"),
         ("### Changed\n- A **Breaking:** B", "patch", "3.8.1"),
         ("### Fixed\n- A\n### Added\n- B\n### Security\n- C", "minor", TARGET),
+        ("### Fixed\n- A\n\n ### Removed\n- B", "major", "4.0.0"),
+        ("### Fixed\n- A\n\n  ### Added\n- B", "minor", TARGET),
+        ("### Fixed\n- A\n\n   ###\tRemoved ###\n- B", "major", "4.0.0"),
+        (" ### Added\n- A\n  More\n  ### Fixed\n- B", "minor", TARGET),
         ("### Removed\n- A\n### Added\n- B", "major", "4.0.0"),
         ("### Added\n- A\n  More\n### Unknown", "minor", TARGET),
     ],
@@ -87,6 +91,12 @@ def test_changelog_policy(notes: str, bump: str, version: str) -> None:
         "### Added\nUnknown",
         "## [Unreleased]",
         "### Unknown\n- **Breaking:** A",
+        "### Fixed\n- A\n\n ### Unknown\n- B",
+        "### Fixed\n- A\n\n   ### Unknown\n- B",
+        "### Fixed\n- A\n\n    ### Removed\n- B",
+        "### Fixed\n- A\n\n\t### Removed\n- B",
+        "### Fixed\n- A\n\n  ## [Unreleased]\n- B",
+        "### Fixed\n- A\n\n  #### Removed\n- B",
     ],
 )
 def test_ambiguous_notes_block(notes: str) -> None:
