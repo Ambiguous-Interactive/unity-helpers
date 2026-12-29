@@ -1072,6 +1072,38 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.IsFalse(sheet._sprites[1]._isSelected);
         }
 
+        [Test]
+        public void LoadingPivotSettingsKeepsManualSpriteChoices()
+        {
+            string folder = $"{Root}/{nameof(LoadingPivotSettingsKeepsManualSpriteChoices)}";
+            SpriteSheetExtractor window = CreateGridWindow(folder);
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            window._pivotMode = PivotMode.Custom;
+            window._customPivot = new Vector2(0.25f, 0.75f);
+            Assert.IsTrue(window.SaveConfig(sheet));
+            window._pivotMode = PivotMode.Center;
+            sheet._sprites[1]._isSelected = false;
+            SpriteSheetExtractor.SpriteEntryData first = sheet._sprites[0];
+            first._usePivotOverride = true;
+            first._pivotModeOverride = PivotMode.Custom;
+            first._customPivotOverride = new Vector2(0.75f, 0.25f);
+            Assert.IsTrue(sheet._useGlobalSettings);
+
+            Assert.IsTrue(window.LoadConfig(sheet));
+            window.ExtractSelectedSprites();
+
+            Assert.IsFalse(sheet._useGlobalSettings);
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(3));
+            TextureImporter output =
+                AssetImporter.GetAtPath($"{folder}/Sheet_000.png") as TextureImporter;
+            Assert.IsTrue(output != null);
+            Assert.That(output.spritePivot, Is.EqualTo(new Vector2(0.75f, 0.25f)));
+            TextureImporter other =
+                AssetImporter.GetAtPath($"{folder}/Sheet_002.png") as TextureImporter;
+            Assert.IsTrue(other != null);
+            Assert.That(other.spritePivot, Is.EqualTo(new Vector2(0.25f, 0.75f)));
+        }
+
         [TestCase(false, TestName = "SavedGrid.DiscoverThenApply.ExportsSavedCount")]
         [TestCase(true, TestName = "SavedGrid.Reload.ExportsSavedCount")]
         public void SavedGridIsExtractedBeforeRepaint(bool reload)

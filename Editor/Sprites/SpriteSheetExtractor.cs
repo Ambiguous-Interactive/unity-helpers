@@ -2964,20 +2964,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <returns>True if the config was loaded successfully, false otherwise.</returns>
         internal bool LoadConfig(SpriteSheetEntry entry)
         {
-            if (!TryReadConfig(entry))
-            {
-                return false;
-            }
-
-            if (entry._texture != null && IsEntryStale(entry))
-            {
-                SchedulePreviewRegenerationForEntry(entry);
-            }
-            return true;
-        }
-
-        private bool TryReadConfig(SpriteSheetEntry entry)
-        {
             if (entry == null || string.IsNullOrWhiteSpace(entry._assetPath))
             {
                 return false;
@@ -3038,8 +3024,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 // Do not restore cached detections computed under potentially different configuration settings.
                 entry._cachedAlgorithmResult = null;
                 entry._useGlobalSettings = false;
-
-                return true;
             }
             catch (Exception e)
             {
@@ -3049,6 +3033,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 entry._loadedConfig = null;
                 return false;
             }
+
+            // Discovery has no sprite list yet. A reload must update existing crops before extraction.
+            if (entry._sprites != null && entry._texture != null && IsEntryStale(entry))
+            {
+                SchedulePreviewRegenerationForEntry(entry);
+            }
+            return true;
         }
 
         /// <summary>
@@ -3082,7 +3073,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (File.Exists(fullConfigPath))
             {
-                _ = TryReadConfig(entry);
+                _ = LoadConfig(entry);
             }
         }
 
@@ -5294,33 +5285,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         entry._useGlobalSettings
                     );
 
-                    // Seed overrides from effective settings and regenerate to prevent stale per-sheet previews.
-                    bool regeneratedForGlobalToPerSheet = false;
-                    if (previousUseGlobal && !entry._useGlobalSettings)
+                    // Handle the toggle before Load Config can switch the sheet to local settings.
+                    if (previousUseGlobal != entry._useGlobalSettings)
                     {
-                        InitializeOverridesFromGlobal(entry);
+                        if (!entry._useGlobalSettings)
+                        {
+                            InitializeOverridesFromGlobal(entry);
+                        }
 
-                        SchedulePreviewRegenerationForEntry(entry);
-                        regeneratedForGlobalToPerSheet = true;
+                        if (IsEntryStale(entry))
+                        {
+                            SchedulePreviewRegenerationForEntry(entry);
+                        }
                     }
 
                     if (!entry._useGlobalSettings)
                     {
                         DrawPerSheetOverrideFields(entry);
-
                         DrawCopySettingsFromButton(entry);
                     }
 
                     DrawConfigButtons(entry);
-
-                    // Avoid a second regeneration after the global-to-per-sheet transition already scheduled one.
-                    if (
-                        previousUseGlobal != entry._useGlobalSettings
-                        && !regeneratedForGlobalToPerSheet
-                    )
-                    {
-                        SchedulePreviewRegenerationForEntry(entry);
-                    }
                 }
             }
         }
@@ -6977,11 +6962,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 _importMode = importer.spriteImportMode,
                 _isExpanded = false,
                 _isSelected = true,
-                _sprites = new List<SpriteEntryData>(),
             };
 
             // The saved detection settings must describe the very first set of rectangles.
             TryAutoLoadConfig(entry);
+            entry._sprites = new List<SpriteEntryData>();
             RepopulateSpritesForEntryIntoList(entry, entry._sprites);
 
             entry._lastCacheKey = entry.GetBoundsCacheKey(this);
