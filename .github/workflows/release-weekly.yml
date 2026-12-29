@@ -263,6 +263,8 @@ jobs:
           fi
           if [[ "${PR_NUMBER}" =~ ^[1-9][0-9]*$ ]]; then
             PR_NUMBER="[#${PR_NUMBER}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/pull/${PR_NUMBER})"
+          elif [[ "${PREPARE}" =~ ^(failure|cancelled)$ || "${REFRESH}" =~ ^(failure|cancelled)$ ]]; then
+            PR_NUMBER="Check the Release Prepare summary for a verified PR."
           fi
           {
             echo "## Weekly release"

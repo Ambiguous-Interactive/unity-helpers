@@ -1418,6 +1418,7 @@ def test_weekly_job_conditions(
         ("retry", "true", "skipped", "success", "skipped", "", "Dispatched Release Publish", 0),
         ("blocked", "false", "skipped", "skipped", "skipped", "minor", "Blocked", 1),
         ("prepare", "true", "success", "skipped", "failure", "minor", "Blocked", 1),
+        ("prepare", "true", "failure", "skipped", "skipped", "minor", "Blocked", 1),
     ],
 )
 def test_report_runs_the_real_shell(
@@ -1458,11 +1459,16 @@ def test_report_runs_the_real_shell(
             "MERGE": merge,
             "VERSION": TARGET,
             "REASON": "fixture",
-            "PR_NUMBER": "47",
+            "PR_NUMBER": "" if prepare == "failure" else "47",
         },
     )
     assert outcome.returncode == status
     text = summary.read_text(encoding="utf-8")
+    if prepare == "failure":
+        assert "prepare job ended in failure" in text
+        assert "Release Prepare" in text
+        assert "| PR | none |" not in text
+        return
     reason = "merge job ended in failure" if merge == "failure" else "fixture"
     assert all(value in text for value in (action, reason, TARGET, f"{REPO}/pull/47", result))
 
@@ -1477,6 +1483,11 @@ class LocalBranch(Service):
     def request(
         self, endpoint: str, method: str = "GET", body: release.Record | None = None
     ) -> object:
+        if endpoint == "pulls/46":
+            if method == "GET" and self.interrupt == "retarget":
+                return {**self.pulls[0], "base": {"ref": "maintenance"}}
+            if method == "PATCH" and self.interrupt == "close":
+                raise OSError("Could not close the previous PR")
         if endpoint not in {f"git/ref/heads/release/{TARGET}", "pulls", "pulls/47"} and not (
             endpoint.startswith("git/commits/")
         ):
@@ -1836,7 +1847,18 @@ def test_preview_blocks_a_maintainer_commit_on_the_release_branch(
 @pytest.mark.parametrize("major", [False, True])
 @pytest.mark.parametrize(
     "change",
-    ["claim", "failed", "pending", "publication", "publisher", "draft", "main", "unchanged"],
+    [
+        "claim",
+        "failed",
+        "pending",
+        "publication",
+        "publisher",
+        "draft",
+        "main",
+        "retarget",
+        "close",
+        "unchanged",
+    ],
 )
 def test_submit_rechecks_the_plan_after_the_build(
     branch: LocalBranch,
@@ -1856,6 +1878,13 @@ def test_submit_rechecks_the_plan_after_the_build(
     service.runs[branch.main] = [
         workflow_run(path, branch.main) for path in release.REQUIRED_WORKFLOWS
     ]
+    if change in ("retarget", "close"):
+        old = commit_notes(PREPARED, version="3.8.1")
+        branch.pulls = [pull_record(weekly.Pull(46, "3.8.1", old), branch.main)]
+        branch.interrupt = change
+        branch.notes = service.notes
+        branch.runs[branch.main] = service.runs[branch.main]
+        delivery.git("switch", "--detach", branch.main)
     prepared = commit_notes(prepared_notes, version=version)
     first = weekly.decide(service, REPO)
     assert first.action == "prepare"
@@ -1877,12 +1906,15 @@ def test_submit_rechecks_the_plan_after_the_build(
     body = tmp_path / "body.md"
     body.write_text(BODY, encoding="utf-8")
     output = tmp_path / "outputs"
+    summary = tmp_path / "report.md"
     for key, value in {
         **PRODUCTION,
         "BASE_SHA": branch.main,
         "VERSION": version,
         "BUMP": first.bump,
         "PLANNED_HEAD": first.branch_head,
+        "GITHUB_STEP_SUMMARY": str(summary),
+        "GITHUB_SERVER_URL": "https://github.example.invalid",
         "GITHUB_TOKEN": "reader",
         "GITHUB_REPOSITORY": REPO,
         "GITHUB_OUTPUT": str(output),
@@ -1893,6 +1925,8 @@ def test_submit_rechecks_the_plan_after_the_build(
 
     def clients(repo: str, token: str) -> Service:
         assert repo == REPO
+        if change in ("retarget", "close"):
+            return branch
         return {"reader": service, "app": branch}[token]
 
     monkeypatch.setattr(release, "GitHubApi", clients)
@@ -1908,6 +1942,18 @@ def test_submit_rechecks_the_plan_after_the_build(
     assert delivery.main() == 1
     assert not service.writes
     assert not branch.writes
+    if change in ("retarget", "close"):
+        assert [field(p, "number") for p in branch.pulls] == [46, 47]
+        assert output.read_text(encoding="utf-8") == f"pull=47\nhead={prepared}\n"
+        assert f"https://github.example.invalid/{REPO}/pull/47" in summary.read_text(
+            encoding="utf-8"
+        )
+        branch.interrupt = ""
+        monkeypatch.setenv("PLANNED_HEAD", prepared)
+        assert delivery.main() == 0
+        assert branch.writes == [("PATCH", "pulls/46", {"state": "closed"})]
+        assert len(branch.pulls) == 2
+        return
     assert not branch.pulls
     assert not output.exists()
     assert not delivery.git("ls-remote", "--heads", "origin")

@@ -155,6 +155,8 @@ def submit(
     version: str,
     body: str,
     planned_head: str,
+    *,
+    on_verified: Callable[[Pull], None] | None = None,
 ) -> Pull:
     if (
         not matches(release.VERSION, version)
@@ -201,6 +203,8 @@ def submit(
     if opened.head != head or opened.version != version:
         raise ValueError("The opened PR differs from the prepared release.")
     verify_pull(app, repo, opened)
+    if on_verified is not None:
+        on_verified(opened)
     for prior in pulls:
         if prior.number == opened.number:
             continue
@@ -395,6 +399,17 @@ def retry(api: release.Api, repo: str, base: str, version: str, source: str) -> 
     release.dispatch_publication(api, version, source, "main")
 
 
+def report_prepared(pull: Pull) -> None:
+    """Preserve the verified PR even if retiring an obsolete PR fails."""
+    weekly.outputs({"pull": str(pull.number), "head": pull.head})
+    # A failed reusable workflow may not propagate its outputs to the caller.
+    env = os.environ
+    if summary := env.get("GITHUB_STEP_SUMMARY"):
+        url = f"{env['GITHUB_SERVER_URL']}/{env['GITHUB_REPOSITORY']}/pull/{pull.number}"
+        with Path(summary).open("a", encoding="utf-8", newline="\n") as stream:
+            print(f"Verified release {pull.version} in [#{pull.number}]({url}).", file=stream)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("date", "submit", "wait", "merge", "retry"))
@@ -410,7 +425,7 @@ def main() -> int:
         elif args.command == "submit":
             api = release.GitHubApi(repo, env["GITHUB_TOKEN"])
             app = release.GitHubApi(repo, env["APP_TOKEN"])
-            opened = submit(
+            submit(
                 api,
                 app,
                 repo,
@@ -418,8 +433,8 @@ def main() -> int:
                 version,
                 Path(env["PR_BODY"]).read_text(encoding="utf-8"),
                 env["PLANNED_HEAD"],
+                on_verified=report_prepared,
             )
-            weekly.outputs({"pull": str(opened.number), "head": opened.head})
         else:
             api = release.GitHubApi(repo, env["GITHUB_TOKEN"])
             if args.command == "retry":
