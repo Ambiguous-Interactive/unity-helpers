@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
     using UnityEngine;
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Tags;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Tags.Helpers;
     using Object = UnityEngine.Object;
 
@@ -20,6 +21,60 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
         private const string OwnedTag = "Owned";
         private const string OtherTag = "Other";
         private const string InnerTag = "Inner";
+
+        /// <summary>Repeated application and removal reuse warmed tag storage.</summary>
+        [Test]
+        public void RemovingAnEffectWithMultipleTagsAllocatesNothingAfterWarmup()
+        {
+            const int iterations = 32;
+            const int capacity = 256;
+            const int warmup = 8;
+            byte[] retained = null;
+            long control = ProfilerAllocationCounter.Measure(
+                () => retained = new byte[4096],
+                iterations,
+                capacity,
+                warmup
+            );
+            GC.KeepAlive(retained);
+            if (control == 0)
+            {
+                Assert.Ignore("The profiler did not observe retained arrays.");
+            }
+            Assert.LessOrEqual(iterations, control);
+
+            TagHandler tags = CreateTrackedGameObject(
+                    nameof(TagOwnershipSnapshotTests),
+                    typeof(TagHandler)
+                )
+                .GetComponent<TagHandler>();
+            AttributeEffect effect = CreateEffect(OwnedTag);
+            effect.effectTags.Add(OwnedTag);
+            effect.effectTags.Add(OtherTag);
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            int notifications = 0;
+            tags.OnTagRemoved += _ => ++notifications;
+            int removals = 0;
+            void Exercise()
+            {
+                tags.ForceApplyTags(handle);
+                if (tags.ForceRemoveTags(handle))
+                {
+                    ++removals;
+                }
+            }
+
+            long events = ProfilerAllocationCounter.Measure(Exercise, iterations, capacity, warmup);
+            Assert.AreEqual(0, events);
+            Assert.AreEqual(
+                warmup + iterations * ProfilerAllocationCounter.MinimumSampleCount,
+                removals
+            );
+            Assert.AreEqual(2 * removals, notifications);
+            Assert.IsEmpty(tags.GetActiveTags());
+            Assert.IsEmpty(tags.GetHandlesWithTag(OwnedTag));
+            Assert.IsEmpty(tags.GetHandlesWithTag(OtherTag));
+        }
 
         [TestCase(false, false, TestName = "LaterTag.Removal.KeepsDirectReplacement")]
         [TestCase(true, false, TestName = "LaterTag.Removal.KeepsTrackedReplacement")]
