@@ -33,11 +33,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 "Chunk_99999999999999999998",
                 1
             ).SetName("Suffix.TwentyDigits.OrdersNumerically");
+            yield return new TestCaseData("ENTRY10", "eNTRY2", 1).SetName(
+                "Suffix.MixedCasePrefix.OrdersNumerically"
+            );
             // \d matches every Unicode digit; int.Parse accepts only ASCII ones.
             yield return new TestCaseData("Enemy\u0663", "Enemy\u0664", -1).SetName(
                 "Suffix.ArabicIndicDigits.OrdersAsText"
             );
-            // Equal names fall through to object identity; assert ordering rather than object equality.
+            yield return new TestCaseData("Enemy\u0669", "Enemy\u0661\u0660", 1).SetName(
+                "Suffix.ArabicIndicDigits.NineFollowsTenAsText"
+            );
+            yield return new TestCaseData("Item\uFF19", "Item\uFF11\uFF10", 1).SetName(
+                "Suffix.FullWidthDigits.NineFollowsTenAsText"
+            );
             yield return new TestCaseData("Item\uFF13", "Item\uFF14", -1).SetName(
                 "Suffix.FullWidthDigits.OrdersAsText"
             );
@@ -100,6 +108,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 -Math.Sign(comparison),
                 Math.Sign(UnityObjectNameComparer<GameObject>.Instance.Compare(b, a))
             );
+        }
+
+        [TestCase(0, 1, 2)]
+        [TestCase(0, 2, 1)]
+        [TestCase(1, 0, 2)]
+        [TestCase(1, 2, 0)]
+        [TestCase(2, 0, 1)]
+        [TestCase(2, 1, 0)]
+        public void SortByNameKeepsNumberedNamesTogether(int first, int second, int third)
+        {
+            GameObject[] expected = { Create("Entry2"), Create("Entry10"), Create("Entry1Z") };
+            List<GameObject> objects = new() { expected[first], expected[second], expected[third] };
+
+            objects.SortByName();
+
+            for (int i = 0; i < expected.Length; ++i)
+            {
+                Assert.AreSame(expected[i], objects[i], $"Unexpected object at index {i}");
+            }
+        }
+
+        [Test]
+        public void ComparePlacesTwoDestroyedObjectsTogetherWithNull()
+        {
+            GameObject first = Create("First");
+            GameObject second = Create("Second");
+            Object.DestroyImmediate(first); // UNH-SUPPRESS: the destroyed reference is the subject
+            Object.DestroyImmediate(second); // UNH-SUPPRESS: the destroyed reference is the subject
+            UnityObjectNameComparer<GameObject> comparer =
+                UnityObjectNameComparer<GameObject>.Instance;
+
+            Assert.AreEqual(0, comparer.Compare(first, null));
+            Assert.AreEqual(0, comparer.Compare(null, second));
+            Assert.AreEqual(0, comparer.Compare(first, second));
+            Assert.AreEqual(0, comparer.Compare(second, first));
         }
 
         [Test]

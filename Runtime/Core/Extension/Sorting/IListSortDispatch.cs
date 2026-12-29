@@ -163,7 +163,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         }
 
         /// <summary>
-        /// Sorts a list of Unity Objects by their name property in ascending alphabetical order.
+        /// Sorts Unity objects by case-insensitive name prefix and trailing ASCII number.
         /// </summary>
         /// <typeparam name="T">The type of Unity Object.</typeparam>
         /// <param name="inputList">The list to sort.</param>
@@ -177,7 +177,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <see cref="Sort{T, TComparer}(IList{T}, TComparer, SortAlgorithm)"/> and is copied through
         /// one pooled buffer of the list's length and copied back.
         /// </para>
-        /// <para>Edge cases: Empty or single element lists require no sorting. Null objects may cause exceptions depending on comparer.</para>
+        /// <para>A prefix sorts before its numbered variants, so Item, Item2 and Item10 precede Item1Z.</para>
+        /// <para>Null and destroyed entries compare equal and precede live entries.</para>
         /// </remarks>
         public static void SortByName<T>(this IList<T> inputList)
             where T : UnityEngine.Object
