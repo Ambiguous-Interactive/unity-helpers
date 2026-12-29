@@ -22,6 +22,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
     using WallstopStudios.UnityHelpers.Editor.Sprites;
     using WallstopStudios.UnityHelpers.Editor.Utils;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.EditorFramework;
     using PivotMode = WallstopStudios.UnityHelpers.Editor.Sprites.PivotMode;
 
     [TestFixture]
@@ -182,6 +183,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             window.ApplySettings();
         }
 
+        private static void AssertGridBeforeAndAfterRepaint(
+            SpriteSheetExtractor window,
+            SpriteSheetExtractor.SpriteSheetEntry sheet,
+            int columns
+        )
+        {
+            Assert.That(window._gridColumns, Is.EqualTo(columns));
+            Assert.That(sheet._sprites, Has.Count.EqualTo(columns * 2));
+            Assert.That(sheet._sprites[0]._rect, Is.EqualTo(new Rect(0, 32, 64 / columns, 32)));
+            Assert.IsFalse(window.IsEntryStale(sheet));
+            List<SpriteSheetExtractor.SpriteEntryData> before = sheet._sprites;
+            bool painted = false;
+            Assert.IsFalse(
+                TestIMGUIExecutor
+                    .Run(() =>
+                    {
+                        window.DrawSourceTexturePreview(sheet);
+                        painted = painted || Event.current.type == EventType.Repaint;
+                    })
+                    .MoveNext()
+            );
+            Assert.IsTrue(painted);
+            Assert.That(sheet._sprites, Is.SameAs(before));
+            Assert.That(window.GetSortedSprites(sheet), Has.Count.EqualTo(columns * 2));
+        }
+
         [OneTimeSetUp]
         public void OneTimeSetUp()
         {
@@ -215,6 +242,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
         [TearDown]
         public override void TearDown()
         {
+            foreach (UnityEngine.Object tracked in _trackedObjects)
+            {
+                if (tracked is SpriteSheetExtractor window && window != null)
+                {
+                    Undo.ClearUndo(window);
+                }
+            }
             AssetDatabase.DeleteAsset(Output);
             AssetDatabase.DeleteAsset(Prefab);
             AssetDatabase.DeleteAsset(SecondPrefab);
@@ -842,6 +876,76 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
         }
 
         [Test]
+        public void AllSelectedSheetsAreExtractedBeyondThePreviewLimit()
+        {
+            const int sheetCount = 54;
+            string folder = $"{Root}/{nameof(AllSelectedSheetsAreExtractedBeyondThePreviewLimit)}";
+            string inputs = $"{folder}/Sheets";
+            EnsureFolderStatic(inputs);
+            List<string> expected = new();
+            for (int index = 0; index < sheetCount; ++index)
+            {
+                string stem = $"Sheet{index:D2}";
+                Assert.IsTrue(AssetDatabase.CopyAsset(Source, $"{inputs}/{stem}.png"));
+                expected.Add($"{stem}_000.png");
+                expected.Add($"{stem}_001.png");
+            }
+
+            SpriteSheetExtractor window = CreateWindow(folder);
+            window._inputDirectories = new List<UnityEngine.Object>
+            {
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(inputs),
+            };
+            window._extractionMode = SpriteSheetExtractor.ExtractionMode.GridBased;
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Manual;
+            window._gridColumns = 2;
+            window._gridRows = 1;
+            window.DiscoverSpriteSheets(generatePreviews: true);
+
+            Assert.That(window._discoveredSheets, Has.Count.EqualTo(sheetCount));
+            Assert.That(
+                window._discoveredSheets.FindAll(entry =>
+                    entry._sprites[0]._previewTexture != null
+                ),
+                Has.Count.EqualTo(50)
+            );
+            SpriteSheetExtractor.SpriteSheetEntry first = window._discoveredSheets[0];
+            Assert.IsTrue(first._sprites[0]._previewTexture != null);
+            first._sprites[0]._usePivotOverride = true;
+            first._sprites[0]._pivotModeOverride = PivotMode.Custom;
+            first._sprites[0]._customPivotOverride = new Vector2(0.25f, 0.75f);
+            first._sprites[1]._isSelected = false;
+            first._lastAccessTime = long.MinValue;
+            Texture2D dropped = first._sprites[0]._previewTexture;
+            string prefix = Path.GetFileNameWithoutExtension(first._assetPath);
+            Assert.IsTrue(expected.Remove($"{prefix}_001.png"));
+            window._previewSizeMode = SpriteSheetExtractor.PreviewSizeMode.Size24;
+            window.RegeneratePreviewTexturesOnly();
+            Assert.IsTrue(first._sprites[0]._previewTexture == null);
+            Assert.IsTrue(dropped == null);
+            Assert.IsFalse(first._sprites[1]._isSelected);
+
+            window.ExtractSelectedSprites();
+
+            string[] files = Directory.GetFiles(ToFullPath(folder), "*.png");
+            Assert.That(Array.ConvertAll(files, Path.GetFileName), Is.EquivalentTo(expected));
+            foreach (string name in expected)
+            {
+                string path = $"{folder}/{name}";
+                Color32[] pixels = ReadPixels(path, out int width, out int height);
+                Assert.That(new[] { width, height }, Is.EqualTo(new[] { 1, 2 }), path);
+                Color32[] crop = name.EndsWith("_000.png", StringComparison.Ordinal)
+                    ? new[] { new Color32(255, 0, 0, 255), new Color32(0, 0, 255, 255) }
+                    : new[] { new Color32(0, 255, 0, 255), new Color32(255, 255, 255, 255) };
+                Assert.That(pixels, Is.EqualTo(crop), path);
+            }
+            TextureImporter output =
+                AssetImporter.GetAtPath($"{folder}/{prefix}_000.png") as TextureImporter;
+            Assert.IsTrue(output != null);
+            Assert.That(output.spritePivot, Is.EqualTo(new Vector2(0.25f, 0.75f)));
+        }
+
+        [Test]
         public void SelectedSheetWithoutSpritesIsNamed()
         {
             string folder = $"{Root}/{nameof(SelectedSheetWithoutSpritesIsNamed)}";
@@ -917,6 +1021,85 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             );
         }
 
+        [TestCase(false, TestName = "ApplyGlobal.ExpectedCount")]
+        [TestCase(true, TestName = "ApplyGlobal.AutomaticGrid")]
+        public void ApplyingGlobalSettingsReplacesDormantGridAndPivotOverrides(
+            bool differentAlgorithm
+        )
+        {
+            string folder =
+                $"{Root}/{nameof(ApplyingGlobalSettingsReplacesDormantGridAndPivotOverrides)}_{differentAlgorithm}";
+            SpriteSheetExtractor window = CreateGridWindow(folder);
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            sheet._sourcePreviewExpanded = false;
+            window._showOverlay = false;
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Auto;
+            window._autoDetectionAlgorithm = differentAlgorithm
+                ? AutoDetectionAlgorithm.BoundaryScoring
+                : AutoDetectionAlgorithm.UniformGrid;
+            window._expectedSpriteCountHint = 4;
+            window._snapToTextureDivisor = false;
+            window._pivotMode = PivotMode.Center;
+            sheet._useGlobalSettings = false;
+            window.InitializeOverridesFromGlobal(sheet);
+
+            sheet._useGlobalSettings = true;
+            window._autoDetectionAlgorithm = AutoDetectionAlgorithm.UniformGrid;
+            window._expectedSpriteCountHint = 16;
+            window._snapToTextureDivisor = true;
+            window._pivotMode = PivotMode.Custom;
+            window._customPivot = new Vector2(0.25f, 0.75f);
+            window.CheckAndRegenerateIfNeeded(sheet);
+            Assert.That(sheet._sprites, Has.Count.EqualTo(16));
+
+            window.ApplyGlobalSettingsToAll();
+            window.ExtractSelectedSprites();
+
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(16));
+            string path = $"{folder}/Sheet_000.png";
+            _ = ReadPixels(path, out int width, out int height);
+            Assert.That(new[] { width, height }, Is.EqualTo(new[] { 16, 16 }));
+            TextureImporter output = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(output != null);
+            Assert.That(output.spritePivot, Is.EqualTo(window._customPivot));
+            Assert.IsFalse(sheet._useGlobalSettings);
+            Assert.That(
+                sheet._autoDetectionAlgorithmOverride,
+                Is.EqualTo(window._autoDetectionAlgorithm)
+            );
+            Assert.That(sheet._expectedSpriteCountOverride, Is.EqualTo(16));
+            Assert.That(sheet._snapToTextureDivisorOverride, Is.True);
+            Assert.IsFalse(window.IsEntryStale(sheet));
+        }
+
+        [Test]
+        public void ApplyingGlobalSettingsUsesTheCopiedGridBeforeRepaint()
+        {
+            string folder =
+                $"{Root}/{nameof(ApplyingGlobalSettingsUsesTheCopiedGridBeforeRepaint)}";
+            SpriteSheetExtractor window = CreateGridWindow(folder, columns: 4);
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            window.InitializeOverridesFromGlobal(sheet);
+            sheet._useGlobalSettings = false;
+            sheet._sourcePreviewExpanded = false;
+            window._gridColumns = 2;
+            Assert.That(sheet._sprites, Has.Count.EqualTo(8));
+
+            window.ApplyGlobalSettingsToAll();
+            window.ExtractSelectedSprites();
+
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(4));
+            _ = ReadPixels($"{folder}/Sheet_000.png", out int width, out int height);
+            Assert.That(new[] { width, height }, Is.EqualTo(new[] { 32, 32 }));
+            Assert.IsFalse(window.IsEntryStale(sheet));
+
+            SpriteSheetExtractor.SpriteEntryData first = sheet._sprites[0];
+            first._isSelected = false;
+            window.ApplyGlobalSettingsToAll();
+            Assert.That(sheet._sprites[0], Is.SameAs(first));
+            Assert.IsFalse(sheet._sprites[0]._isSelected);
+        }
+
         [TestCase(1, 1, false, TestName = "EditedGrid.SameValue.KeepsSpriteChoices")]
         [TestCase(1, 0, false, TestName = "EditedGrid.ClampedToSameValue.KeepsSpriteChoices")]
         [TestCase(2, 4, true, TestName = "EditedGrid.SheetWithOwnSettings.KeepsSpriteChoices")]
@@ -954,10 +1137,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             SpriteSheetExtractor.SpriteSheetEntry entry = window._discoveredSheets[0];
             entry._useGlobalSettings = false;
             entry._pivotModeOverride = PivotMode.Custom;
+            Undo.IncrementCurrentGroup();
 
             EditSetting(window, nameof(SpriteSheetExtractor._gridColumns), 4);
 
             Assert.IsFalse(window.IsEntryStale(entry));
+            Assert.That(entry._sprites, Has.Count.EqualTo(8));
+            Assert.That(entry._pivotModeOverride, Is.EqualTo(PivotMode.Custom));
+
+            Undo.PerformUndo();
+            Assert.That(entry._sprites, Has.Count.EqualTo(4));
+            Assert.That(entry._pivotModeOverride, Is.EqualTo(PivotMode.Custom));
+            Undo.PerformRedo();
             Assert.That(entry._sprites, Has.Count.EqualTo(8));
             Assert.That(entry._pivotModeOverride, Is.EqualTo(PivotMode.Custom));
         }
@@ -975,6 +1166,177 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
 
             Undo.PerformUndo();
             Assert.That(window._gridColumns, Is.EqualTo(2));
+            window.ExtractSelectedSprites();
+            string folder = $"{Root}/{nameof(EditedGridIsOneUndoStep)}";
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(4));
+            _ = ReadPixels($"{folder}/Sheet_000.png", out int width, out int height);
+            Assert.That(new[] { width, height }, Is.EqualTo(new[] { 32, 32 }));
+        }
+
+        [TestCase(false, false, TestName = "GridUndo.HiddenPreview.OverlayOff")]
+        [TestCase(false, true, TestName = "GridUndo.HiddenPreview.OverlayOn")]
+        [TestCase(true, false, TestName = "GridUndo.OpenPreview.OverlayOff")]
+        [TestCase(true, true, TestName = "GridUndo.OpenPreview.OverlayOn")]
+        public void UndoAndRedoRebuildTheGridBeforeRepaint(bool expanded, bool overlay)
+        {
+            string folder =
+                $"{Root}/{nameof(UndoAndRedoRebuildTheGridBeforeRepaint)}{expanded}{overlay}";
+            SpriteSheetExtractor window = CreateGridWindow(folder);
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            window._showOverlay = overlay;
+            sheet._sourcePreviewExpanded = expanded;
+            SpriteSheetExtractor.SpriteSheetEntry independent = SheetEntry(
+                sheet._assetPath,
+                new Rect(0, 0, 32, 32)
+            );
+            independent._texture = sheet._texture;
+            independent._isSelected = false;
+            window.InitializeOverridesFromGlobal(independent);
+            independent._useGlobalSettings = false;
+            independent._lastCacheKey = window.GetBoundsCacheKey(independent);
+            List<SpriteSheetExtractor.SpriteEntryData> choices = independent._sprites;
+            choices[0]._isSelected = false;
+            window._discoveredSheets.Add(independent);
+            Undo.IncrementCurrentGroup();
+
+            EditSetting(window, nameof(SpriteSheetExtractor._gridColumns), 4);
+            AssertGridBeforeAndAfterRepaint(window, sheet, 4);
+            Undo.PerformUndo();
+            AssertGridFiles(window, folder, "Undo", 2);
+            AssertGridBeforeAndAfterRepaint(window, sheet, 2);
+            Undo.PerformRedo();
+            AssertGridFiles(window, folder, "Redo", 4);
+            AssertGridBeforeAndAfterRepaint(window, sheet, 4);
+            Assert.That(independent._sprites, Is.SameAs(choices));
+            Assert.IsFalse(choices[0]._isSelected);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EditingTheGlobalModePreservesIndependentSpriteChoices(bool resize)
+        {
+            SpriteSheetExtractor window = CreateGridWindow(
+                $"{Root}/{nameof(EditingTheGlobalModePreservesIndependentSpriteChoices)}{resize}"
+            );
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            sheet._isExpanded = false;
+            window._paddingLeft = 4;
+            SpriteSheetExtractor.SpriteSheetEntry independent = SheetEntry(
+                sheet._assetPath,
+                new Rect(0, 32, 32, 32)
+            );
+            independent._texture = sheet._texture;
+            independent._isExpanded = false;
+            window.InitializeOverridesFromGlobal(independent);
+            independent._useGlobalSettings = false;
+            independent._lastCacheKey = window.GetBoundsCacheKey(independent);
+            window._discoveredSheets.Add(independent);
+            SpriteSheetExtractor.SpriteEntryData choice = independent._sprites[0];
+            choice._isSelected = false;
+            choice._usePivotOverride = true;
+            choice._pivotModeOverride = PivotMode.Custom;
+            choice._customPivotOverride = new Vector2(0.25f, 0.75f);
+
+            Undo.IncrementCurrentGroup();
+            window._serializedObject.Update();
+            window
+                ._serializedObject.FindProperty(nameof(SpriteSheetExtractor._extractionMode))
+                .intValue = (int)SpriteSheetExtractor.ExtractionMode.PaddedGrid;
+            if (resize)
+            {
+                window
+                    ._serializedObject.FindProperty(nameof(SpriteSheetExtractor._previewSizeMode))
+                    .intValue = (int)SpriteSheetExtractor.PreviewSizeMode.Size24;
+            }
+
+            PaintAndCheck(4);
+            Undo.PerformUndo();
+            window._serializedObject.Update();
+            PaintAndCheck(0);
+            Undo.PerformRedo();
+            window._serializedObject.Update();
+            PaintAndCheck(4);
+
+            void PaintAndCheck(int padding)
+            {
+                Assert.IsFalse(TestIMGUIExecutor.Run(window.DrawPreviewSection).MoveNext());
+                window.ApplySettings();
+                // Run only the callbacks scheduled by this window.
+                if (EditorApplication.delayCall != null)
+                {
+                    foreach (Delegate callback in EditorApplication.delayCall.GetInvocationList())
+                    {
+                        if (ReferenceEquals(callback.Target, window))
+                        {
+                            EditorApplication.CallbackFunction refresh =
+                                (EditorApplication.CallbackFunction)callback;
+                            EditorApplication.delayCall -= refresh;
+                            refresh();
+                        }
+                    }
+                }
+                Assert.IsFalse(window._previewRegenerationScheduled);
+                Assert.That(
+                    sheet._sprites[0]._rect,
+                    Is.EqualTo(new Rect(padding, 32, 32 - padding, 32))
+                );
+                Assert.That(independent._sprites[0], Is.SameAs(choice));
+                Assert.IsFalse(choice._isSelected);
+                Assert.IsTrue(choice._usePivotOverride);
+                Assert.That(choice._customPivotOverride, Is.EqualTo(new Vector2(0.25f, 0.75f)));
+                if (resize)
+                {
+                    Assert.That(choice._previewTexture.width, Is.EqualTo(padding == 0 ? 32 : 24));
+                }
+            }
+        }
+
+        [Test]
+        public void UndoAndRedoRestoreTheSortOrderBeforeRepaint()
+        {
+            SpriteSheetExtractor window = CreateGridWindow(
+                $"{Root}/{nameof(UndoAndRedoRestoreTheSortOrderBeforeRepaint)}"
+            );
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            List<SpriteSheetExtractor.SpriteEntryData> original = sheet._sprites;
+            Assert.That(window.GetSortedSprites(sheet)[0], Is.SameAs(original[0]));
+            Undo.IncrementCurrentGroup();
+            window._serializedObject.Update();
+            window._serializedObject.FindProperty(nameof(SpriteSheetExtractor._sortMode)).intValue =
+                (int)SpriteSheetExtractor.SortMode.Reversed;
+            window.ApplySettings();
+            Assert.That(window.GetSortedSprites(sheet)[0], Is.SameAs(original[3]));
+
+            Undo.PerformUndo();
+            Assert.That(window.GetSortedSprites(sheet)[0], Is.SameAs(original[0]));
+            Undo.PerformRedo();
+            Assert.That(window.GetSortedSprites(sheet)[0], Is.SameAs(original[3]));
+            Assert.That(sheet._sprites, Is.SameAs(original));
+        }
+
+        [Test]
+        public void UndoingANameChangeDoesNotRebuildTheGrid()
+        {
+            SpriteSheetExtractor window = CreateGridWindow(
+                $"{Root}/{nameof(UndoingANameChangeDoesNotRebuildTheGrid)}"
+            );
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            List<SpriteSheetExtractor.SpriteEntryData> choices = sheet._sprites;
+            choices[0]._isSelected = false;
+            window.InvalidateEntry(sheet);
+            Undo.IncrementCurrentGroup();
+            window._serializedObject.Update();
+            window
+                ._serializedObject.FindProperty(nameof(SpriteSheetExtractor._namingPrefix))
+                .stringValue = "Changed";
+            window.ApplySettings();
+
+            Undo.PerformUndo();
+
+            Assert.That(window._namingPrefix, Is.Not.EqualTo("Changed"));
+            Assert.That(sheet._sprites, Is.SameAs(choices));
+            Assert.IsTrue(sheet._needsRegeneration);
+            Assert.IsFalse(choices[0]._isSelected);
         }
 
         [Test]
@@ -2533,6 +2895,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
 
             Assert.That(result.Errors, Is.Not.Empty);
             Assert.That(result.ModifiedAssets, Is.Zero);
+        }
+
+        private void AssertGridFiles(
+            SpriteSheetExtractor window,
+            string folder,
+            string prefix,
+            int columns
+        )
+        {
+            window._namingPrefix = prefix;
+            window.ExtractSelectedSprites();
+
+            string[] files = Directory.GetFiles(ToFullPath(folder), $"{prefix}_*.png");
+            Assert.That(files, Has.Length.EqualTo(columns * 2));
+            int cellWidth = 64 / columns;
+            for (int index = 0; index < files.Length; ++index)
+            {
+                string path = $"{folder}/{prefix}_{index:D3}.png";
+                Color32[] pixels = ReadPixels(path, out int width, out int height);
+                Assert.That(width, Is.EqualTo(cellWidth), path);
+                Assert.That(height, Is.EqualTo(32), path);
+                int x = index % columns * cellWidth;
+                int y = index < columns ? 32 : 0;
+                Assert.That(
+                    pixels[0],
+                    Is.EqualTo(new Color32((byte)(2 * x), (byte)(2 * y), 90, 255)),
+                    path
+                );
+            }
         }
 
         private string CreateSheet(string path, Color32 color)

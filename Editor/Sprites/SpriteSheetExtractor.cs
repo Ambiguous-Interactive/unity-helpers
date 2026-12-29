@@ -65,7 +65,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private const float MinimumBoundaryScore = 0.15f;
 
         /// <summary>
-        /// Maximum number of entries to keep fully cached with sprites.
+        /// Maximum number of sheets with preview textures.
         /// Entries beyond this limit are evicted using LRU policy.
         /// </summary>
         private const int MaxCachedEntries = 50;
@@ -287,12 +287,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private string _regexError;
         private string _lastValidatedRegex;
 
-        private SortMode _lastSortMode;
-        private List<SpriteEntryData> _cachedSortedSprites;
-        private List<SpriteEntryData> _lastSpritesSource;
+        private int _lastGlobalSettingsKey;
 
         private PreviewSizeMode _lastPreviewSizeMode;
-        private ExtractionMode _lastExtractionMode;
         private bool _lastShowOverlay;
 
         // Only the last sheet that was read, because many large sheets would fill the memory.
@@ -1882,10 +1879,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 entry._paddingBottomOverride = _paddingBottom;
                 entry._alphaThresholdOverride = _alphaThreshold;
                 entry._showOverlayOverride = _showOverlay;
+                entry._pivotModeOverride = _pivotMode;
+                entry._customPivotOverride = _customPivot;
+                entry._autoDetectionAlgorithmOverride = _autoDetectionAlgorithm;
+                entry._expectedSpriteCountOverride = _expectedSpriteCountHint;
+                entry._snapToTextureDivisorOverride = _snapToTextureDivisor;
                 entry._usePivotMarkerColorOverride = false;
                 entry._pivotMarkerColorOverride = _pivotMarkerColor;
             }
 
+            RegenerateEntriesUsingGlobalSettings();
             Repaint();
         }
 
@@ -1998,16 +2001,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (entry._sprites != null)
             {
-                ClearSprites(entry._sprites);
+                entry.InvalidateSort();
+                DestroyPreviews(entry._sprites);
+                entry._sprites.Clear();
             }
             else
             {
                 entry._sprites = new List<SpriteEntryData>();
             }
 
-            RepopulateSpritesForEntryIntoList(entry, entry._sprites);
-            // A repaint during a reimport can sort the list before it is complete.
-            _lastSpritesSource = null;
+            try
+            {
+                RepopulateSpritesForEntryIntoList(entry, entry._sprites);
+            }
+            finally
+            {
+                // A repaint during a reimport can sort the list before it is complete.
+                entry.InvalidateSort();
+            }
         }
 
         /// <summary>
@@ -3111,6 +3122,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
+            // A nested repaint must leave stale sheets for the active preview rebuild.
+            if (_regenerationInProgress && IsEntryStale(entry))
+            {
+                return;
+            }
+
             CheckAndRegenerateIfNeeded(entry);
 
             if (entry._sprites == null || entry._sprites.Count == 0)
@@ -3266,8 +3283,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 _discoveredSheets.Add(entry);
                 if (generatePreviews)
                 {
-                    // Before the next sheet, while the pixels of this one are still at hand.
-                    GeneratePreviewTextures(entry);
+                    if (_discoveredSheets.Count <= MaxCachedEntries)
+                    {
+                        // Before the next sheet, while the pixels of this one are still at hand.
+                        GeneratePreviewTextures(entry);
+                    }
+                    else
+                    {
+                        entry._lastAccessTime = 0;
+                    }
                 }
             }
 
@@ -3276,7 +3300,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>
-        /// Generates preview textures for all sprite sheet entries in a batch operation.
+        /// Refreshes the most recently used sheets within the preview texture budget.
         /// </summary>
         /// <param name="entries">The list of sprite sheet entries to generate previews for.</param>
         /// <remarks>
@@ -3300,9 +3324,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 this.Log($"GenerateAllPreviewTexturesInBatch: START with {entries.Count} entries");
             }
+            using PooledResource<HashSet<SpriteSheetEntry>> previewLease =
+                Buffers<SpriteSheetEntry>.HashSet.Get(out HashSet<SpriteSheetEntry> recent);
+            ReservePreviewSlots(entries, recent);
             foreach (SpriteSheetEntry entry in entries)
             {
-                GeneratePreviewTextures(entry);
+                if (entries.Count <= MaxCachedEntries || recent.Contains(entry))
+                {
+                    GeneratePreviewTextures(entry);
+                }
             }
 
             if (DiagnosticsEnabled)
@@ -3312,12 +3342,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>
-        /// Regenerates preview textures for all discovered sprite sheets, including repopulating sprites.
+        /// Repopulates every discovered sheet and refreshes its previews within the texture budget.
         /// </summary>
         /// <remarks>
-        /// Called when extraction mode changes, which requires repopulating the sprite list
-        /// in addition to regenerating preview thumbnails. Uses batch processing to minimize
-        /// reimport operations. For preview size changes only, use <see cref="RegeneratePreviewTexturesOnly"/>.
+        /// For preview size changes only, use <see cref="RegeneratePreviewTexturesOnly"/>.
         /// </remarks>
         internal void RegenerateAllPreviewTextures()
         {
@@ -3348,6 +3376,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             _regenerationInProgress = true;
             try
             {
+                using PooledResource<HashSet<SpriteSheetEntry>> previewLease =
+                    Buffers<SpriteSheetEntry>.HashSet.Get(out HashSet<SpriteSheetEntry> recent);
+                ReservePreviewSlots(_discoveredSheets, recent);
                 using PooledResource<List<Texture2D>> oldTexturesLease =
                     Buffers<Texture2D>.List.Get(out List<Texture2D> oldTextures);
                 try
@@ -3372,11 +3403,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         }
 
                         RepopulateSpritesForEntry(entry);
-                        GeneratePreviewTextures(entry);
-
+                        if (_discoveredSheets.Count <= MaxCachedEntries || recent.Contains(entry))
+                        {
+                            GeneratePreviewTextures(entry);
+                        }
                         entry._needsRegeneration = false;
                         entry._lastCacheKey = entry.GetBoundsCacheKey(this);
-                        entry._lastAccessTime = DateTime.UtcNow.Ticks;
                     }
                 }
                 finally
@@ -3681,7 +3713,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     continue;
                 }
 
-                List<SpriteEntryData> sortedSprites = GetSortedSprites(entry._sprites);
+                List<SpriteEntryData> sortedSprites = GetSortedSprites(entry);
                 string prefix = string.IsNullOrWhiteSpace(_namingPrefix)
                     ? Path.GetFileNameWithoutExtension(entry._assetPath)
                     : _namingPrefix;
@@ -3876,7 +3908,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
 
                     Object[] originalSprites = AssetDatabase.LoadAllAssetsAtPath(entry._assetPath);
-                    List<SpriteEntryData> sortedSprites = GetSortedSprites(entry._sprites);
+                    List<SpriteEntryData> sortedSprites = GetSortedSprites(entry);
                     for (int j = 0; j < sortedSprites.Count; ++j)
                     {
                         SpriteEntryData spriteData = sortedSprites[j];
@@ -4038,14 +4070,238 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         // Fields keep their old values until the edits are applied, so sheets are refreshed after that.
         internal void ApplySettings()
         {
-            _serializedObject.ApplyModifiedProperties();
+            ExtractionMode previousMode = _extractionMode;
+            bool changed = _serializedObject.ApplyModifiedProperties();
             ClampSettings();
 
-            if (_globalSettingsEdited)
+            // A full rebuild would discard choices on sheets with independent settings.
+            bool refreshBounds = _globalSettingsEdited || previousMode != _extractionMode;
+
+            if (changed || refreshBounds)
+            {
+                _lastGlobalSettingsKey = GetBoundsCacheKeyStatic(this, null);
+            }
+
+            if (refreshBounds)
             {
                 _globalSettingsEdited = false;
                 RegenerateEntriesUsingGlobalSettings();
             }
+        }
+
+        internal void ShowSheetPreviews(SpriteSheetEntry entry)
+        {
+            entry._lastAccessTime = DateTime.UtcNow.Ticks;
+            if (!HasPreview(entry))
+            {
+                // Reopening an evicted sheet must keep its selections and pivot overrides.
+                GeneratePreviewTextures(entry);
+                CheckAndEvictLRUCache();
+            }
+        }
+
+        internal void DrawPreviewSection()
+        {
+            if (_discoveredSheets == null || _discoveredSheets.Count == 0)
+            {
+                if (_discoveredSheets != null)
+                {
+                    EditorGUILayout.LabelField(
+                        "No sprite sheets found in selected directories.",
+                        EditorStyles.label
+                    );
+                }
+                return;
+            }
+
+            EditorGUILayout.LabelField(
+                $"Found {_discoveredSheets.Count} sprite sheet(s)",
+                EditorStyles.boldLabel
+            );
+
+            DrawBulkActions();
+
+            EditorGUILayout.PropertyField(
+                _sortModeProperty,
+                new GUIContent("Sort Mode", "How to sort sprites within each sheet for extraction.")
+            );
+
+            EditorGUILayout.PropertyField(
+                _previewSizeModeProperty,
+                new GUIContent(
+                    "Preview Size",
+                    "Size of sprite preview thumbnails. RealSize uses actual sprite dimensions."
+                )
+            );
+
+            // SerializedProperties hold edits before ApplyModifiedProperties updates the backing fields.
+            PreviewSizeMode currentPreviewSizeMode = (PreviewSizeMode)
+                _previewSizeModeProperty.enumValueIndex;
+            if (_lastPreviewSizeMode != currentPreviewSizeMode && !_previewRegenerationScheduled)
+            {
+                _lastPreviewSizeMode = currentPreviewSizeMode;
+                _previewRegenerationScheduled = true;
+                EditorApplication.delayCall += RegeneratePreviewTexturesOnly;
+            }
+
+            EditorGUILayout.PropertyField(
+                _showOverlayProperty,
+                new GUIContent(
+                    "Show Overlay",
+                    "Default setting for displaying sprite bounds outline on source texture previews. Can be overridden per-sheet."
+                )
+            );
+            // Read the pending serialized toggle; its backing field updates only after ApplyModifiedProperties.
+            if (_lastShowOverlay != _showOverlayProperty.boolValue)
+            {
+                _lastShowOverlay = _showOverlayProperty.boolValue;
+                Repaint();
+            }
+            if (_showOverlayProperty.boolValue)
+            {
+                EditorGUILayout.PropertyField(
+                    _overlayColorProperty,
+                    new GUIContent("Overlay Color", "Color of the overlay lines.")
+                );
+            }
+
+            EditorGUILayout.PropertyField(
+                _pivotMarkerColorProperty,
+                new GUIContent("Pivot Marker Color", "Color for pivot position crosshairs.")
+            );
+
+            _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition);
+            try
+            {
+                foreach (
+                    WallstopStudios.UnityHelpers.Editor.Sprites.SpriteSheetExtractor.SpriteSheetEntry discoveredSheetsElement in _discoveredSheets
+                )
+                {
+                    DrawSpriteSheetEntry(discoveredSheetsElement);
+                }
+            }
+            finally
+            {
+                EditorGUILayout.EndScrollView();
+            }
+        }
+
+        internal void DrawSourceTexturePreview(SpriteSheetEntry entry)
+        {
+            entry._sourcePreviewExpanded = EditorGUILayout.Foldout(
+                entry._sourcePreviewExpanded,
+                "Source Texture Preview",
+                true
+            );
+
+            if (!entry._sourcePreviewExpanded)
+            {
+                return;
+            }
+
+            if (entry._texture == null)
+            {
+                EditorGUILayout.LabelField("Texture not available.", EditorStyles.miniLabel);
+                return;
+            }
+
+            entry._editPivotsMode = EditorGUILayout.Toggle(
+                new GUIContent(
+                    "Edit Pivots",
+                    "Click empty area: Set sheet pivot | Click sprite: Set sprite pivot | Drag marker: Fine-tune"
+                ),
+                entry._editPivotsMode
+            );
+
+            if (entry._editPivotsMode)
+            {
+                EditorGUILayout.HelpBox(
+                    "Click empty area: Set sheet pivot | Click sprite: Set sprite pivot | Drag marker: Fine-tune",
+                    MessageType.Info
+                );
+            }
+
+            int textureWidth = entry._texture.width;
+            int textureHeight = entry._texture.height;
+
+            float maxPreviewWidth = EditorGUIUtility.currentViewWidth - 50;
+            float maxPreviewHeight = 200;
+            float scale = Mathf.Min(
+                maxPreviewWidth / textureWidth,
+                maxPreviewHeight / textureHeight
+            );
+            scale = Mathf.Min(scale, 1f);
+
+            float displayWidth = textureWidth * scale;
+            float displayHeight = textureHeight * scale;
+
+            Rect previewRect = GUILayoutUtility.GetRect(displayWidth, displayHeight);
+
+            bool isStale = IsEntryStale(entry);
+
+            Color previousColor = GUI.color;
+            if (isStale)
+            {
+                GUI.color = new Color(1f, 1f, 1f, 0.5f);
+            }
+
+            GUI.DrawTexture(previewRect, entry._texture, ScaleMode.ScaleToFit);
+
+            if (isStale)
+            {
+                GUI.color = previousColor;
+                GUIStyle centerStyle = new GUIStyle(EditorStyles.boldLabel)
+                {
+                    alignment = TextAnchor.MiddleCenter,
+                    normal = { textColor = new Color(1f, 0.8f, 0f, 0.9f) },
+                };
+                GUI.Label(previewRect, "Regenerating...", centerStyle);
+            }
+
+            bool effectiveShowOverlay = GetEffectiveShowOverlay(entry);
+            if (effectiveShowOverlay)
+            {
+                if (entry._sprites != null && 0 < entry._sprites.Count)
+                {
+                    DrawSpriteBoundsOverlay(
+                        previewRect,
+                        entry._texture.width,
+                        entry._texture.height,
+                        scale,
+                        entry
+                    );
+                }
+                else
+                {
+                    DrawGridOverlayFromSettings(
+                        previewRect,
+                        textureWidth,
+                        textureHeight,
+                        scale,
+                        entry
+                    );
+                }
+            }
+
+            if (entry._editPivotsMode)
+            {
+                Rect textureRect = CalculateTextureRectWithinPreview(
+                    previewRect,
+                    textureWidth,
+                    textureHeight,
+                    scale
+                );
+
+                HandlePivotEditingEvents(entry, textureRect, textureHeight, scale);
+                DrawSheetLevelPivotMarker(entry, textureRect);
+            }
+        }
+
+        internal List<SpriteEntryData> GetSortedSprites(SpriteSheetEntry entry)
+        {
+            // A pending sort edit is visible here before ApplyModifiedProperties updates the field.
+            SortMode sortMode = (SortMode)_sortModeProperty.enumValueIndex;
+            return entry.GetSortedSprites(sortMode);
         }
 
         private void BindSerializedState()
@@ -4140,22 +4396,46 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             BindSerializedState();
 
             _lastPreviewSizeMode = _previewSizeMode;
-            _lastExtractionMode = _extractionMode;
             _lastShowOverlay = _showOverlay;
 
             float defaultPosition =
                 0 < position.height ? position.height * DefaultSplitterRatio : 300f;
             _splitterPosition = EditorPrefs.GetFloat(SplitterPositionPrefsKey, defaultPosition);
 
+            _lastGlobalSettingsKey = GetBoundsCacheKeyStatic(this, null);
+            Undo.undoRedoPerformed += OnUndoRedo;
             EditorApplication.update += OnEditorUpdate;
+        }
+
+        private void OnUndoRedo()
+        {
+            if (!this || _serializedObject == null)
+            {
+                return;
+            }
+
+            if (_lastGlobalSettingsKey == GetBoundsCacheKeyStatic(this, null))
+            {
+                // Extraction can read the sort property before the next OnGUI.
+                if (_serializedObject.UpdateIfRequiredOrScript())
+                {
+                    Repaint();
+                }
+                return;
+            }
+
+            ClampSettings();
+            _lastGlobalSettingsKey = GetBoundsCacheKeyStatic(this, null);
+            _serializedObject.Update();
+            RegenerateEntriesUsingGlobalSettings();
+            Repaint();
         }
 
         private void OnDisable()
         {
+            Undo.undoRedoPerformed -= OnUndoRedo;
             EditorApplication.update -= OnEditorUpdate;
             CleanupPreviewTextures();
-            _cachedSortedSprites = null;
-            _lastSpritesSource = null;
             _isDraggingSplitter = false;
             ReleaseSerializedState();
         }
@@ -4715,104 +4995,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
-        private void DrawPreviewSection()
-        {
-            if (_discoveredSheets == null || _discoveredSheets.Count == 0)
-            {
-                if (_discoveredSheets != null)
-                {
-                    EditorGUILayout.LabelField(
-                        "No sprite sheets found in selected directories.",
-                        EditorStyles.label
-                    );
-                }
-                return;
-            }
-
-            EditorGUILayout.LabelField(
-                $"Found {_discoveredSheets.Count} sprite sheet(s)",
-                EditorStyles.boldLabel
-            );
-
-            DrawBulkActions();
-
-            EditorGUILayout.PropertyField(
-                _sortModeProperty,
-                new GUIContent("Sort Mode", "How to sort sprites within each sheet for extraction.")
-            );
-
-            EditorGUILayout.PropertyField(
-                _previewSizeModeProperty,
-                new GUIContent(
-                    "Preview Size",
-                    "Size of sprite preview thumbnails. RealSize uses actual sprite dimensions."
-                )
-            );
-
-            // SerializedProperties hold edits before ApplyModifiedProperties updates the backing fields.
-            PreviewSizeMode currentPreviewSizeMode = (PreviewSizeMode)
-                _previewSizeModeProperty.enumValueIndex;
-            ExtractionMode currentExtractionMode = (ExtractionMode)
-                _extractionModeProperty.enumValueIndex;
-            bool previewSizeModeChanged = _lastPreviewSizeMode != currentPreviewSizeMode;
-            bool extractionModeChanged = _lastExtractionMode != currentExtractionMode;
-
-            if (previewSizeModeChanged && !extractionModeChanged && !_previewRegenerationScheduled)
-            {
-                _lastPreviewSizeMode = currentPreviewSizeMode;
-                _previewRegenerationScheduled = true;
-                EditorApplication.delayCall += RegeneratePreviewTexturesOnly;
-            }
-            else if (extractionModeChanged && !_previewRegenerationScheduled)
-            {
-                _lastPreviewSizeMode = currentPreviewSizeMode;
-                _lastExtractionMode = currentExtractionMode;
-                _previewRegenerationScheduled = true;
-                EditorApplication.delayCall += RegenerateAllPreviewTextures;
-            }
-
-            EditorGUILayout.PropertyField(
-                _showOverlayProperty,
-                new GUIContent(
-                    "Show Overlay",
-                    "Default setting for displaying sprite bounds outline on source texture previews. Can be overridden per-sheet."
-                )
-            );
-            // Read the pending serialized toggle; its backing field updates only after ApplyModifiedProperties.
-            if (_lastShowOverlay != _showOverlayProperty.boolValue)
-            {
-                _lastShowOverlay = _showOverlayProperty.boolValue;
-                Repaint();
-            }
-            if (_showOverlayProperty.boolValue)
-            {
-                EditorGUILayout.PropertyField(
-                    _overlayColorProperty,
-                    new GUIContent("Overlay Color", "Color of the overlay lines.")
-                );
-            }
-
-            EditorGUILayout.PropertyField(
-                _pivotMarkerColorProperty,
-                new GUIContent("Pivot Marker Color", "Color for pivot position crosshairs.")
-            );
-
-            _scrollPosition = EditorGUILayout.BeginScrollView(_scrollPosition);
-            try
-            {
-                foreach (
-                    WallstopStudios.UnityHelpers.Editor.Sprites.SpriteSheetExtractor.SpriteSheetEntry discoveredSheetsElement in _discoveredSheets
-                )
-                {
-                    DrawSpriteSheetEntry(discoveredSheetsElement);
-                }
-            }
-            finally
-            {
-                EditorGUILayout.EndScrollView();
-            }
-        }
-
         private void DrawBulkActions()
         {
             using (new EditorGUILayout.HorizontalScope())
@@ -4897,11 +5079,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         ? $"{Path.GetFileName(entry._assetPath)} ({spriteCount} sprites) (stale)"
                         : $"{Path.GetFileName(entry._assetPath)} ({spriteCount} sprites)";
 
-                    entry._isExpanded = EditorGUILayout.Foldout(
-                        entry._isExpanded,
-                        entryLabel,
-                        true
-                    );
+                    bool expanded = EditorGUILayout.Foldout(entry._isExpanded, entryLabel, true);
+                    if (expanded && !entry._isExpanded)
+                    {
+                        ShowSheetPreviews(entry);
+                    }
+                    entry._isExpanded = expanded;
 
                     if (entry._importMode == SpriteImportMode.Single)
                     {
@@ -5008,7 +5191,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             }
                         }
 
-                        List<SpriteEntryData> sortedSprites = GetSortedSprites(entry._sprites);
+                        List<SpriteEntryData> sortedSprites = GetSortedSprites(entry);
                         for (int i = 0; i < sortedSprites.Count; ++i)
                         {
                             SpriteEntryData sprite = sortedSprites[i];
@@ -5577,7 +5760,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// </para>
         /// </remarks>
         /// <param name="entry">The sprite sheet entry to regenerate previews for. If null, the method returns immediately.</param>
-        private void SchedulePreviewRegenerationForEntry(SpriteSheetEntry entry)
+        private void SchedulePreviewRegenerationForEntry(
+            SpriteSheetEntry entry,
+            bool generatePreviews = true
+        )
         {
             if (entry == null)
             {
@@ -5600,7 +5786,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             _regenerationInProgress = true;
             try
             {
-                RebuildEntryPreviews(entry);
+                bool mayAddPreview =
+                    generatePreviews
+                    && _discoveredSheets is { Count: > MaxCachedEntries }
+                    && !HasPreview(entry);
+                RebuildEntryPreviews(entry, generatePreviews);
+                if (mayAddPreview)
+                {
+                    CheckAndEvictLRUCache();
+                }
             }
             finally
             {
@@ -5615,7 +5809,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
-        private void RebuildEntryPreviews(SpriteSheetEntry entry)
+        private void RebuildEntryPreviews(SpriteSheetEntry entry, bool generatePreviews)
         {
             using PooledResource<Dictionary<Rect, Texture2D>> rectToPreviewLease = DictionaryBuffer<
                 Rect,
@@ -5679,6 +5873,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                 // Publish the replacement list before clearing old preview references.
                 entry._sprites = newSprites;
+                entry.InvalidateSort();
                 replacementPublished = true;
 
                 // After publication, clear old references without destroying textures now owned by replacement sprites.
@@ -5698,14 +5893,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     entry._texture = AssetDatabase.LoadAssetAtPath<Texture2D>(entry._assetPath);
                 }
 
-                if (entry._texture != null && entry._sprites != null && 0 < entry._sprites.Count)
+                if (generatePreviews)
                 {
-                    using PooledResource<List<SpriteSheetEntry>> singleEntryLease =
-                        Buffers<SpriteSheetEntry>.List.Get(
-                            out List<SpriteSheetEntry> singleEntryList
-                        );
-                    singleEntryList.Add(entry);
-                    GenerateAllPreviewTexturesInBatch(singleEntryList);
+                    GeneratePreviewTextures(entry);
                 }
 
                 entry._needsRegeneration = false;
@@ -5824,6 +6014,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
+            using PooledResource<HashSet<SpriteSheetEntry>> previewLease =
+                Buffers<SpriteSheetEntry>.HashSet.Get(out HashSet<SpriteSheetEntry> recent);
             int regeneratedCount = 0;
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
@@ -5840,10 +6032,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         );
                     }
 
+                    if (regeneratedCount == 0)
+                    {
+                        ReservePreviewSlots(_discoveredSheets, recent);
+                    }
                     ++regeneratedCount;
                     entry._cachedAlgorithmResult = null;
-                    // Schedule regeneration so algorithm changes preserve existing previews until replacements are ready.
-                    SchedulePreviewRegenerationForEntry(entry);
+                    long lastAccess = entry._lastAccessTime;
+                    bool generatePreviews =
+                        _discoveredSheets.Count <= MaxCachedEntries || recent.Contains(entry);
+                    SchedulePreviewRegenerationForEntry(entry, generatePreviews);
+                    entry._lastAccessTime = lastAccess;
                 }
             }
             if (DiagnosticsEnabled)
@@ -5854,13 +6053,38 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
-        // The list is the only owner of its previews, so clearing it alone would leak them.
-        private void ClearSprites(List<SpriteEntryData> sprites)
+        private void ReservePreviewSlots(
+            List<SpriteSheetEntry> entries,
+            HashSet<SpriteSheetEntry> recent
+        )
         {
-            DestroyPreviews(sprites);
-            sprites.Clear();
-            // The sorted copy is keyed by the list instance, which stays the same.
-            _lastSpritesSource = null;
+            if (entries.Count <= MaxCachedEntries)
+            {
+                return;
+            }
+
+            // Drop old previews first so a large refresh never holds every sheet's textures.
+            using PooledResource<List<SpriteSheetEntry>> orderedLease =
+                Buffers<SpriteSheetEntry>.List.Get(out List<SpriteSheetEntry> ordered);
+            foreach (SpriteSheetEntry entry in entries)
+            {
+                if (entry != null)
+                {
+                    ordered.Add(entry);
+                }
+            }
+            ordered.Sort((a, b) => b._lastAccessTime.CompareTo(a._lastAccessTime));
+            for (int index = 0; index < ordered.Count; ++index)
+            {
+                if (index < MaxCachedEntries)
+                {
+                    recent.Add(ordered[index]);
+                }
+                else
+                {
+                    EvictEntry(ordered[index]);
+                }
+            }
         }
 
         /// <summary>
@@ -5939,117 +6163,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             catch (Exception e)
             {
                 this.LogWarn($"Failed to generate preview textures for {entry._assetPath}", e);
-            }
-        }
-
-        private void DrawSourceTexturePreview(SpriteSheetEntry entry)
-        {
-            entry._sourcePreviewExpanded = EditorGUILayout.Foldout(
-                entry._sourcePreviewExpanded,
-                "Source Texture Preview",
-                true
-            );
-
-            if (!entry._sourcePreviewExpanded)
-            {
-                return;
-            }
-
-            if (entry._texture == null)
-            {
-                EditorGUILayout.LabelField("Texture not available.", EditorStyles.miniLabel);
-                return;
-            }
-
-            entry._editPivotsMode = EditorGUILayout.Toggle(
-                new GUIContent(
-                    "Edit Pivots",
-                    "Click empty area: Set sheet pivot | Click sprite: Set sprite pivot | Drag marker: Fine-tune"
-                ),
-                entry._editPivotsMode
-            );
-
-            if (entry._editPivotsMode)
-            {
-                EditorGUILayout.HelpBox(
-                    "Click empty area: Set sheet pivot | Click sprite: Set sprite pivot | Drag marker: Fine-tune",
-                    MessageType.Info
-                );
-            }
-
-            int textureWidth = entry._texture.width;
-            int textureHeight = entry._texture.height;
-
-            float maxPreviewWidth = EditorGUIUtility.currentViewWidth - 50;
-            float maxPreviewHeight = 200;
-            float scale = Mathf.Min(
-                maxPreviewWidth / textureWidth,
-                maxPreviewHeight / textureHeight
-            );
-            scale = Mathf.Min(scale, 1f);
-
-            float displayWidth = textureWidth * scale;
-            float displayHeight = textureHeight * scale;
-
-            Rect previewRect = GUILayoutUtility.GetRect(displayWidth, displayHeight);
-
-            bool isStale = IsEntryStale(entry);
-
-            Color previousColor = GUI.color;
-            if (isStale)
-            {
-                GUI.color = new Color(1f, 1f, 1f, 0.5f);
-            }
-
-            GUI.DrawTexture(previewRect, entry._texture, ScaleMode.ScaleToFit);
-
-            if (isStale)
-            {
-                GUI.color = previousColor;
-                GUIStyle centerStyle = new GUIStyle(EditorStyles.boldLabel)
-                {
-                    alignment = TextAnchor.MiddleCenter,
-                    normal = { textColor = new Color(1f, 0.8f, 0f, 0.9f) },
-                };
-                GUI.Label(previewRect, "Regenerating...", centerStyle);
-            }
-
-            bool effectiveShowOverlay = GetEffectiveShowOverlay(entry);
-            if (effectiveShowOverlay)
-            {
-                if (entry._sprites != null && 0 < entry._sprites.Count)
-                {
-                    DrawSpriteBoundsOverlay(
-                        previewRect,
-                        entry._texture.width,
-                        entry._texture.height,
-                        scale,
-                        entry
-                    );
-                }
-                else
-                {
-                    DrawGridOverlayFromSettings(
-                        previewRect,
-                        textureWidth,
-                        textureHeight,
-                        scale,
-                        entry
-                    );
-                }
-            }
-
-            if (entry._editPivotsMode)
-            {
-                Rect textureRect = CalculateTextureRectWithinPreview(
-                    previewRect,
-                    textureWidth,
-                    textureHeight,
-                    scale
-                );
-
-                HandlePivotEditingEvents(entry, textureRect, textureHeight, scale);
-                DrawSheetLevelPivotMarker(entry, textureRect);
             }
         }
 
@@ -6535,26 +6648,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             );
 
             DrawPivotMarker(textureRect, pivot, SheetPivotColor, isSheetHovering, isSheetDragging);
-        }
-
-        private List<SpriteEntryData> GetSortedSprites(List<SpriteEntryData> sprites)
-        {
-            // Read pending SerializedProperty edits before ApplyModifiedProperties updates the backing field.
-            SortMode currentSortMode = (SortMode)_sortModeProperty.enumValueIndex;
-            bool needsRefresh =
-                _cachedSortedSprites == null
-                || _lastSpritesSource != sprites
-                || _lastSortMode != currentSortMode;
-
-            if (!needsRefresh)
-            {
-                return _cachedSortedSprites;
-            }
-
-            _cachedSortedSprites = ApplySortMode(sprites, currentSortMode, _cachedSortedSprites);
-            _lastSpritesSource = sprites;
-            _lastSortMode = currentSortMode;
-            return _cachedSortedSprites;
         }
 
         private void DrawSpriteEntry(SpriteSheetEntry sheet, SpriteEntryData sprite, int index)
@@ -7273,6 +7366,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             /// </summary>
             internal long _lastAccessTime;
 
+            private List<SpriteEntryData> _sortedSprites;
+            private List<SpriteEntryData> _sortedSource;
+            private SortMode _sortedMode;
+
             // A sheet whose file is out of reach has no import, and then it counts as changed.
             private (Hash128 import, DateTime fileTime)? _detectedImport;
             private bool _isDetected;
@@ -7301,6 +7398,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     return null;
                 }
+            }
+
+            internal void InvalidateSort()
+            {
+                _sortedSource = null;
+                _sortedSprites?.Clear();
+            }
+
+            internal List<SpriteEntryData> GetSortedSprites(SortMode mode)
+            {
+                if (_sortedSprites == null || _sortedSource != _sprites || _sortedMode != mode)
+                {
+                    _sortedSprites = ApplySortMode(_sprites, mode, _sortedSprites);
+                    _sortedSource = _sprites;
+                    _sortedMode = mode;
+                }
+                return _sortedSprites;
             }
 
             /// <summary>Notes the file and import that the current sprite rectangles belong to.</summary>
