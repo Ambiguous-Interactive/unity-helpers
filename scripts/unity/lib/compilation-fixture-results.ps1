@@ -39,6 +39,9 @@ function Assert-UnityCompilationFixtureResults {
     $verdict = Invoke-UnityEvidenceProcess -FilePath $uv -Arguments $arguments
     if ($verdict.ExitCode -ne 0) {
         if ([string]::IsNullOrWhiteSpace($verdict.StandardOutput)) {
+            . (Join-Path $PSScriptRoot 'credential-redaction.ps1')
+            $diagnostic = ConvertTo-UnitySafeLogText -Text $verdict.StandardError.TrimEnd()
+            if ($diagnostic) { throw "$diagnostic (verifier exit $($verdict.ExitCode))" }
             throw "The isolated fixture verdict exited $($verdict.ExitCode)."
         }
         throw $verdict.StandardOutput.TrimEnd()

@@ -208,6 +208,51 @@ def test_native_protocol_failures_cannot_report_observation(
         assert f"scanner exited {exit_code}" in result.stdout
 
 
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "expected"),
+    [
+        (
+            "",
+            "tool failed for test@example.invalid",
+            "tool failed for [REDACTED-UNITY-EMAIL] (verifier exit 37)",
+        ),
+        (" \t", " \t", "The isolated fixture verdict exited 37."),
+        ("missing fixture", "extra context", "missing fixture"),
+    ],
+)
+def test_isolated_fixture_failure_preserves_the_diagnostic(
+    tmp_path: Path, stdout: str, stderr: str, expected: str
+) -> None:
+    (tmp_path / "run").write_text(
+        f"import sys\nprint({stdout!r})\nprint({stderr!r}, file=sys.stderr)\nsys.exit(37)\n",
+        encoding="utf-8",
+    )
+    script = tmp_path / "fixture.ps1"
+    script.write_text(
+        """param([string]$Helper,[string]$Python)
+        $ErrorActionPreference='Stop'
+        . $Helper
+        function Get-Command {
+            [CmdletBinding()]param($Name, $CommandType)
+            if ($Name -ne 'uv' -or $CommandType -ne 'Application') { throw 'Unexpected tool.' }
+            [pscustomobject]@{ Source=$Python }
+        }
+        try { Assert-UnityCompilationFixtureResults -Path 'isolated.xml' -FixtureName 'Subject' }
+        catch { $_.Exception.Message; exit 37 }
+        """,
+        encoding="utf-8",
+    )
+    result = pwsh(
+        script,
+        str(REPOSITORY / "scripts/unity/lib/compilation-fixture-results.ps1"),
+        sys.executable,
+        cwd=tmp_path,
+    )
+    assert result.returncode == 37, result.stderr
+    assert result.stdout.strip() == expected
+    assert not result.stderr
+
+
 def test_evidence_process_drains_both_pipes_while_sending_input(tmp_path: Path) -> None:
     script = tmp_path / "process.ps1"
     script.write_text(
