@@ -158,12 +158,16 @@ def render_job(job: str, block: str) -> str:
         block = block.replace("    strategy:\n", "    strategy:\n      max-parallel: 1\n", 1)
         # One leg runs at a time here, so a waiting pull request already gets the next machine.
         block = block.replace("      - main-queue-wait\n", "", 1)
-        # Unity 2021.3 and 2022.3 never log the startup line that lets the next editor
-        # start, so four workers save no time here, and 6000.5 is not proven with them.
+        # Bound editor overlap on older runners. Keep the canonical player isolation
+        # and avoid starving tests when only one processor is available (#1549).
         block = block.replace(
-            "--editmode-shards 2 --max-workers 4 --isolate-player-builds --timeout-seconds 5400 @variant",
-            "--editmode-shards 2 --max-workers 1 --timeout-seconds 5400 @variant",
+            "          $variant = @()\n",
+            "          $editorWorkers = [Math]::Min(4, [Environment]::ProcessorCount)\n"
+            '          Write-Host "Unity Compatibility editor worker limit is $editorWorkers."\n'
+            "          $variant = @()\n",
+            1,
         )
+        block = block.replace("--max-workers 4", "--max-workers $editorWorkers", 1)
     return block
 
 

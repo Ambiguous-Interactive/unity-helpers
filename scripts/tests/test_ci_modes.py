@@ -1416,6 +1416,140 @@ def phase_end(ordinal: int, phase: str, invocation: str) -> str:
     return f"[uh-editor-phase-v1] end ordinal={ordinal} id={invocation} phase={phase}\n"
 
 
+COMPATIBILITY_BUILDS = (
+    ("2021.3.45f1", "0da89fac8e79"),
+    ("2022.3.45f1", "a13dfa44d684"),
+    ("6000.5.2f1", "eb73d3b415a1"),
+)
+REFRESH_START = "Application.AssetDatabase Initial Refresh Start\n"
+REFRESH_END = "Application.AssetDatabase Initial Refresh End\n"
+COMPATIBILITY_BANNER = "Initialize engine version: 2021.3.45f1 (0da89fac8e79)\n"
+COMPATIBILITY_REFRESH = COMPATIBILITY_BANNER + REFRESH_START + REFRESH_END
+
+
+@pytest.mark.parametrize(("version", "revision"), COMPATIBILITY_BUILDS)
+def test_compatibility_startup_requires_a_complete_initial_refresh_line(
+    tmp_path: Path, version: str, revision: str
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_text(
+        phase_begin(1, "test", phase_id(1))
+        + f"Initialize engine version: {version} ({revision})\n"
+        + REFRESH_START
+        + "Compiling scripts\n"
+        + REFRESH_END.rstrip(),
+        encoding="utf-8",
+    )
+    worker = startup_worker(tmp_path, StubProcess(None))
+    worker.mode.parameters["UnityVersion"] = version
+    clock = FakeStartupClock()
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        with log.open("ab") as stream:
+            stream.write(b"\r\n")
+
+    result = await_worker_startup(worker, log, budget_seconds=1, clock=clock.monotonic, sleep=sleep)
+    assert result is WorkerStartup.READY
+    assert clock.sleeps == [0.25]
+
+
+@pytest.mark.parametrize(
+    ("version", "lines"),
+    [
+        (
+            "6000.6.0f1",
+            "Initialize engine version: 6000.6.0f1 (f7f8ed4d1e24)\n" + REFRESH_START + REFRESH_END,
+        ),
+        ("6000.5.2f1", COMPATIBILITY_REFRESH),
+        ("2021.3.45f1", COMPATIBILITY_REFRESH.replace("0da89fac8e79", "aaaaaaaaaaaa")),
+        ("2021.3.45f1", REFRESH_START + REFRESH_END),
+        ("2021.3.45f1", COMPATIBILITY_BANNER + REFRESH_END + REFRESH_START),
+        ("2021.3.45f1", COMPATIBILITY_BANNER + REFRESH_START + "message: " + REFRESH_END),
+        ("2021.3.45f1", COMPATIBILITY_REFRESH + phase_begin(2, "build", phase_id(2))),
+        (
+            "2021.3.45f1",
+            COMPATIBILITY_BANNER
+            + REFRESH_START
+            + phase_begin(2, "build", phase_id(2))
+            + REFRESH_END,
+        ),
+        ("2021.3.45f1", phase_end(1, "test", phase_id(1)) + COMPATIBILITY_REFRESH),
+        (
+            "2021.3.45f1",
+            phase_begin(2, "native-startup-probe", phase_id(2), "none") + COMPATIBILITY_REFRESH,
+        ),
+        ("2021.3.45f1", "MDB_CORRUPTED\n" + COMPATIBILITY_REFRESH),
+        ("2021.3.45f1", COMPATIBILITY_REFRESH + "Failed to initialise UDS client\n"),
+    ],
+    ids=[
+        "latest-needs-uds",
+        "wrong-editor",
+        "wrong-revision",
+        "missing-banner",
+        "out-of-order",
+        "quoted",
+        "previous-phase",
+        "split-phases",
+        "after-end",
+        "native-probe",
+        "corrupt",
+        "client-failed",
+    ],
+)
+def test_compatibility_startup_rejects_untrusted_refresh_evidence(
+    tmp_path: Path, version: str, lines: str
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_text(phase_begin(1, "test", phase_id(1)) + lines, encoding="utf-8")
+    worker = startup_worker(tmp_path, StubProcess(None))
+    worker.mode.parameters["UnityVersion"] = version
+    clock = FakeStartupClock()
+    result = await_worker_startup(
+        worker, log, budget_seconds=1, clock=clock.monotonic, sleep=clock.sleep
+    )
+    assert result is WorkerStartup.TIMED_OUT
+    assert clock.now == 1
+    # Only a genuine UDS startup marker changes DataStore repair eligibility.
+    for signature in run_ci_modes.UDS_FAILURE_SIGNATURES:
+        if signature in lines:
+            assert uds_failure_signature(log) == signature
+
+
+def test_compatibility_native_startup_crash_waits_for_the_recovery_phase(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    # The PowerShell watchdog owns Asset Database recovery. A retry has its own
+    # invocation, and a native lock failure does not qualify for a DataStore repair.
+    log.write_text(
+        phase_begin(1, "build", phase_id(1))
+        + COMPATIBILITY_BANNER
+        + REFRESH_START
+        + "[Error] Failed to initialise lock:\nucommand_buffer_connect\n"
+        + "[Error] Tried to create a new semaphore handle\n"
+        + "uds_sharedmutex_init\nInitializeAssetDatabaseV2\n"
+        + phase_end(1, "build", phase_id(1))
+        + phase_begin(2, "build", phase_id(2)),
+        encoding="utf-8",
+    )
+    worker = startup_worker(tmp_path, StubProcess(None))
+    worker.mode.parameters["UnityVersion"] = "2021.3.45f1"
+    clock = FakeStartupClock()
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        with log.open("ab") as stream:
+            stream.write(
+                (REFRESH_END if len(clock.sleeps) == 1 else COMPATIBILITY_REFRESH).encode()
+            )
+
+    result = await_worker_startup(worker, log, budget_seconds=1, clock=clock.monotonic, sleep=sleep)
+    assert result is WorkerStartup.READY
+    assert clock.sleeps == [0.25, 0.25]
+    assert uds_failure_signature(log) is None
+
+
 def test_worker_startup_does_not_reuse_an_earlier_editor_phases_ready_marker(
     tmp_path: Path,
 ) -> None:
@@ -2432,6 +2566,7 @@ class GatePhaseProcess(StubProcess):
         activity_dir: Path,
         exit_after_event: str | None = None,
         gate_observe_delays: dict[str, int] | None = None,
+        startup_log: str | None = None,
     ) -> None:
         super().__init__(None)
         self._worker_key = worker_key
@@ -2441,6 +2576,7 @@ class GatePhaseProcess(StubProcess):
         self._gate_dir = gate_dir
         self._activity_dir = activity_dir
         self._exit_after_event = exit_after_event
+        self._startup_log = startup_log
         self._gate_observe_delays = gate_observe_delays or {}
         self._gate_observe_remaining = 0
         self._phase_index = 0
@@ -2535,16 +2671,20 @@ class GatePhaseProcess(StubProcess):
                     and self._exit_after_event
                     in events_path.read_text(encoding="utf-8", errors="ignore")
                 ):
-                    self.active_phase_file.unlink()
+                    self.active_phase_file.unlink(missing_ok=self._startup_log is not None)
                     self._finish_phase()
                 return None
             if self._polls_until_ready > 0:
                 self._polls_until_ready -= 1
                 return None
-            self._write(f"{UDS_READY} {self._phase_name} ready\n")
+            self._write(self._startup_log or f"{UDS_READY} {self._phase_name} ready\n")
             self._record(f"ready {self._worker_key} {self._phase_name} {self._ordinal}")
             self.active_phase_file.unlink()
-            self._finish_phase()
+            if self._startup_log is not None and self._exit_after_event is not None:
+                # Hold the running tests past startup until the peer really launches.
+                self._polls_until_ready = None
+            else:
+                self._finish_phase()
         return None
 
 
@@ -2557,6 +2697,8 @@ class PhaseGateLaunches:
         phase_map: dict[str, list[tuple[str, str, int | None]]] | None = None,
         exit_after_events: dict[str, str] | None = None,
         gate_observe_delays: dict[str, int] | None = None,
+        startup_log: str | None = None,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._activity_dir = activity_dir
         self._phase_map = phase_map or {
@@ -2565,6 +2707,8 @@ class PhaseGateLaunches:
         }
         self._exit_after_events = exit_after_events or {}
         self._gate_observe_delays = gate_observe_delays or {}
+        self._startup_log = startup_log
+        self._clock = clock
         self.launches: list[str] = []
 
     def real_launches(self) -> list[str]:
@@ -2583,13 +2727,19 @@ class PhaseGateLaunches:
     ) -> Worker:
         self.launches.append(mode.key)
         if mode.name == "prepare" or mode.name.startswith("initialize-"):
-            return Worker(mode, StubProcess(0), time.monotonic())
+            return Worker(mode, StubProcess(0), self._clock())
         phases = self._phase_map.get(mode.name)
         if phases is None:
-            return Worker(mode, StubProcess(0), time.monotonic())
+            return Worker(mode, StubProcess(0), self._clock())
         gate_value = environment.get("UH_EDITOR_PHASE_GATE_DIR")
         gate_dir = Path(gate_value) if gate_value else None
-        worker_index = {"standalone": 1, "playmode": 2, "editmode_shard": 3}.get(mode.name, 4)
+        worker_index = {
+            "standalone": 1,
+            "playmode": 2,
+            "editmode_shard": 3,
+            "proto_only": 5,
+            "editmode_isolated": 6,
+        }.get(mode.name, 4)
         process = GatePhaseProcess(
             mode.name,
             worker_index,
@@ -2599,8 +2749,147 @@ class PhaseGateLaunches:
             self._activity_dir,
             exit_after_event=self._exit_after_events.get(mode.name),
             gate_observe_delays=self._gate_observe_delays,
+            startup_log=self._startup_log,
         )
-        return Worker(mode, process, time.monotonic())
+        return Worker(mode, process, self._clock())
+
+
+def test_manual_compatibility_run_staggers_four_editor_starts_and_keeps_players_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    editors = ("editmode", "editmode_isolated", "playmode", "editmode_shard")
+    modes, preparation, private = fake_run_inputs(tmp_path, (*editors, "standalone", "proto_only"))
+    for mode in modes:
+        mode.parameters["UnityVersion"] = "2021.3.45f1"
+        if mode.name in {"editmode", "editmode_shard"}:
+            mode.parameters["AssemblyNames"] = mode.name
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    clock = FakeStartupClock()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            **{name: [("test", "required", 2)] for name in editors},
+            "standalone": [("build", "required", 2)],
+            "proto_only": [("build", "required", 1)],
+        },
+        exit_after_events=dict.fromkeys(editors[:-1], "ready editmode_shard test 1"),
+        startup_log=COMPATIBILITY_REFRESH,
+        clock=clock.monotonic,
+    )
+
+    def launch(
+        mode: Mode,
+        directory: Path,
+        shell: str,
+        environment: dict[str, str],
+        stream: BinaryIO,
+        job: object,
+    ) -> Worker:
+        folder = Path(str(mode.parameters["ArtifactsPath"]))
+        if mode.name == "editmode_isolated":
+            for item in ("compilation", "migration"):
+                (folder / item).mkdir()
+        elif mode.name in {"editmode", "editmode_shard"}:
+            (folder / "results.xml").write_text(
+                '<test-run result="Passed" total="1" passed="1" duration="1">'
+                f'<test-suite type="Assembly" name="{mode.name}.dll" result="Passed">'
+                f'<test-case fullname="{mode.name}.Case" result="Passed" />'
+                "</test-suite></test-run>",
+                encoding="utf-8",
+            )
+        return launches.launch(mode, directory, shell, environment, stream, job)
+
+    monkeypatch.setattr(run_ci_modes, "launch", launch)
+    receipt = tmp_path / "receipt.json"
+    shell = "pwsh"
+    assert run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=60,
+        receipt=receipt,
+        output=None,
+        max_workers=4,
+        isolate_player_builds=True,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    for index, name in enumerate(editors):
+        if index:
+            assert events.index(f"ready {editors[index - 1]} test 1") < events.index(
+                f"launch {name} test 1"
+            )
+        assert events.index("ready editmode_shard test 1") < events.index(f"end {name} test 1")
+        assert events.index(f"end {name} test 1") < events.index("launch standalone build 1")
+    assert events.index("end standalone build 1") < events.index("launch proto_only build 1")
+    assert not (activity / "violations.txt").exists()
+    assert "did not report UDS startup" not in capsys.readouterr().out
+    timings = json.loads(receipt.read_text(encoding="utf-8"))
+    assert timings["Outcomes"] == {mode.outcome_key: "success" for mode in modes}
+    merged = (tmp_path / "editmode" / "results.xml").read_text(encoding="utf-8")
+    assert "editmode.Case" in merged
+    assert "editmode_shard.Case" in merged
+
+
+def test_compatibility_overlaps_editor_tests_only_after_refresh_and_keeps_players_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(
+        tmp_path, ("editmode", "standalone", "playmode", "proto_only")
+    )
+    for mode in modes:
+        mode.parameters["UnityVersion"] = "2021.3.45f1"
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    clock = FakeStartupClock()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            "editmode": [("test", "required", 3)],
+            "playmode": [("test", "required", 4)],
+            "standalone": [("configure", "required", 2), ("build", "required", 1)],
+            "proto_only": [("build", "required", 1)],
+        },
+        exit_after_events={"editmode": "launch playmode test 1"},
+        startup_log=COMPATIBILITY_REFRESH,
+        clock=clock.monotonic,
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    receipt = tmp_path / "receipt.json"
+    shell = "pwsh"
+    assert run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=60,
+        receipt=receipt,
+        output=None,
+        max_workers=2,
+        isolate_player_builds=True,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    assert events.index("ready editmode test 1") < events.index("launch playmode test 1")
+    assert events.index("launch playmode test 1") < events.index("end editmode test 1")
+    for editor in ("editmode", "playmode"):
+        assert events.index(f"end {editor} test 1") < events.index("launch standalone configure 1")
+    assert events.index("end standalone build 2") < events.index("launch proto_only build 1")
+    assert not (activity / "violations.txt").exists()
+    assert "did not report UDS startup" not in capsys.readouterr().out
+    timings = json.loads(receipt.read_text(encoding="utf-8"))
+    assert timings["Outcomes"] == {mode.key: "success" for mode in modes}
+    workers = {worker["Mode"]: worker for worker in timings["Workers"]}
+    assert workers["playmode"]["StartedAfterSeconds"] < workers["editmode"]["EndedAfterSeconds"]
+    assert (
+        workers["standalone"]["EndedAfterSeconds"] <= workers["proto_only"]["StartedAfterSeconds"]
+    )
 
 
 def test_concurrent_workers_serialise_every_editor_phase_uds_initialisation(

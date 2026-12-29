@@ -1276,11 +1276,87 @@ weekly hosted scheduler dispatches it on protected main. Both workflows must be 
 repository. Branch dispatches retain diagnostics without updating the canonical performance
 baseline.
 
-Maintainers prepare releases from the default branch with the **Release Prepare** workflow. Choose a `major`, `minor`, or `patch` bump, review the generated release PR, and squash-merge it with the default `release: X.Y.Z` title. **Auto publish** is enabled by default. After the merged commit passes Unity Tests, Local Gates, Repo Lint, and every other triggered push validation workflow, automation starts **Release Publish** with that exact commit. It validates and packs npm, creates the `.unitypackage` without opening Unity, creates the release tag when needed, and publishes npm and GitHub Release assets.
+### Preview or enable the weekly release
 
-Clear **Auto publish** during preparation to publish manually. In **Release Publish**, choose a branch, tag, or commit with **source_ref**; leave **version** blank to read it from that source's `package.json`. **Export only** validates and produces downloadable archives without changing tags or publishing. Automatic publication never moves an existing tag. A failed validation or prior publication attempt requires inspection and manual recovery; duplicate completion events do not dispatch the same release twice. Remove `<!-- unity-helpers:auto-publish -->` from an unmerged release PR to cancel its automatic publication.
+[Weekly release](../../.github/workflows/release-weekly.yml) checks protected `main` every Sunday
+at 05:37 UTC. It starts in preview mode. To see the proposed version, go to **Actions → Weekly
+release → Run workflow**, select `main` and keep **preview**. The summary shows the decision,
+reason, version, PR and result. Preview cannot prepare a PR, merge, create a tag or publish.
 
-Before dispatch, automation atomically creates the internal `release-publish-claims/X.Y.Z` tag at the validated commit. This retained claim prevents duplicate dispatch even before GitHub lists the publication run. A lost response or interrupted publisher leaves the claim in place: inspect the publication history, then use **Release Publish** manually with the claimed source commit. Every main validation workflow uses a separate concurrency group for each pushed commit, except Unity Compatibility: ordinary merges share one group (the active run plus at most one pending run), while release commits and dispatches keep their own; newer pull-request revisions still cancel older pull-request runs. Documentation deployment, issue-template synchronization and devcontainer publication have separate recovery paths and do not validate release archives, so their pending or superseded runs do not block publication.
+To enable delivery, set the **repository variable** `AUTO_RELEASE_ENABLED` to exactly `true` under
+**Settings → Secrets and variables → Actions → Variables**. Remove it or give it any other value to
+return to preview mode. A manual **preview** stays read-only even when delivery is enabled.
+Choose **run** to apply the same checks as the schedule. The switch only controls the weekly workflow.
+It cannot stop a publication that has already started.
+
+The highest change in `[Unreleased]` determines the version.
+
+| Entries                                           | Version   | Action                            |
+| ------------------------------------------------- | --------- | --------------------------------- |
+| None                                              | Unchanged | Skip this week                    |
+| Fixed, Changed or Security                        | Patch     | Prepare and merge after checks    |
+| Added or Deprecated                               | Minor     | Prepare and merge after checks    |
+| Removed or an entry starting with `**Breaking:**` | Major     | Prepare and wait for a maintainer |
+
+Use `###` headings for change types and one bullet per entry. Put multiline comments on their
+own lines and close code fences. The next `##` heading, if present, should name the current
+package version. The planner stops if it cannot tell where the release notes end.
+
+An entry under an unknown heading, a release PR outside the weekly workflow or incomplete or
+failed main validation blocks delivery. Fix the cause before running again. **Release Prepare**
+regenerates the candidate if main moves while checks run. Only the new head can merge. A second
+move stops the run. The App closes obsolete weekly PRs only after their replacement is open.
+A manually edited branch needs a maintainer's attention. Preview and preparation both check for
+release PRs across all base branches. Closing or retargeting a PR stops automatic reuse of its branch.
+A proposed version with a tag, publication claim, GitHub Release or npm package is blocked.
+The read-only preview can miss [unpublished drafts](https://docs.github.com/en/rest/releases/releases#list-releases).
+Before submitting a release branch or merging a PR, the App also checks for a draft with that
+version and stops if it finds one.
+The decision records the release branch commit or explicitly records that no branch exists.
+Prepare compares that result with the checkout, then checks the branch and release decision
+again after the build. The App can create a branch only if the name is still available and
+can advance an existing branch only from its verified commit. If someone edits, deletes
+or replaces the branch during preparation, the run stops for a maintainer.
+The App waits for pending checks and stops on failures before merging.
+
+If npm or GitHub is missing the current release or one of its four assets, the workflow first retries
+**Release Publish** on the original, opted-in merge commit. It checks the existing tag and claim,
+requires validation on that exact commit and skips an active publisher. A retry never advances
+the version. Inspect the summary if no unique source commit can be confirmed.
+
+### Prepare or publish manually
+
+Use **Release Prepare** on the default branch. Choose a `major`, `minor` or `patch` bump, review the
+generated PR and squash-merge it with the default `release: X.Y.Z` title. **Auto publish** defaults to
+on. Unity Tests, Unity Compatibility, Local Gates, Repo Lint and every other triggered push validation
+workflow must pass on the merged commit. **Release Publish** then validates and packs npm, creates the
+`.unitypackage` without opening Unity, creates the release tag if needed, publishes to npm and uploads
+the GitHub Release assets.
+
+To publish manually, clear **Auto publish** during preparation or remove
+`<!-- unity-helpers:auto-publish -->` from the unmerged PR. In **Release Publish**, set **source_ref**
+to a branch, tag or commit. Leave **version** blank to use that source's `package.json` version.
+**Export only** produces downloadable archives without changing tags or publishing.
+Automatic publication never moves an existing tag.
+
+Before dispatch, automation atomically creates a `release-publish-claims/X.Y.Z` tag at the validated
+commit. Duplicate completion events cannot start a second publication even before GitHub lists the
+first run. A lost response or interrupted publisher leaves the claim in place. A retry on an existing
+claim is blocked for 15 minutes after an automatic dispatcher or a weekly retry finishes, including
+a [rerun](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+of an older workflow. The check covers the [35-day workflow lifetime](https://docs.github.com/en/actions/reference/limits).
+This gives a queued publication time to appear in Actions. A preview skips the retry job. An active
+dispatcher or a previous attempt that ran the retry job also reserves the claim. To retry an existing
+claim, check the publication history and start a fresh **Weekly release** run. GitHub keeps the
+[same run ID](https://docs.github.com/en/actions/reference/workflows-and-actions/variables) across
+attempts, so rerunning a job could hide a previous dispatch. Weekly merges
+also require a main branch rule that keeps PRs up to date through the server's final merge check.
+
+Each pushed commit gets its own validation runs. Unity Compatibility shares a group for ordinary
+merges with at most one active run and one pending run. Release commits and dispatches keep their own
+runs. Newer PR revisions still cancel older PR runs. Documentation deployment, issue template
+synchronization and devcontainer publication recover separately. Their pending or superseded runs
+do not block publication.
 
 ## Rebuild bundled serialization dependencies
 

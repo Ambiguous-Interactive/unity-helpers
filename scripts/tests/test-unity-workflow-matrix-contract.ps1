@@ -2128,6 +2128,18 @@ function Test-GitHubAppTokenIdentityStepText {
     )
 }
 
+function Test-WeeklyMergeTokenStep {
+    param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$StepText)
+
+    return (
+        (Test-GitHubAppTokenIdentityStepText -StepText $StepText -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
+        $StepText -match '(?m)^\s+permission-contents: write\s*$' -and
+        $StepText -match '(?m)^\s+permission-pull-requests: write\s*$' -and
+        [regex]::Matches($StepText, '(?m)^\s+permission-').Count -eq 2 -and
+        $StepText -notmatch '(?m)^\s+(?:owner|repositories):'
+    )
+}
+
 function Test-UnityWorkflowStepHasEmptyAssemblyGate {
     param(
         [Parameter(Mandatory = $true)][string]$JobText,
@@ -4624,6 +4636,9 @@ if (-not (Test-Path -LiteralPath $watchdogPath)) {
     $readerTokenStep = Get-UnityWorkflowStepText -JobText $watchdogContent -StepName 'Mint an org-scoped runner-inventory token'
     $releaseContent = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/release-prepare.yml') -Raw
     $releaseTokenStep = Get-UnityWorkflowStepText -JobText $releaseContent -StepName 'Generate auto-commit GitHub App token'
+    $weeklyContent = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/release-weekly.yml') -Raw
+    $weeklyTokenStep = Get-UnityWorkflowStepText -JobText $weeklyContent -StepName 'Generate a fresh App token after checks'
+    $unpinnedWeeklyStep = $weeklyTokenStep -replace 'create-github-app-token@[0-9a-f]{40}', 'create-github-app-token@main'
     $wikiContent = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/deploy-wiki.yml') -Raw
     $wikiTokenStep = Get-UnityWorkflowStepText -JobText $wikiContent -StepName 'Generate wiki publisher token'
     $benchmarkTokenStep = Get-UnityWorkflowStepText -JobText $benchmarksWorkflowContent -StepName 'Generate benchmark publisher token'
@@ -4650,7 +4665,7 @@ if (-not (Test-Path -LiteralPath $watchdogPath)) {
         @{
             Name = 'all pinned App token actions avoid the deprecated identity input'
             Ok = (
-                $appTokenActionCount -eq 4 -and
+                $appTokenActionCount -eq 5 -and
                 (Test-GitHubAppTokenIdentityStepText -StepText $benchmarkTokenStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
                 -not (Test-GitHubAppTokenIdentityStepText -StepText $deprecatedBenchmarkStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
                 (Test-GitHubAppTokenIdentityStepText -StepText $readerTokenStep -IdentitySecret 'BUILD_LOCK_READER_APP_ID') -and
@@ -4662,8 +4677,21 @@ if (-not (Test-Path -LiteralPath $watchdogPath)) {
                 -not (Test-GitHubAppTokenIdentityStepText -StepText $deprecatedReaderStep -IdentitySecret 'BUILD_LOCK_READER_APP_ID') -and
                 -not (Test-GitHubAppTokenIdentityStepText -StepText $deprecatedReleaseStep -IdentitySecret 'AUTO_COMMIT_APP_ID')
             )
-            Message = 'All four pinned token actions must use client-id with the existing App ID and private-key secrets, and the wiki publisher must request only contents write. The pinned implementation accepts the numeric App ID as a JWT issuer; prior app-id input shapes must fail this contract because they emit the deprecation warning.'
+            Message = 'All five pinned token actions must use client-id with the existing App ID and private-key secrets, and the wiki publisher must request only contents write. The pinned implementation accepts the numeric App ID as a JWT issuer; prior app-id input shapes must fail this contract because they emit the deprecation warning.'
             File = '.github/workflows/stuck-job-watchdog.yml'
+        },
+        @{
+            Name = 'only the release App can merge the checked weekly PR'
+            Ok = (
+                (Test-WeeklyMergeTokenStep -StepText $weeklyTokenStep) -and
+                -not (Test-WeeklyMergeTokenStep -StepText $weeklyTokenStep.Replace('client-id:', 'app-id:')) -and
+                -not (Test-WeeklyMergeTokenStep -StepText $unpinnedWeeklyStep) -and
+                -not (Test-WeeklyMergeTokenStep -StepText $weeklyTokenStep.Replace('permission-contents:', 'permission-actions:')) -and
+                -not (Test-WeeklyMergeTokenStep -StepText ($weeklyTokenStep + [Environment]::NewLine + '          permission-issues: write')) -and
+                -not (Test-WeeklyMergeTokenStep -StepText ($weeklyTokenStep + [Environment]::NewLine + '          owner: other'))
+            )
+            Message = 'The weekly merge needs a pinned release App token for this repository with only contents and pull request write permission.'
+            File = '.github/workflows/release-weekly.yml'
         },
         @{
             Name = 'only a complete protected main benchmark can request publication access'

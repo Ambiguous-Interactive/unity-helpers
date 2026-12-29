@@ -108,19 +108,12 @@ def eligible(event: object, repository: str) -> bool:
     )
 
 
-def release_candidate(
-    event: object, pulls: list[object], version: object, repository: str
-) -> dict[str, object] | None:
-    if not eligible(event, repository) or not matches(VERSION, version):
-        return None
-    sha = field(event, "workflow_run", "head_sha")
-    branch = field(event, "repository", "default_branch")
+def release_pulls(pulls: list[object], version: str, branch: str, repository: str) -> list[object]:
     candidates: list[object] = []
     for pull in pulls:
         body = field(pull, "body")
         if (
             field(pull, "merged_at")
-            and field(pull, "merge_commit_sha") == sha
             and field(pull, "base", "ref") == branch
             and field(pull, "base", "repo", "full_name") == repository
             and field(pull, "head", "repo", "full_name") == repository
@@ -130,6 +123,21 @@ def release_candidate(
             and MARKER in re.split(r"\r?\n", body)
         ):
             candidates.append(pull)
+    return candidates
+
+
+def release_candidate(
+    event: object, pulls: list[object], version: object, repository: str
+) -> dict[str, object] | None:
+    if not eligible(event, repository) or not matches(VERSION, version):
+        return None
+    sha = field(event, "workflow_run", "head_sha")
+    branch = field(event, "repository", "default_branch")
+    candidates = [
+        pull
+        for pull in release_pulls(pulls, cast("str", version), cast("str", branch), repository)
+        if field(pull, "merge_commit_sha") == sha
+    ]
     return (
         {"sha": sha, "version": version, "branch": branch, "pull": field(candidates[0], "number")}
         if len(candidates) == 1
@@ -137,7 +145,9 @@ def release_candidate(
     )
 
 
-def validation_state(runs: list[object], sha: str, branch: str, repository: str) -> str:
+def latest_validations(
+    runs: list[object], sha: str, branch: str, repository: str
+) -> dict[str, Record]:
     latest: dict[str, Record] = {}
     for value in runs:
         run = record(value)
@@ -158,6 +168,11 @@ def validation_state(runs: list[object], sha: str, branch: str, repository: str)
         previous = latest.get(path)
         if previous is None or cast("int", previous["id"]) < cast("int", run["id"]):
             latest[path] = run
+    return latest
+
+
+def validation_state(runs: list[object], sha: str, branch: str, repository: str) -> str:
+    latest = latest_validations(runs, sha, branch, repository)
     required = [f".github/workflows/{file}" for file in REQUIRED_WORKFLOWS]
     if any(path not in latest for path in required):
         return "waiting"
@@ -176,6 +191,38 @@ class Api(Protocol):
     def get(self, endpoint: str) -> object: ...
     def post(self, endpoint: str, body: Record) -> object: ...
     def pages(self, endpoint: str, key: str | None = None) -> list[object]: ...
+
+
+def claim_publication(api: Api, version: str, sha: str) -> str | None:
+    """Reserve the release once, or return the commit that already owns the claim."""
+    claim_ref = f"refs/tags/release-publish-claims/{version}"
+    try:
+        claim = api.post("git/refs", {"ref": claim_ref, "sha": sha})
+        if field(claim, "ref") != claim_ref or field(claim, "object", "sha") != sha:
+            raise ValueError("Publication claim does not match the validated source.")
+    except urllib.error.HTTPError as error:
+        if error.code not in (409, 422):
+            raise
+        claim = api.get(f"git/ref/tags/release-publish-claims/{version}")
+        if field(claim, "ref") != claim_ref or not matches(SHA, field(claim, "object", "sha")):
+            raise ValueError("Invalid existing publication claim.") from error
+        return cast("str", field(claim, "object", "sha"))
+    return None
+
+
+def dispatch_publication(api: Api, version: str, sha: str, branch: str) -> None:
+    api.post(
+        "actions/workflows/release.yml/dispatches",
+        {
+            "ref": branch,
+            "inputs": {
+                "version": version,
+                "source_ref": sha,
+                "export_only": "false",
+                "allow_tag_recovery": "false",
+            },
+        },
+    )
 
 
 def auto_publish(
@@ -216,36 +263,11 @@ def auto_publish(
             for run in publish_runs:
                 if field(run, "display_title") == title:
                     return {"status": "already-dispatched", "runId": field(run, "id"), **candidate}
-            claim_ref = f"refs/tags/release-publish-claims/{version}"
-            try:
-                claim = api.post("git/refs", {"ref": claim_ref, "sha": sha})
-                if field(claim, "ref") != claim_ref or field(claim, "object", "sha") != sha:
-                    raise ValueError("Publication claim does not match the validated source.")
-            except urllib.error.HTTPError as error:
-                if error.code not in (409, 422):
-                    raise
-                claim = api.get(f"git/ref/tags/release-publish-claims/{version}")
-                if field(claim, "ref") != claim_ref or not matches(
-                    SHA, field(claim, "object", "sha")
-                ):
-                    raise ValueError("Invalid existing publication claim.") from error
-                return {
-                    "status": "already-claimed",
-                    "claimedSha": field(claim, "object", "sha"),
-                    **candidate,
-                }
-            api.post(
-                "actions/workflows/release.yml/dispatches",
-                {
-                    "ref": branch,
-                    "inputs": {
-                        "version": version,
-                        "source_ref": sha,
-                        "export_only": "false",
-                        "allow_tag_recovery": "false",
-                    },
-                },
-            )
+            version = cast("str", version)
+            existing = claim_publication(api, version, sha)
+            if existing is not None:
+                return {"status": "already-claimed", "claimedSha": existing, **candidate}
+            dispatch_publication(api, version, sha, branch)
             return {"status": "dispatched", **candidate}
         if poll + 1 < polls:
             sleep(15)
@@ -537,7 +559,7 @@ def http_worker() -> int:
             not isinstance(repository, str)
             or not isinstance(token, str)
             or not isinstance(endpoint, str)
-            or method not in ("GET", "POST")
+            or method not in ("GET", "POST", "PUT", "PATCH")
             or (body is not None and not isinstance(body, dict))
         ):
             raise ValueError("Invalid GitHub API request worker input.")

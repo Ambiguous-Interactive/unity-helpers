@@ -1,6 +1,39 @@
 name: Release Prepare
 
 on:
+  workflow_call:
+    inputs:
+      weekly_base:
+        type: string
+        required: true
+      weekly_head:
+        type: string
+        required: true
+      operation:
+        type: string
+        required: true
+      bump:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      auto_publish:
+        type: boolean
+        default: true
+      dry_run:
+        type: boolean
+        default: false
+    secrets:
+      AUTO_COMMIT_APP_ID:
+        required: true
+      AUTO_COMMIT_APP_PRIVATE_KEY:
+        required: true
+    outputs:
+      pull:
+        value: ${{ jobs.prepare.outputs.pull }}
+      head:
+        value: ${{ jobs.prepare.outputs.head }}
   workflow_dispatch:
     inputs:
       bump:
@@ -26,6 +59,8 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: release-prepare
@@ -38,6 +73,14 @@ jobs:
     if: github.event.repository.fork == false
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      pull: ${{ steps.submit.outputs.pull }}
+      head: ${{ steps.submit.outputs.head }}
+    env:
+      AUTO_RELEASE_ENABLED: ${{ vars.AUTO_RELEASE_ENABLED }}
+      BASE_SHA: ${{ inputs.weekly_base }}
+      PLANNED_HEAD: ${{ inputs.weekly_head }}
+      OPERATION: ${{ inputs.operation }}
     steps:
       - name: Require default branch dispatch
         env:
@@ -47,6 +90,15 @@ jobs:
           if [ "${GITHUB_REF}" != "refs/heads/${DEFAULT_BRANCH}" ]; then
             echo "::error::Release Prepare must run from ${DEFAULT_BRANCH}; got ${GITHUB_REF}."
             exit 1
+          fi
+
+          if [[ -n "${BASE_SHA}" || -n "${OPERATION}" || "${GITHUB_EVENT_NAME}" != "workflow_dispatch" ]]; then
+            if [[ ! "${BASE_SHA}" =~ ^[0-9a-f]{40}$ || "${AUTO_RELEASE_ENABLED}" != "true" ||
+                  "${GITHUB_REF}" != "refs/heads/main" || "${GITHUB_REF_PROTECTED,,}" != "true" ||
+                  "${OPERATION}" != "run" || ! "${GITHUB_EVENT_NAME}" =~ ^(schedule|workflow_dispatch)$ ]]; then
+              echo "::error::Weekly preparation requires an enabled release from protected main."
+              exit 1
+            fi
           fi
 
       - name: Check auto-commit GitHub App credentials
@@ -83,6 +135,7 @@ jobs:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
+          ref: ${{ inputs.weekly_base || github.sha }}
           fetch-depth: 0
           token: ${{ steps.app-token.outputs.token || github.token }}
           persist-credentials: false
@@ -110,7 +163,13 @@ jobs:
           BUMP: ${{ inputs.bump }}
           EXPLICIT_VERSION: ${{ inputs.version }}
         run: |
-          uv run --quiet --project scripts/python~ --locked --no-dev python scripts/release_tools.py prepare --bump="${BUMP}" --version="${EXPLICIT_VERSION}"
+          set -euo pipefail
+          date_args=()
+          if [ -n "${BASE_SHA}" ]; then
+            day="$(VERSION="${EXPLICIT_VERSION}" uv run --quiet --project scripts/python~ --locked --no-dev python scripts/weekly_delivery.py date)"
+            date_args=(--date "${day}")
+          fi
+          uv run --quiet --project scripts/python~ --locked --no-dev python scripts/release_tools.py prepare --bump="${BUMP}" --version="${EXPLICIT_VERSION}" "${date_args[@]}"
 
       - name: Sync generated version references
         shell: bash
@@ -160,10 +219,11 @@ jobs:
           branch_lookup_exit=$?
           set -e
           if [ "${branch_lookup_exit}" -eq 0 ]; then
-            echo "::error::Branch ${branch} already exists."
-            exit 1
-          fi
-          if [ "${branch_lookup_exit}" -ne 2 ]; then
+            if [ -z "${BASE_SHA}" ]; then
+              echo "::error::Branch ${branch} already exists."
+              exit 1
+            fi
+          elif [ "${branch_lookup_exit}" -ne 2 ]; then
             echo "::error::Failed to check whether branch ${branch} already exists."
             printf '%s\n' "${branch_lookup_output}"
             exit "${branch_lookup_exit}"
@@ -186,9 +246,13 @@ jobs:
           echo "::endgroup::"
 
       - name: Push release branch and open PR
+        id: submit
         if: ${{ !inputs.dry_run }}
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           GH_PUSH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          BUMP: ${{ inputs.bump }}
           AUTO_PUBLISH: ${{ inputs.auto_publish }}
           VERSION: ${{ steps.version.outputs.version }}
           BRANCH: ${{ steps.version.outputs.branch }}
@@ -211,7 +275,11 @@ jobs:
             exit 1
           fi
 
-          git commit -m "release: ${VERSION}"
+          if [ -n "${BASE_SHA}" ]; then
+            git commit -m "release: ${VERSION}" -m "<!-- unity-helpers:weekly -->"
+          else
+            git commit -m "release: ${VERSION}"
+          fi
 
           mkdir -p artifacts/release-prepare
           git format-patch -1 --stdout > "artifacts/release-prepare/release-${VERSION}.patch"
@@ -225,6 +293,16 @@ jobs:
           pr_body_file="${RUNNER_TEMP}/release-pr-body.md"
           {
             echo "Automated release preparation for ${VERSION}."
+            if [ -n "${BASE_SHA}" ]; then
+              echo
+              echo '<!-- unity-helpers:weekly -->'
+              echo
+              if [ "${BUMP}" = "major" ]; then
+                echo "This major release needs a maintainer to review and merge it."
+              else
+                echo "The weekly workflow will merge this PR after required checks pass."
+              fi
+            fi
             if [ "${AUTO_PUBLISH}" = "true" ]; then
               echo
               echo '<!-- unity-helpers:auto-publish -->'
@@ -252,6 +330,16 @@ jobs:
           if [ "${pr_body_length}" -gt 65536 ]; then
             echo "::error::Release PR body has ${pr_body_length} characters; GitHub allows at most 65536."
             exit 1
+          fi
+
+          if [ -n "${BASE_SHA}" ]; then
+            if [ "${APP_SLUG}" != "bot-auto-commit" ]; then
+              echo "::error::Unexpected release App."
+              exit 1
+            fi
+            PR_BODY="${pr_body_file}" APP_TOKEN="${GH_PUSH_TOKEN}" \
+              uv run --quiet --project scripts/python~ --locked --no-dev python scripts/weekly_delivery.py submit
+            exit 0
           fi
 
           auth_header="$(printf 'x-access-token:%s' "${GH_PUSH_TOKEN}" | base64 | tr -d '\n')"
