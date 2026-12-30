@@ -288,6 +288,20 @@
       "sha256": "fe86d904d97d6b376fc4f8668e521bcf62edbb571d72d4e8d33abd12317e44f3",
       "purpose": "case-discovery-only",
       "qualification": "none"
+    },
+    {
+      "id": "map-string-keys-unity-20261230",
+      "label": "map-guide-check/results.xml",
+      "sha256": "40d3ef52bae1da0efef7ac84e9089613595efcd6984e093c48dbb36dff8d13f2",
+      "purpose": "case-discovery-only",
+      "qualification": "none"
+    },
+    {
+      "id": "map-validation-unity-20261230",
+      "label": "map-validation/results.xml",
+      "sha256": "8ff74c17dbb0d57411059c6e0d5b3777252cc638bb0edc6a335b9ba6b111df8a",
+      "purpose": "case-discovery-only",
+      "qualification": "none"
     }
   ],
   "selectors": [
@@ -1797,6 +1811,51 @@
       "fixture": "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackingOptOutTests"
     },
     {
+      "id": "ProtoMapValidationTests.DamagedKeysAndFramingFailEvenWhenTheMapIsOptional",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests"
+    },
+    {
+      "id": "ProtoMapValidationTests.EveryEntryIsCheckedAcrossLargeRepeatedMaps",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests"
+    },
+    {
+      "id": "ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests"
+    },
+    {
+      "id": "ProtoMapValidationTests.LegacyInterfaceAndConcreteWritersKeepTheirExistingLayout",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests"
+    },
+    {
+      "id": "ProtoMapValidationTests.MissingFieldsRequireExplicitPermissionAndNullInputAlwaysFails",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests"
+    },
+    {
+      "id": "ProtoMapValidationTests.RepeatedValidKeysKeepTheLastValueOnBothPublicReads",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests"
+    },
+    {
+      "id": "ProtoMapValidationTests.StandardEntriesAndUnknownFieldsPassBothChecks",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests"
+    },
+    {
+      "id": "ProtoMapValidationTests.ValidFieldNumberBoundariesMatchTheirTags",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests"
+    },
+    {
+      "id": "ProtoMapValidationTests.ValuesAreOpaqueUnlessTheCallerSelectsStringValues",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests"
+    },
+    {
       "id": "ProtoSchemaExporterTests.DirectExporterRefusesInvalidInputsBeforeWriting",
       "sourcePath": "Tests/Editor/Tools/ProtoSchemaExporterTests.cs",
       "fixture": "WallstopStudios.UnityHelpers.Tests.Editor.Tools.ProtoSchemaExporterTests"
@@ -2595,6 +2654,21 @@
       "id": "WProtoInferredClosureTests.InferredStringFactoryRoundTripsAgainstOracle",
       "sourcePath": "Tests/Runtime/Serialization/WProtoInferredClosureTests.cs",
       "fixture": "WallstopStudios.UnityHelpers.Tests.Runtime.Serialization.WProtoInferredClosureTests"
+    },
+    {
+      "id": "WProtoMapContractTests.ARepeatedReplacementCharacterIsAValidKeyAndKeepsTheLastValue",
+      "sourcePath": "Tests/Runtime/Serialization/WProtoMapContractTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests"
+    },
+    {
+      "id": "WProtoMapContractTests.MalformedKeysRejectTheWholeMapEvenWithLegacyAttributes",
+      "sourcePath": "Tests/Runtime/Serialization/WProtoMapContractTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests"
+    },
+    {
+      "id": "WProtoMapContractTests.MapByteValuesAndUnknownFieldsAcceptNonTextBytes",
+      "sourcePath": "Tests/Runtime/Serialization/WProtoMapContractTests.cs",
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests"
     },
     {
       "id": "WProtoMapContractTests.TupleMembersAndTupleMapKeysMatchProtobufNetAndRoundTrip",
@@ -9901,6 +9975,96 @@
       ]
     },
     {
+      "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests",
+      "sourcePath": "Tests/Runtime/Serialization/ProtoMapValidationTests.cs",
+      "lanes": [
+        {
+          "lane": "host-v2",
+          "status": "not-applicable",
+          "caseNames": [],
+          "discoveryArtifact": null,
+          "reason": "The source is not part of this lane."
+        },
+        {
+          "lane": "host-v3",
+          "status": "not-applicable",
+          "caseNames": [],
+          "discoveryArtifact": null,
+          "reason": "The source is not part of this lane."
+        },
+        {
+          "lane": "unity-editor-playmode",
+          "status": "discovered",
+          "caseNames": [
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Accept.EmptyStrings",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Accept.OmittedDefaults",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Accept.ReplacementAndUnicode",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Accept.ReversedOrder",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Accept.UnknownEntryBytes",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Accept.UnknownGroups",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.EveryEntryIsCheckedAcrossLargeRepeatedMaps",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional(-1)",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional(0)",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional(19000)",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional(19999)",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional(536870912)",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional(int.MaxValue)",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional(int.MinValue)",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.LegacyInterfaceAndConcreteWritersKeepTheirExistingLayout",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.MissingFieldsRequireExplicitPermissionAndNullInputAlwaysFails",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.CollidingKeys",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.GroupKey",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.GroupMap",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.HiddenByLaterKey",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.HugeLength",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.KeyPastEntry",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.LastKey",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.MismatchedGroup",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.NumberKey",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.OutsideUnicode",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.Overlong",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.PartialCharacter",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.Surrogate",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.TagOverflow",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.TruncatedEntry",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.TruncatedUnknown",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.TruncatedValue",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.UnmatchedEndGroup",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.ValidThenDamaged",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.WrongMapWire",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.ZeroEntryTag",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Reject.ZeroRootTag",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.RepeatedValidKeysKeepTheLastValueOnBothPublicReads",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.ValidFieldNumberBoundariesMatchTheirTags(18999,\"BAA30900\")",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.ValidFieldNumberBoundariesMatchTheirTags(20000,\"82E20900\")",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.ValidFieldNumberBoundariesMatchTheirTags(536870911,\"FAFFFFFF0F00\")",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Value.Group",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Value.InvalidThenValid",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Value.Number",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Value.OpaqueBytes",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Value.Overlong",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoMapValidationTests.Value.ValidThenInvalid"
+          ],
+          "discoveryArtifact": "map-validation-unity-20261230",
+          "reason": "All fixture cases observed in Unity 6000.6.7f1 Play Mode. Discovery supplies names only."
+        },
+        {
+          "lane": "unity-editor-editmode",
+          "status": "not-applicable",
+          "caseNames": [],
+          "discoveryArtifact": null,
+          "reason": "The source is not part of this lane."
+        },
+        {
+          "lane": "unity-editor-playmode-wproto-only",
+          "status": "not-applicable",
+          "caseNames": [],
+          "discoveryArtifact": null,
+          "reason": "The source is not part of this lane."
+        }
+      ]
+    },
+    {
       "fixture": "WallstopStudios.UnityHelpers.Tests.Serialization.ProtoSerializationTests",
       "sourcePath": "Tests/Runtime/Serialization/ProtoSerializationTests.cs",
       "lanes": [
@@ -11450,6 +11614,7 @@
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.AKeylessEntryDecodesToTheProtoDefaultRatherThanNull",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.AMapRoundTripsUnderIl2cpp",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.ARepeatedKeyIsLastWinsRatherThanAThrow",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.ARepeatedReplacementCharacterIsAValidKeyAndKeepsTheLastValue",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.AValueEqualToItsDefaultIsOmittedFromTheEntry",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.AnEmptyMapDoesNotSurviveARoundTrip",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.AnEntryIsAMessageWithTheKeyAtOneAndTheValueAtTwo",
@@ -11472,6 +11637,7 @@
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.MalformedMessageMapValuesAreRefused(\"1209080112020807120108\")",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.MalformedMessageMapValuesAreRefused(\"120A08011202080712020000\")",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.MalformedMessageMapValuesAreRefused(\"120B08011202080712041080\")",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.MapByteValuesAndUnknownFieldsAcceptNonTextBytes",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.MeasurePredictsWriteExactlyForEveryMapShape",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.MessageEntry.AbsentKeyAndValue.Direct",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.MessageEntry.AbsentKeyAndValue.Facade",
@@ -11497,10 +11663,17 @@
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.ReadingMergesUnlessOverwriteListIsSet",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.SingleMapKeysMatchV3GoldenBytes(0.0f,\"1A0911000000000000F03F\")",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.SingleMapKeysMatchV3GoldenBytes(1.5f,\"1A0E0D0000C03F11000000000000F03F\")",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.StringMap.IncompleteCharacter",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.StringMap.InvalidStart",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.StringMap.OutsideUnicode",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.StringMap.Overlong",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.StringMap.ReplacementThenDamage",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.StringMap.Surrogate",
+            "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.StringMap.TwoDamagedKeys",
             "WallstopStudios.UnityHelpers.Tests.Serialization.WProtoMapContractTests.TupleMembersAndTupleMapKeysMatchProtobufNetAndRoundTrip"
           ],
-          "discoveryArtifact": "formatter-native-serialization",
-          "reason": "Complete fixture names observed in the full Serialization namespace playmode result; no source/backend qualification is transferred."
+          "discoveryArtifact": "map-string-keys-unity-20261230",
+          "reason": "All fixture cases observed in Unity 6000.6.7f1 Play Mode. Discovery supplies names only."
         },
         {
           "lane": "unity-editor-editmode",
