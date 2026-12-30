@@ -9,7 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using UnityEngine.SceneManagement;
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Extension;
-    using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Core.Helper.Scenes;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using Object = UnityEngine.Object;
 #if UNITY_EDITOR
@@ -261,6 +261,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             GameObject copy = Track(persistent.InstantiateIn(original));
             Assert.IsTrue(copy != null);
             SceneOwnershipProbe probe = copy.GetComponent<SceneOwnershipProbe>();
+            Assert.IsFalse(probe.WasActiveDuringParentChange);
             Assert.AreEqual(persistent, probe.SceneInAwake);
             Assert.AreEqual(persistent, probe.SceneWhenEnabled);
             Assert.IsTrue(probe.WasRootInAwake);
@@ -268,6 +269,91 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreEqual(persistent, copy.scene);
             Assert.IsTrue(copy.IsDontDestroyOnLoad());
             Assert.IsTrue(copy.transform.parent == null);
+        }
+
+        /// <summary>
+        /// Checks that neither the clone nor its children activate during detachment.
+        /// </summary>
+        [TestCase(false)]
+        [TestCase(true)]
+        public void PersistentClonesStayInactiveDuringTheParentChange(bool active)
+        {
+            Scene current = SceneManager.GetActiveScene();
+            GameObject owner = NewGameObject(nameof(owner));
+            Object.DontDestroyOnLoad(owner);
+            Scene persistent = owner.scene;
+            GameObject parent = NewGameObject(nameof(parent));
+            parent.SetActive(false);
+            GameObject template = NewGameObject(nameof(template));
+            template.transform.SetParent(parent.transform, false);
+            template.transform.localPosition = new Vector3(2f, 3f, 4f);
+            template.SetActive(active);
+            SceneOwnershipProbe original = template.AddComponent<SceneOwnershipProbe>();
+            GameObject child = NewGameObject(nameof(child));
+            child.transform.SetParent(template.transform, false);
+            child.AddComponent<SceneOwnershipProbe>();
+
+            SceneOwnershipProbe copy = persistent.InstantiateIn(original);
+            Assert.IsTrue(copy != null);
+            GameObject root = Track(copy.gameObject);
+            SceneOwnershipProbe nested = root
+                .transform.GetChild(0)
+                .GetComponent<SceneOwnershipProbe>();
+            Assert.IsFalse(copy.WasActiveDuringParentChange);
+            Assert.IsFalse(nested.WasActiveDuringParentChange);
+            Assert.AreEqual(active, root.activeSelf);
+            Assert.IsTrue(root.transform.parent == null);
+            Assert.AreEqual(template.transform.localPosition, root.transform.localPosition);
+            if (!active)
+            {
+                Assert.IsFalse(copy.SceneInAwake.IsValid());
+                Assert.IsFalse(nested.SceneInAwake.IsValid());
+                root.SetActive(true);
+            }
+            Assert.IsTrue(copy.WasRootInAwake);
+            Assert.IsFalse(nested.WasRootInAwake);
+            Assert.AreEqual(persistent, copy.SceneInAwake);
+            Assert.AreEqual(persistent, copy.SceneWhenEnabled);
+            Assert.AreEqual(persistent, nested.SceneInAwake);
+            Assert.AreEqual(persistent, nested.SceneWhenEnabled);
+            Assert.AreEqual(current, copy.ActiveSceneInAwake);
+            Assert.AreEqual(current, SceneManager.GetActiveScene());
+            Assert.AreEqual(current, template.scene);
+            Assert.IsTrue(template.transform.parent == parent.transform);
+            Assert.AreEqual(active, template.activeSelf);
+            Assert.IsFalse(original.SceneInAwake.IsValid());
+        }
+
+        /// <summary>
+        /// Checks that losing a clone in Awake leaves no persistent staging object.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator DestroyingTheCloneInAwakeLeavesNoPersistentRoots()
+        {
+            GameObject owner = NewGameObject(nameof(owner));
+            Object.DontDestroyOnLoad(owner);
+            Scene persistent = owner.scene;
+            int roots = persistent.rootCount;
+            GameObject template = NewGameObject(nameof(template));
+            SceneOwnershipProbe original = template.AddComponent<SceneOwnershipProbe>();
+            original.signalBeforeSelfDestruction = owner;
+
+            bool created = persistent.TryInstantiateIn(template, out GameObject copy);
+            Track(copy);
+            Assert.IsFalse(created);
+            Assert.IsTrue(ReferenceEquals(copy, null));
+            Assert.IsFalse(owner.activeSelf);
+            owner.SetActive(true);
+            SceneOwnershipProbe component = persistent.InstantiateIn(original);
+            if (component != null)
+            {
+                Track(component.gameObject);
+            }
+            Assert.IsTrue(ReferenceEquals(component, null));
+            Assert.IsFalse(owner.activeSelf);
+            Assert.IsTrue(original != null);
+            yield return null;
+            Assert.AreEqual(roots, persistent.rootCount);
         }
 
         [UnityTest]

@@ -13,8 +13,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public Scene SceneWhenEnabled { get; private set; }
         public bool WasRootInAwake { get; private set; }
 
+        /// <summary>
+        /// Gets whether the object was active in the hierarchy when its parent changed.
+        /// </summary>
+        public bool WasActiveDuringParentChange { get; private set; }
+
         [SerializeField]
         internal GameObject signalBeforeSelfDestruction;
+
+        private void OnTransformParentChanged()
+        {
+            if (gameObject.activeInHierarchy)
+            {
+                WasActiveDuringParentChange = true;
+            }
+        }
 
         private void Awake()
         {

@@ -5,7 +5,7 @@
 #define UNH_HAS_INSTANTIATE_PARAMETERS
 #endif
 
-namespace WallstopStudios.UnityHelpers.Core.Helper
+namespace WallstopStudios.UnityHelpers.Core.Helper.Scenes
 {
     using Extension;
     using UnityEngine;
@@ -26,11 +26,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <remarks>
         /// Call on the main thread in play mode. The clone keeps the original's local pose and
         /// <c>activeSelf</c> value. A scene can still be loading during its owner's Awake.
+        /// When a temporary parent is needed, the clone stays inactive until it is detached.
         /// Editor preview scenes cannot supply or receive clones.
+        /// If Awake calls <c>Object.Destroy</c>, Unity can defer destruction. This method can
+        /// return the clone in that case. Check it again before using it in a later frame.
         /// </remarks>
         /// <returns>
         /// The clone, or null outside play mode, for an unavailable scene, or for a missing,
-        /// destroyed or unsupported original. A clone destroyed during creation also returns null.
+        /// destroyed or unsupported original. Also returns null if the clone is already gone
+        /// when creation finishes, for example after <c>DestroyImmediate</c> in Awake.
         /// </returns>
         public static T InstantiateIn<T>(this Scene scene, T original)
             where T : Object
@@ -79,12 +83,35 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return null;
                 }
 
-                T clone = Object.Instantiate(original, staging.transform, false);
+                T clone;
+                try
+                {
+                    clone = Object.Instantiate(original, staging.transform, false);
+                }
+                catch (UnityException)
+                {
+                    return null;
+                }
+
+                if (clone == null)
+                {
+                    return null;
+                }
+
                 GameObject root = clone is Component component
                     ? component.gameObject
                     : clone as GameObject;
+                // Destroying a clone in Awake while SetParent is still running can crash Unity.
+                bool activate = root.activeSelf;
+                if (activate)
+                {
+                    root.SetActive(false);
+                }
                 root.transform.SetParent(null, false);
-                // Becoming a root can run Awake and destroy the clone before this call returns.
+                if (activate && root != null)
+                {
+                    root.SetActive(true);
+                }
                 return clone == null ? null : clone;
             }
             finally
@@ -96,11 +123,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>
         /// Tries to clone a GameObject or Component in a loaded scene before its Awake runs.
         /// </summary>
-        /// <remarks>Uses the same play-mode and scene rules as <see cref="InstantiateIn{T}"/>.</remarks>
+        /// <remarks>
+        /// Uses the same play-mode and scene rules as <see cref="InstantiateIn{T}"/>.
+        /// If Awake schedules destruction with <c>Object.Destroy</c>, this method can still
+        /// return true. Check the clone again before using it in a later frame.
+        /// </remarks>
         /// <param name="scene">The destination scene.</param>
         /// <param name="original">The GameObject or Component to clone.</param>
-        /// <param name="clone">The live clone on success, or null on failure.</param>
-        /// <returns>False if creation fails or the clone destroys itself during creation.</returns>
+        /// <param name="clone">The clone on success, or null on failure.</param>
+        /// <returns>True if the clone exists when this method returns.</returns>
         public static bool TryInstantiateIn<T>(this Scene scene, T original, out T clone)
             where T : Object
         {
