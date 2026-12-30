@@ -10,7 +10,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using System.Threading;
     using System.Threading.Tasks;
     using NUnit.Framework;
-    using UnityEngine;
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Tests.Core;
@@ -24,16 +23,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     {
         private string _dir;
 
+        private static string CreateWorkDirectory(string root, Guid id)
+        {
+            string directory = Path.Combine(root, $"json-{id:N}");
+            if (Directory.Exists(directory))
+            {
+                throw new IOException("The test directory is already in use.");
+            }
+            Directory.CreateDirectory(directory);
+            return directory;
+        }
+
+        private static void DeleteWorkDirectory(ref string directory)
+        {
+            string owned = directory;
+            directory = null;
+            if (owned != null)
+            {
+                Directory.Delete(owned, recursive: true);
+            }
+        }
+
         [SetUp]
         public override void BaseSetUp()
         {
             base.BaseSetUp();
-            _dir = Path.Combine(Application.persistentDataPath, "SerializerFileIoTests");
-            if (Directory.Exists(_dir))
-            {
-                Directory.Delete(_dir, recursive: true);
-            }
-            Directory.CreateDirectory(_dir);
+            _dir = CreateWorkDirectory(Path.GetTempPath(), Guid.NewGuid());
         }
 
         [TearDown]
@@ -41,13 +56,48 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         {
             try
             {
-                if (Directory.Exists(_dir))
-                {
-                    Directory.Delete(_dir, recursive: true);
-                }
+                DeleteWorkDirectory(ref _dir);
             }
-            catch { }
-            base.TearDown();
+            finally
+            {
+                base.TearDown();
+            }
+        }
+
+        [Test]
+        public void WorkDirectoriesPreserveExistingFilesAndOtherFixtures()
+        {
+            string previous = Path.Combine(_dir, nameof(SerializerFileIoTests), "nested");
+            Directory.CreateDirectory(previous);
+            string backup = Path.Combine(previous, "save.json");
+            File.WriteAllText(backup, "original");
+
+            Guid firstId = Guid.NewGuid();
+            string first = CreateWorkDirectory(_dir, firstId);
+            string second = CreateWorkDirectory(_dir, Guid.NewGuid());
+            string sibling = Path.Combine(second, "save.json");
+            File.WriteAllText(sibling, "sibling");
+            string file = Path.Combine(first, "save.json");
+            File.WriteAllText(file, "first");
+            Assert.AreEqual("original", File.ReadAllText(backup));
+
+            string failed = null;
+            Assert.Throws<IOException>(() => failed = CreateWorkDirectory(_dir, firstId));
+            DeleteWorkDirectory(ref failed);
+            Assert.AreEqual("first", File.ReadAllText(file));
+
+            string released = first;
+            DeleteWorkDirectory(ref first);
+            Assert.IsFalse(Directory.Exists(released));
+            Directory.CreateDirectory(released);
+            File.WriteAllText(file, "replacement");
+            DeleteWorkDirectory(ref first);
+            Assert.AreEqual("replacement", File.ReadAllText(file));
+            Assert.AreEqual("sibling", File.ReadAllText(sibling));
+
+            DeleteWorkDirectory(ref second);
+            Assert.IsFalse(File.Exists(sibling));
+            Assert.AreEqual("original", File.ReadAllText(backup));
         }
 
         [Test]
@@ -65,6 +115,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.NotNull(loaded);
             Assert.AreEqual(7, loaded.a);
             Assert.AreEqual("test", loaded.b);
+
+            Assert.IsTrue(Serializer.TryReadFromJsonFile(path, out loaded, out Exception error));
+            Assert.IsTrue(error == null);
+            Assert.AreEqual(7, loaded.a);
+            Assert.AreEqual("test", loaded.b);
         }
 
         [Test]
@@ -74,6 +129,84 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             bool read = Serializer.TryReadFromJsonFile(path, out Sample loaded);
             Assert.IsFalse(read);
             Assert.IsTrue(loaded == null, "Loaded object should be null when file is missing");
+        }
+
+        [TestCase(null, TestName = "JsonFile.NullPath")]
+        [TestCase("", TestName = "JsonFile.EmptyPath")]
+        [TestCase("  ", TestName = "JsonFile.BlankPath")]
+        public void TryReadReportsInvalidPath(string path)
+        {
+            Assert.IsFalse(
+                Serializer.TryReadFromJsonFile(path, out int value, out Exception error)
+            );
+            Assert.AreEqual(0, value);
+            Assert.IsInstanceOf<ArgumentException>(error);
+            Assert.AreEqual(nameof(path), ((ArgumentException)error).ParamName);
+        }
+
+        [TestCase(false, TestName = "JsonFile.MissingFile")]
+        [TestCase(true, TestName = "JsonFile.MissingParent")]
+        public void TryReadReportsMissingSaveWithoutCreatingIt(bool missingParent)
+        {
+            string parent = missingParent ? Path.Combine(_dir, "missing") : _dir;
+            string path = Path.Combine(parent, "save.json");
+            Assert.IsFalse(
+                Serializer.TryReadFromJsonFile(path, out Sample value, out Exception error)
+            );
+            Assert.IsTrue(value == null);
+            Assert.IsTrue(
+                error is FileNotFoundException or DirectoryNotFoundException,
+                error?.ToString()
+            );
+            Assert.IsFalse(File.Exists(path));
+            Assert.AreEqual(!missingParent, Directory.Exists(parent));
+        }
+
+        [Test]
+        public void TryReadReportsADirectoryWithoutChangingItsContents()
+        {
+            string file = Path.Combine(_dir, "save.json");
+            File.WriteAllText(file, "123");
+            Assert.IsFalse(
+                Serializer.TryReadFromJsonFile(_dir, out int value, out Exception error)
+            );
+            Assert.AreEqual(0, value);
+            Assert.IsTrue(error is IOException or UnauthorizedAccessException, error?.ToString());
+            Assert.AreEqual("123", File.ReadAllText(file));
+        }
+
+        [Test]
+        public void TryReadReportsExclusiveAccessAndClearsTheErrorOnRetry()
+        {
+            string path = Path.Combine(_dir, "busy.json");
+            File.WriteAllText(path, "42");
+            int value;
+            Exception error;
+            using (File.Open(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                try
+                {
+                    File.ReadAllText(path);
+                    Assert.Ignore("The host allows reads while another handle owns the file.");
+                }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+
+                Assert.IsFalse(Serializer.TryReadFromJsonFile(path, out value));
+                Assert.AreEqual(0, value);
+                Assert.IsFalse(Serializer.TryReadFromJsonFile(path, out value, out error));
+                Assert.AreEqual(0, value);
+                Assert.IsTrue(
+                    error is IOException or UnauthorizedAccessException,
+                    error?.ToString()
+                );
+                Assert.IsFalse(error is FileNotFoundException or DirectoryNotFoundException);
+            }
+
+            Assert.IsTrue(Serializer.TryReadFromJsonFile(path, out value, out error));
+            Assert.AreEqual(42, value);
+            Assert.IsTrue(error == null);
+            Assert.AreEqual("42", File.ReadAllText(path));
         }
 
         [Test]

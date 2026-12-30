@@ -2938,9 +2938,33 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <returns>False if the file cannot be read, its text encoding is damaged or the JSON cannot be decoded.</returns>
         public static bool TryReadFromJsonFile<T>(string path, out T value)
         {
-            if (!DurableFile.TryReadAllBytes(path, out PooledArray<byte> bytes, out _))
+            return TryReadFromJsonFile(path, out value, out _);
+        }
+
+        /// <summary>Reads a JSON file and reports the cause of a failed read.</summary>
+        /// <remarks>
+        /// Reads the file once as UTF-8 or as UTF-16 or UTF-32 with a byte order mark.
+        /// Invalid text returns a <see cref="DecoderFallbackException"/>. JSON failures
+        /// return a <see cref="SerializationFailureException"/>. File errors pass through
+        /// from <see cref="DurableFile"/> unchanged.
+        /// </remarks>
+        /// <typeparam name="T">Type to deserialize.</typeparam>
+        /// <param name="path">File to read.</param>
+        /// <param name="value">The decoded value on success, or the type's default on failure.</param>
+        /// <param name="error">The original failure, or null on success.</param>
+        /// <returns>True if the file was read and decoded, including a valid null result.</returns>
+        public static bool TryReadFromJsonFile<T>(string path, out T value, out Exception error)
+        {
+            if (
+                !DurableFile.TryReadAllBytes(
+                    path,
+                    out PooledArray<byte> bytes,
+                    out Exception readFailure
+                )
+            )
             {
                 value = default;
+                error = readFailure;
                 return false;
             }
 
@@ -2949,14 +2973,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 string json;
                 using (bytes)
                 {
-                    json = DecodeFileText(bytes.array.AsSpan(0, bytes.length));
+                    ReadOnlySpan<byte> data = bytes.array.AsSpan(0, bytes.length);
+                    json = DecodeFileText(data);
                 }
                 value = JsonDeserialize<T>(json);
+                error = null;
                 return true;
             }
-            catch
+            catch (Exception failure)
             {
                 value = default;
+                error = failure;
                 return false;
             }
         }
