@@ -46,31 +46,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         private const float TrackedDisposalTimeoutSeconds = 30f;
         private const int TrackedObjectDestroyMaxFrames = 30;
 
-        /// <summary>
-        /// True when the package logger (<see cref="WallstopStudiosLogger"/>) actually emits at
-        /// runtime in THIS build. Its <c>Log/LogDebug/LogWarn/LogError</c> bodies are compiled out
-        /// unless one of <c>ENABLE_UBERLOGGING</c> / <c>DEVELOPMENT_BUILD</c> / <c>DEBUG</c> /
-        /// <c>UNITY_EDITOR</c> or a granular <c>*_LOGGING</c> symbol is set -- so a NON-development
-        /// IL2CPP player, which is what the standalone CI tier builds, produces NO such logs. A test
-        /// that asserts a log routed through the package logger must skip that assertion when this is
-        /// false, otherwise it fails with "expected log did not appear" for a log the build
-        /// intentionally omits.
-        /// <para>This evaluates the same symbol set the logger's <c>[Conditional]</c> attributes
-        /// carry, but it is resolved HERE, in Tests.Core. That is the right answer for every fixture
-        /// that does not manipulate the symbols itself; a fixture that does (see
-        /// <c>ConditionalLoggingStrippedTests</c>) must reason from its own file, because
-        /// <c>[Conditional]</c> is decided at the call site's file position.</para>
-        /// Kept as a <c>static readonly</c> (not <c>const</c>)
-        /// so <c>if (WallstopLoggingCompiledIn)</c> guards do not trip the unreachable-code warning
-        /// that the assembly's warnings-as-errors setting would otherwise promote to a build break.
-        /// </summary>
-        protected static readonly bool WallstopLoggingCompiledIn =
-#if ENABLE_UBERLOGGING || DEBUG_LOGGING || WARN_LOGGING || ERROR_LOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
-            true;
-#else
-            false;
-#endif
-
         /*
             PlayMode scene operations can replay completed tests and leak expected logs into other fixtures. A
             static handler registry suppresses replayed matches; EditMode uses LogAssert.Expect.
@@ -192,25 +167,42 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         /// </summary>
         protected int LeakGuardBaselineCountForTests => _testStartRootIds.Count;
 
-        /// <summary>
-        /// Registers a <see cref="LogAssert.Expect(LogType, Regex)"/> expectation only when the
-        /// package logger is compiled in for this build (see <see cref="WallstopLoggingCompiledIn"/>).
-        /// Use for logs produced via <see cref="WallstopStudiosLogger"/> (<c>component.Log/LogWarn/
-        /// LogError</c>) so the expectation is silently skipped in a NON-development player where those
-        /// bodies are no-ops. For logs emitted via raw <c>UnityEngine.Debug.Log*</c> (which are NOT
-        /// stripped) keep using <see cref="LogAssert.Expect(LogType, Regex)"/> directly.
-        /// </summary>
+        /// <summary>Whether project symbols retain calls to the specified package log level.</summary>
+        protected static bool IsWallstopLogCompiledIn(LogType level)
+        {
+#if ENABLE_UBERLOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
+            return true;
+#else
+            return level switch
+            {
+#if DEBUG_LOGGING
+                LogType.Log => true,
+#endif
+#if WARN_LOGGING
+                LogType.Warning => true,
+#endif
+#if ERROR_LOGGING
+                LogType.Error => true,
+#endif
+                _ => false,
+            };
+#endif
+        }
+
+        /// <summary>Expects a conditional package log when this build retains its level.</summary>
+        /// <remarks>
+        /// Conditional calls use the symbols at the call site. For file-local overrides,
+        /// unconditional calls or raw Unity logs, set expectations at the call site.
+        /// </remarks>
         protected static void ExpectWallstopLog(
             UnityEngine.LogType type,
             System.Text.RegularExpressions.Regex pattern
         )
         {
-            if (!WallstopLoggingCompiledIn)
+            if (IsWallstopLogCompiledIn(type))
             {
-                return;
+                LogAssert.Expect(type, pattern);
             }
-
-            LogAssert.Expect(type, pattern);
         }
 
         /// <summary>
@@ -265,11 +257,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             string fieldName
         )
         {
-            /*
-                The package logger omits missing-component errors in non-development players; retain behavior
-                assertions without requiring absent logs.
-            */
-            if (!WallstopLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Error))
             {
                 return;
             }

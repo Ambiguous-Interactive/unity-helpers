@@ -129,6 +129,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             Volatile.Write(ref LoggingEnabled, enabled ? 1 : 0);
         }
 
+        /// <summary>Enables logging for this object without changing the global switch.</summary>
+        /// <param name="component">The target object. A managed null reference has no effect.</param>
         public static void EnableLogging(this Object component)
         {
             lock (DisabledLock)
@@ -137,8 +139,15 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
         }
 
+        /// <summary>Disables logging for this object without changing the global switch.</summary>
+        /// <param name="component">The target object. A managed null reference has no effect.</param>
         public static void DisableLogging(this Object component)
         {
+            if (ReferenceEquals(component, null))
+            {
+                return;
+            }
+
             lock (DisabledLock)
             {
                 _ = Disabled.Add(component);

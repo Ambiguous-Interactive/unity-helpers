@@ -1,9 +1,6 @@
 // MIT License - Copyright (c) 2025 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
-// Development-build branches are deliberate contract fixtures.
-#pragma warning disable UAC0009
-
 namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
     using System;
@@ -876,9 +873,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
             using (ManualResetEventSlim completed = new(false))
             {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD || DEBUG || ENABLE_UBERLOGGING || DEBUG_LOGGING
-                LogAssert.Expect(LogType.Log, new Regex(".*Background log 1.*"));
-#endif
+                ExpectWallstopLog(LogType.Log, new Regex(".*Background log 1.*"));
                 _ = Task.Run(() =>
                 {
                     try
@@ -903,9 +898,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 }
             }
 
-#if UNITY_EDITOR || DEVELOPMENT_BUILD || DEBUG || ENABLE_UBERLOGGING || DEBUG_LOGGING
-            yield return null;
-#endif
+            if (IsWallstopLogCompiledIn(LogType.Log))
+            {
+                yield return null;
+            }
 
             Assert.IsTrue(
                 backgroundException == null,

@@ -182,16 +182,14 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                     root = root.parent;
                 }
 
+                bool foundParent;
                 if (root == null)
                 {
                     SetEmptyCollection(component, field);
-                    LogMissingComponentError(component, field, "parent");
-                    AssignNullToSingleField(component, field);
-                    continue;
+                    foundParent = false;
                 }
                 else
                 {
-                    bool foundParent;
                     if (field.kind == FieldKind.Single)
                     {
                         if (
@@ -240,12 +238,11 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                             );
                         }
                     }
+                }
 
-                    if (!foundParent)
-                    {
-                        LogMissingComponentError(component, field, "parent");
-                        AssignNullToSingleField(component, field);
-                    }
+                if (!foundParent && !HandleMissingComponent(component, field, "parent"))
+                {
+                    return;
                 }
             }
         }

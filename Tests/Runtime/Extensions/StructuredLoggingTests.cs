@@ -161,6 +161,124 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        [Timeout(90000)]
+        public void DisablingNullKeepsContextFreeErrorsOnEachCallingThread()
+        {
+            const int batchSize = 10;
+            FormattableString message = $"Structured no context {_sink}";
+            WallstopStudiosLogger.LogErrorAlways(message);
+            Assert.That(_sink.Calls, Is.EqualTo(1));
+
+            try
+            {
+                WallstopStudiosLogger.DisableLogging(null);
+                int firstWorker = RunWorker(LogBatch);
+                Assert.That(_sink.Calls, Is.EqualTo(1 + batchSize));
+                Assert.That(_sink.Caller, Is.EqualTo(firstWorker));
+
+                LogBatch();
+                Assert.That(_sink.Calls, Is.EqualTo(1 + 2 * batchSize));
+                Assert.That(_sink.Caller, Is.EqualTo(Thread.CurrentThread.ManagedThreadId));
+
+                int secondWorker = RunWorker(() =>
+                {
+                    WallstopStudiosLogger.DisableLogging(null);
+                    LogBatch();
+                });
+                Assert.That(_sink.Calls, Is.EqualTo(1 + 3 * batchSize));
+                Assert.That(_sink.Caller, Is.EqualTo(secondWorker));
+                Assert.That(_sink.Last.Context, Is.Null);
+                Assert.That(_sink.Formats, Is.Zero);
+            }
+            finally
+            {
+                WallstopStudiosLogger.EnableLogging(null);
+            }
+
+            void LogBatch()
+            {
+                for (int i = 0; i < batchSize; ++i)
+                {
+                    WallstopStudiosLogger.LogErrorAlways(message);
+                }
+            }
+        }
+
+        [Test]
+        public void NullTargetsLeaveTheGlobalAndObjectFiltersIntact()
+        {
+            UnityEngine.Object missing = null;
+            FormattableString message = $"Structured filters {_sink}";
+            _context.DisableLogging();
+            try
+            {
+                missing.GlobalDisableLogging();
+                missing.EnableLogging();
+                WallstopStudiosLogger.LogErrorAlways(message);
+                Assert.That(_sink.Calls, Is.Zero);
+
+                missing.GlobalEnableLogging();
+                missing.DisableLogging();
+                _context.LogError(message);
+                Assert.That(_sink.Calls, Is.Zero);
+                missing.LogError(message);
+                WallstopStudiosLogger.LogWarnWithContext(message);
+                WallstopStudiosLogger.LogErrorWithContext(message);
+                WallstopStudiosLogger.LogWarnAlways(message);
+                Assert.That(_sink.Calls, Is.EqualTo(4));
+                Assert.That(_sink.Formats, Is.Zero);
+            }
+            finally
+            {
+                missing.EnableLogging();
+                _context.EnableLogging();
+            }
+        }
+
+        [Test]
+        [Timeout(90000)]
+        public void WorkersKeepDestroyedObjectsMutedUntilTheMainThreadSweeps()
+        {
+            DestroyTrackedObjects();
+            Assert.That(_context == null, Is.True);
+            FormattableString message = $"Structured destroyed {_sink}";
+            // Keep the filter active for four full sweep intervals, including the live object check.
+            GameObject live = Track(new GameObject("StructuredLiveFilter"));
+            live.DisableLogging();
+            try
+            {
+                RunWorker(() =>
+                {
+                    _context.DisableLogging();
+                    for (int i = 0; i < 10; ++i)
+                    {
+                        WallstopStudiosLogger.LogErrorAlways(message, _context);
+                    }
+                });
+                Assert.That(_sink.Calls, Is.Zero);
+
+                for (int i = 0; i < 8; ++i)
+                {
+                    WallstopStudiosLogger.LogErrorAlways(message);
+                }
+                int worker = RunWorker(() =>
+                    WallstopStudiosLogger.LogErrorAlways(message, _context)
+                );
+                Assert.That(_sink.Calls, Is.EqualTo(9));
+                Assert.That(_sink.Caller, Is.EqualTo(worker));
+                Assert.That(_sink.Last.Context, Is.SameAs(_context));
+
+                WallstopStudiosLogger.LogErrorAlways(message, live);
+                Assert.That(_sink.Calls, Is.EqualTo(9));
+            }
+            finally
+            {
+                live.EnableLogging();
+                _context.EnableLogging();
+            }
+        }
+
+        [Test]
         public void InfoAndDebugUseTheUnityFormatterWithoutCallingTheSink()
         {
             LogAssert.Expect(LogType.Log, "Structured info 7");

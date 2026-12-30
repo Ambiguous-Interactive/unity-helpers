@@ -35,7 +35,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 The logger is compiled out in non-development players, making log-count assertions unmeasurable
                 there.
             */
-            if (!WallstopLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }
@@ -97,7 +97,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [TestCase(false)]
         public void RepeatedSeparatorsAreIgnored(bool pretty)
         {
-            if (!WallstopLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }

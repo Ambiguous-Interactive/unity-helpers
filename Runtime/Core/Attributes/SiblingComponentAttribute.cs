@@ -268,10 +268,9 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                     }
                 }
 
-                if (!foundSibling)
+                if (!foundSibling && !HandleMissingComponent(component, metadata, "sibling"))
                 {
-                    LogMissingComponentError(component, metadata, "sibling");
-                    AssignNullToSingleField(component, metadata);
+                    return;
                 }
             }
         }
