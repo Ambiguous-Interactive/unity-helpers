@@ -2187,104 +2187,15 @@ it is assigned back to its member after reading because everything in between op
 
 ##### Protect string keys in saved maps
 
-The legacy protobuf-net reader can decode two damaged keys as the same replacement character
-(`U+FFFD`). A read can then succeed with only the last value. Saving that result can overwrite
-the only copy of the missing entry.
+Legacy protobuf-net can merge damaged keys into one `U+FFFD` key. Before reading a top-level
+map with length-delimited entries, call `ProtoMapValidation.HasValidStringKeys(bytes, fieldNumber)`
+on the saved bytes. Use `HasValidStringKeysAndValues` for string values too. Set
+`allowMissingMap: true` only if the map may be absent. On failure, keep the original file.
 
-For an existing model, check the saved bytes **before** calling either protobuf read method.
-Use the map field number from the version that wrote the save. Keep the bytes private and
-unchanged until the read finishes. If either step fails, preserve the original file.
-
-<!-- doc-sample: compiles -->
-
-```csharp
-using System.Collections.Generic;
-using WallstopStudios.UnityHelpers.Core.Serialization;
-
-[ProtoBuf.ProtoContract]
-public sealed class LegacyInventory
-{
-    private const int CountsField = 1;
-
-    [ProtoBuf.ProtoMember(CountsField)]
-    public Dictionary<string, int> Counts;
-
-    public static bool TryRead(byte[] saved, out LegacyInventory value)
-    {
-        if (!ProtoMapValidation.HasValidStringKeys(saved, CountsField))
-        {
-            value = null;
-            return false;
-        }
-
-        return Serializer.TryProtoDeserialize(saved, out value);
-    }
-}
-```
-
-- `HasValidStringKeys` checks every encoded key, including repeated keys. Values stay opaque.
-  For a `Dictionary<string, string>`, use
-  `ProtoMapValidation.HasValidStringKeysAndValues(saved, fieldNumber: 1)` to check both.
-- Both checks require the map field by default. An empty map can be absent on the wire.
-  Pass `allowMissingMap: true` only if the saved schema allows that. This also accepts a
-  zero-byte message. A null array always fails. Distinguish a missing or unreadable file from
-  an empty message before decoding.
-- Each call scans one root message for one map. It expects length-delimited entries with key
-  field 1 and value field 2. A missing string inside an entry keeps its empty default.
-  Group-encoded entries, invalid framing and malformed UTF-8 in selected text fail the check.
-  Other fields can carry binary data. The check cannot verify the field choice, nested messages,
-  file completeness or game state. The selected reader must still support the model on the target.
-
-Before changing readers, verify the wire layout used by each released writer. Run the map
-check above on the same bytes you will read. A generated reader can skip a group-encoded map
-as an unknown field. If a key uses the wrong wire type, it can skip the key and use the empty
-string instead. Either read can succeed with missing or changed data.
-
-Once the layout matches, make the model `partial` and add the WallstopProto attributes.
-Keep every field number and type. This example keeps the protobuf-net attributes for a
-[build with both readers](#serving-through-serializer).
-
-<!-- doc-sample: compiles -->
-
-```csharp
-using System;
-using System.Collections.Generic;
-using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
-
-[ProtoBuf.ProtoContract]
-[WProtoContract]
-public sealed partial class Inventory
-{
-    [ProtoBuf.ProtoMember(1)]
-    [WProtoMember(1)]
-    public Dictionary<string, int> Counts;
-
-    public static Inventory Read(ReadOnlySpan<byte> bytes)
-    {
-        return WProtoFacade.Deserialize<Inventory>(bytes);
-    }
-}
-```
-
-Check that the file read succeeded before turning a byte array into a span. A null array
-becomes an empty span. `Inventory.Read` requires a registered formatter. A missing reader throws
-`SerializationTypeException`. Invalid UTF-8 in a recognized string key makes this generated
-reader throw `SerializationCorruptDataException`. In either case, keep the original file and
-stop. Retrying a failed read with the legacy reader can hide the damage.
-
-1. Check each target with the package version, scripting backend and stripping settings you
-   plan to ship. After `BeforeSceneLoad`, check `WProtoFormatterProvider.TryGet<Inventory>(out _)`.
-   A custom formatter can replace the generated one, so test the actual load path too.
-2. Put these two damaged entries in a `byte[]` named `sample`, using the hex bytes
-   `0A 05 0A 01 FF 10 01 0A 05 0A 01 FE 10 02`. The legacy example must reject them
-   before decoding. With the generated reader,
-   `Serializer.TryProtoDeserialize(sample, out Inventory value)` must return `false` and set
-   `value` to `null`. A valid `U+FFFD` key (`EF BF BD`) must survive. A repeated valid key keeps
-   the last value. Check UTF-8 only in text fields. Byte arrays and unknown fields can carry
-   binary data.
-3. Load copies of saves from each supported writer version. Check the expected keys and values.
-   Write to a temporary file and reopen it with every reader that must still work. If a reader
-   cannot load the copy or any required data changes, keep the original and defer migration.
+The generated reader rejects malformed UTF-8 in string keys and accepts a literal `U+FFFD`.
+To switch, make the model `partial` and add `[WProtoContract]` and `[WProtoMember]` with the
+original field numbers. On each target backend, verify formatter registration, rejection of
+damaged keys and the contents of existing saves before writing.
 
 #### Polymorphism
 
