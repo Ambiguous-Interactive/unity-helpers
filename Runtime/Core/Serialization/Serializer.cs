@@ -485,6 +485,15 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             CreateJsonWriterPool(indented: false, encoder: null);
         private static readonly Action<Utf8JsonWriter> DisposeJsonWriterLease = DisposeJsonWriter;
 
+        // The UTF-32 little-endian mark begins with the entire UTF-16 little-endian mark.
+        private static readonly Encoding[] MarkedFileEncodings =
+        {
+            new UTF32Encoding(false, true, true),
+            new UTF32Encoding(true, true, true),
+            new UnicodeEncoding(false, true, true),
+            new UnicodeEncoding(true, true, true),
+        };
+
         /// <summary>
         /// Runtime types resolved for read-only options. Generated writes can leave the options
         /// mutable, so a later call must see any converters the caller added or removed. The
@@ -2921,13 +2930,27 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         }
 
         /// <summary>
-        /// Attempts to read JSON into an instance, returns false if file missing or invalid.
+        /// Reads a JSON file as UTF-8 or as UTF-16 or UTF-32 with a byte order mark.
         /// </summary>
+        /// <typeparam name="T">Type to deserialize.</typeparam>
+        /// <param name="path">File to read.</param>
+        /// <param name="value">The decoded value on success, or the type's default on failure.</param>
+        /// <returns>False if the file cannot be read, its text encoding is damaged or the JSON cannot be decoded.</returns>
         public static bool TryReadFromJsonFile<T>(string path, out T value)
         {
+            if (!DurableFile.TryReadAllBytes(path, out PooledArray<byte> bytes, out _))
+            {
+                value = default;
+                return false;
+            }
+
             try
             {
-                string json = File.ReadAllText(path);
+                string json;
+                using (bytes)
+                {
+                    json = DecodeFileText(bytes.array.AsSpan(0, bytes.length));
+                }
                 value = JsonDeserialize<T>(json);
                 return true;
             }
@@ -3227,6 +3250,20 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 SerializationStage.Encode,
                 exception
             );
+        }
+
+        private static string DecodeFileText(ReadOnlySpan<byte> data)
+        {
+            foreach (Encoding encoding in MarkedFileEncodings)
+            {
+                ReadOnlySpan<byte> mark = encoding.Preamble;
+                if (data.StartsWith(mark))
+                {
+                    return encoding.GetString(data.Slice(mark.Length));
+                }
+            }
+
+            return SerializerEncoding.StrictUtf8.GetString(SkipByteOrderMark(data));
         }
 
         /// <summary>

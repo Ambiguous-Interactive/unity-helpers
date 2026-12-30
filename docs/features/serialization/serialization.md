@@ -424,24 +424,34 @@ decoding, removing one payload-sized managed allocation and copy from large-save
 
 ### Safe Try-Pattern APIs
 
-For graceful error handling without try-catch blocks:
+`TryReadFromJsonFile` accepts UTF-8 with or without a byte order mark. It also reads older
+UTF-16 and UTF-32 files marked in either byte order. An invalid byte sequence anywhere in the file,
+even in a field you ignore, causes the method to return `false` and set the output to its default.
+A correctly encoded replacement character (U+FFFD) is valid text.
+
+This synchronous call reads a [single file snapshot](../utilities/durable-file-guarantees.md).
+It can wait for an in-progress `DurableFile` write to the same path. Use a file name with at least
+one visible character. On Windows, avoid names ending in a space or period.
+
+A missing file and an unreadable save both return `false`. Keep the original file available for
+recovery. A JSON `null` can load successfully into a reference type, so check the value too if the
+game needs a save object.
 
 ```csharp
 using WallstopStudios.UnityHelpers.Core.Serialization;
 
-// TryRead - returns false if file missing or invalid JSON
-if (Serializer.TryReadFromJsonFile<SaveData>("save.json", out SaveData data))
+if (!Serializer.TryReadFromJsonFile<SaveData>("save.json", out SaveData data) || data == null)
 {
-    // File exists and parsed successfully
-    LoadGame(data);
-}
-else
-{
-    // File missing or corrupted - start new game
-    StartNewGame();
+    ShowLoadErrorDialog();
+    return;
 }
 
-// TryWrite - returns false if write failed
+LoadGame(data);
+```
+
+When the player saves, check the write result separately.
+
+```csharp
 if (!Serializer.TryWriteToJsonFile(data, "save.json"))
 {
     Debug.LogError("Failed to save game!");
