@@ -3,33 +3,18 @@
 
 namespace WallstopStudios.UnityHelpers.Analyzers
 {
+    using System;
     using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
     using Microsoft.CodeAnalysis.Diagnostics;
     using Microsoft.CodeAnalysis.Operations;
 
-    /// <summary>
-    /// Reports a call that throws away the handle which is the only way to undo it: an
-    /// <c>EffectHandle</c> (WUH006) or a coroutine handle (WUH007).
-    /// </summary>
+    /// <summary>Reports direct drops of effect handles, coroutine handles and pool leases.</summary>
     /// <remarks>
-    /// One analyzer because it is one shape -- a returned handle discarded at the call site -- and
-    /// the two halves differ only in how the handle is identified.
-    /// <para>
-    /// The coroutine half matches the RETURN TYPE rather than a method-name list. In the tree this
-    /// was measured on, the package's own periodic-job and delay helpers each outnumbered raw
-    /// <c>StartCoroutine</c>, so a name-only rule saw 9 of 44 call sites; matching
-    /// <c>UnityEngine.Coroutine</c> covers those four helpers, <c>StartCoroutine</c> itself, and a
-    /// consumer's own starter, with no list to keep in sync (#626).
-    /// </para>
-    /// <para>
-    /// The effect half is name-gated, because there the return type alone is too wide:
-    /// <c>Attribute.Add</c>, <c>Attribute.Subtract</c>, <c>EnsureHandle</c> and friends also hand
-    /// back an <c>EffectHandle</c> without any undo obligation attached to it. <c>ApplyEffect</c> is
-    /// the member that applies something, so it is the member whose handle has to be kept;
-    /// <c>ForceApplyEffect</c> is the deliberate no-handle overload and returns <c>void</c>, so it
-    /// never reaches this at all (#623).
-    /// </para>
+    /// Any starter returning <c>UnityEngine.Coroutine</c> can lose the handle needed to stop it.
+    /// For effects, the rule checks <c>ApplyEffect</c> by name because methods such as
+    /// <c>EnsureHandle</c> also return <c>EffectHandle</c> without applying an effect.
+    /// Only the two <c>WallstopGenericPool&lt;T&gt;.Get</c> overloads are checked for lost leases.
     /// </remarks>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class DiscardedHandleAnalyzer : DiagnosticAnalyzer
@@ -38,11 +23,17 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private const string EffectHandleMetadataName =
             "WallstopStudios.UnityHelpers.Tags.EffectHandle";
         private const string ApplyEffectMethodName = "ApplyEffect";
+        private const string PoolMetadataName =
+            "WallstopStudios.UnityHelpers.Utils.WallstopGenericPool`1";
+        private const string LeaseMetadataName =
+            "WallstopStudios.UnityHelpers.Utils.PooledResource`1";
+        private const string GetMethodName = "Get";
 
         private static readonly ImmutableArray<DiagnosticDescriptor> SupportedRules =
             ImmutableArray.Create(
                 UnityHelpersDiagnostics.DiscardedEffectHandle,
-                UnityHelpersDiagnostics.DiscardedCoroutineHandle
+                UnityHelpersDiagnostics.DiscardedCoroutineHandle,
+                UnityHelpersDiagnostics.DiscardedPoolLease
             );
 
         /// <inheritdoc />
@@ -50,112 +41,151 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
         private static void OnCompilationStart(CompilationStartAnalysisContext context)
         {
-            INamedTypeSymbol coroutine = context.Compilation.GetTypeByMetadataName(
-                CoroutineMetadataName
-            );
-            INamedTypeSymbol effectHandle = context.Compilation.GetTypeByMetadataName(
+            Compilation compilation = context.Compilation;
+            INamedTypeSymbol coroutine = compilation.GetTypeByMetadataName(CoroutineMetadataName);
+            INamedTypeSymbol effectHandle = compilation.GetTypeByMetadataName(
                 EffectHandleMetadataName
             );
-
-            if (coroutine == null && effectHandle == null)
+            ImmutableHashSet<IMethodSymbol> rentals = FindPoolRentals(compilation);
+            if (coroutine == null && effectHandle == null && rentals.IsEmpty)
             {
                 return;
             }
 
             context.RegisterOperationAction(
-                operationContext => OnInvocation(operationContext, coroutine, effectHandle),
+                operationContext =>
+                    OnInvocation(operationContext, coroutine, effectHandle, rentals),
                 OperationKind.Invocation
             );
+        }
+
+        private static ImmutableHashSet<IMethodSymbol> FindPoolRentals(Compilation compilation)
+        {
+            ImmutableHashSet<IMethodSymbol>.Builder rentals =
+                ImmutableHashSet.CreateBuilder<IMethodSymbol>(SymbolEqualityComparer.Default);
+            AddPoolRentals(compilation.Assembly, rentals);
+            // Compilation.GetTypeByMetadataName skips references visible only through extern aliases.
+            foreach (IAssemblySymbol assembly in compilation.SourceModule.ReferencedAssemblySymbols)
+            {
+                AddPoolRentals(assembly, rentals);
+            }
+            return rentals.ToImmutable();
+        }
+
+        private static void AddPoolRentals(
+            IAssemblySymbol assembly,
+            ImmutableHashSet<IMethodSymbol>.Builder rentals
+        )
+        {
+            INamedTypeSymbol pool = assembly.GetTypeByMetadataName(PoolMetadataName);
+            if (pool == null || pool.Arity != 1)
+            {
+                return;
+            }
+
+            INamedTypeSymbol lease = assembly.GetTypeByMetadataName(LeaseMetadataName);
+            if (lease == null || lease.Arity != 1)
+            {
+                return;
+            }
+
+            ITypeParameterSymbol item = pool.TypeParameters[0];
+            INamedTypeSymbol expectedReturn = lease.Construct(item);
+            SymbolEqualityComparer comparer = SymbolEqualityComparer.Default;
+            foreach (ISymbol member in pool.GetMembers(GetMethodName))
+            {
+                if (
+                    member is IMethodSymbol method
+                    && !method.IsStatic
+                    && method.Arity == 0
+                    && method.RefKind == RefKind.None
+                    && comparer.Equals(method.ReturnType, expectedReturn)
+                    && (
+                        method.Parameters.Length == 0
+                        || (
+                            method.Parameters.Length == 1
+                            && method.Parameters[0].RefKind == RefKind.Out
+                            && comparer.Equals(method.Parameters[0].Type, item)
+                        )
+                    )
+                )
+                {
+                    rentals.Add(method);
+                }
+            }
         }
 
         private static void OnInvocation(
             OperationAnalysisContext context,
             INamedTypeSymbol coroutine,
-            INamedTypeSymbol effectHandle
+            INamedTypeSymbol effectHandle,
+            ImmutableHashSet<IMethodSymbol> rentals
         )
         {
             IInvocationOperation invocation = (IInvocationOperation)context.Operation;
             IMethodSymbol target = invocation.TargetMethod;
-            if (target == null || !IsDiscarded(invocation))
+            if (target == null || target.ReturnsVoid || !IsDiscarded(invocation))
             {
                 return;
             }
 
+            DiagnosticDescriptor rule;
             ITypeSymbol returnType = target.ReturnType;
-            if (returnType == null)
-            {
-                return;
-            }
-
             if (coroutine != null && SymbolEqualityComparer.Default.Equals(returnType, coroutine))
             {
-                context.ReportDiagnostic(
-                    Diagnostic.Create(
-                        UnityHelpersDiagnostics.DiscardedCoroutineHandle,
-                        invocation.Syntax.GetLocation(),
-                        target.Name
-                    )
-                );
-                return;
+                rule = UnityHelpersDiagnostics.DiscardedCoroutineHandle;
             }
-
-            if (
-                effectHandle == null
-                || !string.Equals(
-                    target.Name,
-                    ApplyEffectMethodName,
-                    System.StringComparison.Ordinal
-                )
+            else if (
+                effectHandle != null
+                && string.Equals(target.Name, ApplyEffectMethodName, StringComparison.Ordinal)
             )
             {
-                return;
+                ITypeSymbol handle = UnwrapNullable(returnType);
+                if (!SymbolEqualityComparer.Default.Equals(handle, effectHandle))
+                {
+                    return;
+                }
+                rule = UnityHelpersDiagnostics.DiscardedEffectHandle;
             }
-
-            if (!SymbolEqualityComparer.Default.Equals(UnwrapNullable(returnType), effectHandle))
+            else if (
+                string.Equals(target.Name, GetMethodName, StringComparison.Ordinal)
+                && rentals.Contains(target.OriginalDefinition)
+            )
+            {
+                rule = UnityHelpersDiagnostics.DiscardedPoolLease;
+            }
+            else
             {
                 return;
             }
 
-            context.ReportDiagnostic(
-                Diagnostic.Create(
-                    UnityHelpersDiagnostics.DiscardedEffectHandle,
-                    invocation.Syntax.GetLocation(),
-                    target.Name
-                )
-            );
+            Location location = invocation.Syntax.GetLocation();
+            Diagnostic diagnostic = Diagnostic.Create(rule, location, target.Name);
+            context.ReportDiagnostic(diagnostic);
         }
 
-        /// <summary>
-        /// Whether the value this call produced goes nowhere.
-        /// </summary>
-        /// <remarks>
-        /// Anything else -- a local, a field, an argument, a <c>return</c>, a <c>yield return</c>, a
-        /// further member access -- reaches this with some other parent operation and is left alone,
-        /// which is what keeps the rule to the sites where the handle is genuinely unrecoverable.
-        /// </remarks>
+        /// <summary>Follows the result because a discard assignment can still yield a value.</summary>
         private static bool IsDiscarded(IOperation operation)
         {
-            IOperation parent = operation.Parent;
-            while (parent is IConversionOperation)
+            while (operation.Parent is IOperation parent)
             {
-                parent = parent.Parent;
+                switch (parent)
+                {
+                    case IParenthesizedOperation:
+                    case IConversionOperation conversion when !conversion.Conversion.IsUserDefined:
+                    case IConditionalAccessOperation access when access.WhenNotNull == operation:
+                    case ISimpleAssignmentOperation assignment
+                        when assignment.Target is IDiscardOperation
+                            && assignment.Value == operation:
+                        operation = parent;
+                        break;
+                    default:
+                        return parent is IExpressionStatementOperation
+                            || parent is IIsPatternOperation { Pattern: IDiscardPatternOperation };
+                }
             }
 
-            if (parent is IExpressionStatementOperation)
-            {
-                return true;
-            }
-
-            if (
-                parent is ISimpleAssignmentOperation assignment
-                && assignment.Target is IDiscardOperation
-            )
-            {
-                return true;
-            }
-
-            return parent is IIsPatternOperation isPattern
-                && isPattern.Pattern is IDiscardPatternOperation;
+            return false;
         }
 
         private static ITypeSymbol UnwrapNullable(ITypeSymbol type)

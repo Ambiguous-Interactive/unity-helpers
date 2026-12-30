@@ -659,5 +659,15 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             DiagnosticSeverity.Warning,
             isEnabledByDefault: false
         );
+
+        /// <summary>Reports a rental that loses the lease needed to return a pooled item.</summary>
+        internal static readonly DiagnosticDescriptor DiscardedPoolLease = new DiagnosticDescriptor(
+            "WUH034",
+            "A discarded pool lease prevents the item from returning to the pool",
+            "Keep the lease returned by 'WallstopGenericPool<T>.{0}' and dispose it after the last use. If a caller needs the item, pass the lease with it or return an independent copy.",
+            "Correctness",
+            DiagnosticSeverity.Warning,
+            isEnabledByDefault: true
+        );
     }
 }

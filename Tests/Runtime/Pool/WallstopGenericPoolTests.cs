@@ -1765,7 +1765,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                 pool.Dispose();
             }
             fail = true;
-            Exception observed = Assert.Throws<InvalidOperationException>(() => pool.Get());
+            Exception observed = Assert.Throws<InvalidOperationException>(() =>
+                pool.Get().Dispose()
+            );
             Assert.That(observed, Is.SameAs(original));
             Assert.That(pool.CurrentlyRented, Is.Zero);
             Assert.That(pool.Count, Is.Zero);

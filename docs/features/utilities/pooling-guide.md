@@ -113,6 +113,10 @@ list.Add(1);
 list.Add(2);
 ```
 
+Keep the lease until the last use of `list`. If another caller needs the list, pass the lease
+along with it or return a copy of the data. [`WUH034`](../analyzers.md#wuh034-a-discarded-pool-lease)
+warns when you discard the lease from either `WallstopGenericPool<T>.Get` overload.
+
 A failed producer or `onGet` callback does not leave an active rental. If `onGet` fails after
 an item is created or removed from storage, the pool retires that item through `onDisposal`
 and propagates the original failure. Failed prewarming retires every item created before the

@@ -76,6 +76,7 @@ your project or ruleset promotes it to an error.
 | [`WUH031`](#wuh031-editor-only-namespace-imported-in-player-code)        | An editor-only namespace imported in player code                          |
 | [`WUH032`](#wuh032-systemlinq-namespace-imported-opt-in)                 | A `System.Linq` import resolved in its lexical scope (**off by default**) |
 | [`WUH033`](#wuh033-manual-copy-loop-opt-in)                              | A manual copy loop over exact arrays or lists (**off by default**)        |
+| [`WUH034`](#wuh034-a-discarded-pool-lease)                               | A discarded `WallstopGenericPool<T>` lease                                |
 
 These are a different family from the `WPROTO###` serialization diagnostics, and they follow a
 different policy on purpose:
@@ -400,6 +401,10 @@ and `EnsureHandle` hand back an `EffectHandle` with no undo obligation attached.
 `void`, so it never reaches this rule -- that is the member to call for an instant effect nothing
 will ever need to take off.
 
+`WUH006` also reports a direct drop through a managed owner, such as
+`owner?.Handler.ApplyEffect(effect)`. Saving the result or calling `?.Remove()` on it
+keeps the warning quiet.
+
 ### A handle-less wrapper of your own needs a suppression
 
 `ApplyEffectsNoAlloc` is a differently named member on a different type, not an overload of
@@ -423,6 +428,11 @@ The rule matches on the **return type**, not on a method name. Matching `UnityEn
 covers `MonoBehaviour.StartCoroutine`, this package's `StartFunctionAsCoroutine`,
 `ExecuteFunctionAfterDelay`, `ExecuteFunctionNextFrame` and `ExecuteFunctionAfterFrame`, and any
 starter of your own, with no list to keep in sync.
+
+`WUH007` also checks conditional access through a managed owner, including
+`_ = owner?.Host.StartCoroutine(work)`. Both handle rules follow the result of a discard
+assignment. For example, `saved = _ = StartCoroutine(work)` keeps the handle. Passing,
+returning or consuming the handle through a user-defined conversion also counts as use.
 
 Where one owner starts many, a `List<Coroutine>` the owner clears where its state ends is the answer,
 not a bigger guard. A site that must outlive its starter should say so with a suppression carrying a
@@ -1533,3 +1543,42 @@ untouched where the loop overwrites its prefix first, and throws where the loop 
 the source is empty and the destination is null.
 
 This warning is off by default; enable `WUH033` in your analyzer ruleset to use it.
+
+## `WUH034`: a discarded pool lease
+
+`WallstopGenericPool<T>.Get()` and `Get(out T value)` return a `PooledResource<T>` lease.
+Disposing the lease returns the item to the [pool](./utilities/pooling-guide.md).
+A statement such as `_ = Buffers<int>.List.Get(out List<int> ids);` loses that lease,
+even if you keep or return `ids`.
+
+Keep the lease until the last use. If the caller needs the borrowed list, transfer the lease
+with it. If the caller needs only the data, make a copy before disposal.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+private static PooledResource<List<int>> RentIds(out List<int> ids)
+{
+    return Buffers<int>.List.Get(out ids);
+}
+
+private static int[] Snapshot(int id)
+{
+    using PooledResource<List<int>> lease = RentIds(out List<int> ids);
+    ids.Add(id);
+    return ids.ToArray();
+}
+```
+
+Returning the list itself from a local `using` scope lets this pool clear it before the caller reads it.
+The analyzer offers no automatic rewrite because the caller decides who owns the lease.
+
+The warning covers direct drops in statements, void callbacks and explicit discards, including
+`pool?.Get(out _)` and calls through aliases. Storing, passing, returning or disposing the
+lease counts as use. A local named `_` also stores the lease. The rule does not follow wrapper
+calls, branches of a conditional expression, or later uses of the lease or item.
+[`WUH022`](#wuh022-boxing-a-disposable-value-type) can independently report a boxing conversion.
+
+`WUH034` is a warning by default. If your project treats warnings as errors, you can set it
+to **Off** in [Analyzer Policies](./editor-tools/editor-tools-guide.md#analyzer-policies) or add
+`<Rule Id="WUH034" Action="None" />` to the [Unity Helpers ruleset group](#turning-one-off).

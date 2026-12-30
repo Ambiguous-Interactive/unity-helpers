@@ -14,19 +14,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
     using NUnit.Framework;
 
     /// <summary>
-    /// Pins the two discarded-handle rules: an <c>EffectHandle</c> dropped at the call site
-    /// (WUH006) and a coroutine handle dropped at the call site (WUH007).
+    /// Tests direct drops of effect handles, coroutine handles and pool leases.
     /// </summary>
-    /// <remarks>
-    /// The negatives carry the weight. Every one of them is a call to exactly the same method as a
-    /// positive, differing only in what happens to the value -- which is the whole rule, and the
-    /// only thing separating it from a rule that would fire on every coroutine in the tree.
-    /// </remarks>
     [TestFixture]
     public sealed class DiscardedHandleAnalyzerTests
     {
         private const string EffectDiagnosticId = "WUH006";
         private const string CoroutineDiagnosticId = "WUH007";
+        private const string LeaseDiagnosticId = "WUH034";
 
         /// <summary>
         /// Enough of <c>UnityEngine</c> for the fixtures to be hermetic.
@@ -79,7 +74,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
               {
                   using UnityEngine;
 
-                  public readonly struct EffectHandle { }
+                  public readonly struct EffectHandle : System.IDisposable
+                  {
+                      public void Remove() { }
+                      public void Dispose() { Remove(); }
+                  }
 
                   public sealed class AttributeEffect { }
 
@@ -110,7 +109,18 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
               private TagHandler _tagHandler;
               private AttributeEffect _effect;
               private IEnumerator Body() { yield break; }
-              private void Consume(Coroutine handle) { }";
+              private void Consume(Coroutine handle) { }
+              public class Sender
+              {
+                  public MonoBehaviour Host;
+                  public EffectHandler Effects;
+              }
+              private sealed class Owner
+              {
+                  private Coroutine _running;
+                  public static explicit operator Owner(Coroutine handle) { return new Owner { _running = handle }; }
+                  public static explicit operator Owner(EffectHandle? handle) { handle?.Remove(); return null; }
+              }";
 
         private static string ReadShipped(string repoRoot, params string[] segments)
         {
@@ -175,30 +185,67 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             );
         }
 
-        private static ImmutableArray<Diagnostic> AnalyzeSource(string source)
+        private static string RentalSource(string members)
+        {
+            return @"using System;
+                using System.Collections.Generic;
+                using WallstopStudios.UnityHelpers.Utils;
+                using Pool = WallstopStudios.UnityHelpers.Utils.WallstopGenericPool<System.Collections.Generic.List<int>>;
+                using Lease = WallstopStudios.UnityHelpers.Utils.PooledResource<System.Collections.Generic.List<int>>;
+
+                public class Consumer
+                {
+                    private Pool _pool;
+                    private Lease _saved;
+                    private void Consume(Lease lease) { lease.Dispose(); }
+                    private readonly struct Owner
+                    {
+                        public static explicit operator Owner(Lease lease) { lease.Dispose(); return default; }
+                    }
+                "
+                + members
+                + " } "
+                + RedundantPooledClearAnalyzerTests.PoolDeclarations;
+        }
+
+        private static CSharpCompilation Compile(string source, string path)
         {
             List<MetadataReference> references = new List<MetadataReference>();
             foreach (System.Reflection.Assembly assembly in AppDomain.CurrentDomain.GetAssemblies())
             {
-                if (!assembly.IsDynamic && !string.IsNullOrEmpty(assembly.Location))
+                if (!assembly.IsDynamic && !string.IsNullOrWhiteSpace(assembly.Location))
                 {
                     references.Add(MetadataReference.CreateFromFile(assembly.Location));
                 }
             }
 
-            CSharpCompilation compilation = CSharpCompilation.Create(
-                "ConsumerAssembly",
+            return CSharpCompilation.Create(
+                Path.GetFileNameWithoutExtension(path),
                 new[]
                 {
                     CSharpSyntaxTree.ParseText(
                         source,
-                        new CSharpParseOptions(LanguageVersion.CSharp9)
+                        new CSharpParseOptions(LanguageVersion.CSharp9),
+                        path
                     ),
                 },
                 references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             );
+        }
 
+        private static ImmutableArray<Diagnostic> AnalyzeSource(
+            string source,
+            string path = "Consumer.cs",
+            MetadataReference dependency = null,
+            params DiagnosticAnalyzer[] additionalAnalyzers
+        )
+        {
+            CSharpCompilation compilation = Compile(source, path);
+            if (dependency != null)
+            {
+                compilation = compilation.AddReferences(dependency);
+            }
             ImmutableArray<Diagnostic> compileErrors = compilation
                 .GetDiagnostics()
                 .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
@@ -210,7 +257,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
 
             return compilation
                 .WithAnalyzers(
-                    ImmutableArray.Create<DiagnosticAnalyzer>(new DiscardedHandleAnalyzer())
+                    ImmutableArray
+                        .Create<DiagnosticAnalyzer>(new DiscardedHandleAnalyzer())
+                        .AddRange(additionalAnalyzers)
                 )
                 .GetAnalyzerDiagnosticsAsync()
                 .GetAwaiter()
@@ -338,9 +387,186 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             Assert.IsEmpty(Analyze(body), shape + " must not be reported");
         }
 
+        [TestCase("sender?.Effects.ApplyEffect(_effect);", EffectDiagnosticId)]
+        [TestCase("_ = sender?.Host.ApplyEffect(_effect);", EffectDiagnosticId)]
+        [TestCase("sender?.Host.StartCoroutine(Body());", CoroutineDiagnosticId)]
+        [TestCase("_ = sender?.Host.ExecuteFunctionNextFrame(() => { });", CoroutineDiagnosticId)]
+        [TestCase("_ = _ = StartCoroutine(Body());", CoroutineDiagnosticId)]
+        [TestCase("_ = (object)this.ApplyEffect(_effect);", EffectDiagnosticId)]
+        public void DirectHandleDropsReportOnce(string statement, string id)
+        {
+            Diagnostic diagnostic = Single("public void Go(Sender sender) { " + statement + " }");
+            Assert.AreEqual(id, diagnostic.Id);
+        }
+
+        [TestCase("void Go(Sender sender) { _stored = _ = sender?.Effects.ApplyEffect(_effect); }")]
+        [TestCase("void Go() { (_ = this.ApplyEffect(_effect))?.Remove(); }")]
+        [TestCase("void Go(Sender sender) { sender?.Effects.ApplyEffect(_effect)?.Dispose(); }")]
+        [TestCase("void Go() { using (_ = this.ApplyEffect(_effect)) { } }")]
+        [TestCase("EffectHandle? Go() { return _ = this.ApplyEffect(_effect); }")]
+        [TestCase("void Go() { _ = (Owner)this.ApplyEffect(_effect); }")]
+        [TestCase("void Go() { _stored = _ = this.ApplyEffect(_effect); }")]
+        [TestCase("void Go() { _handle = _ = StartCoroutine(Body()); }")]
+        [TestCase("void Go() { StopCoroutine(_ = StartCoroutine(Body())); }")]
+        [TestCase("Coroutine Go() { return _ = StartCoroutine(Body()); }")]
+        [TestCase("void Go() { _ = (Owner)StartCoroutine(Body()); }")]
+        [TestCase("void Go() { Coroutine _; _ = StartCoroutine(Body()); StopCoroutine(_); }")]
+        public void ConsumedHandlesSurviveDiscardAssignmentsOrConversions(string member)
+        {
+            Assert.IsEmpty(Analyze(member));
+        }
+
+        [TestCase("void Go(Pool pool) { pool.Get(); }", "pool.Get()")]
+        [TestCase("void Go(Pool pool) { pool.Get(out _); }", "pool.Get(out _)")]
+        [TestCase("void Go(Pool pool) { _ = pool?.Get(); }", ".Get()")]
+        [TestCase("void Go(Consumer owner) { owner?._pool?.Get(out _); }", ".Get(out _)")]
+        [TestCase("void Go() { _ = _ = (Lease?)_pool.Get(); }", "_pool.Get()")]
+        [TestCase("void Go() { _ = _pool.Get() is var _; }", "_pool.Get()")]
+        [TestCase("void Go() { Action callback = () => _pool.Get(); }", "_pool.Get()")]
+        [TestCase("void Go() => _pool.Get(out _);", "_pool.Get(out _)")]
+        [TestCase(
+            "void Go<T>(WallstopGenericPool<T> pool) where T : new() { _ = pool.Get(out T value); }",
+            "pool.Get(out T value)"
+        )]
+        [TestCase(
+            "List<int> Go() { _ = Buffers<int>.List.Get(out var items); return items; }",
+            "Buffers<int>.List.Get(out var items)"
+        )]
+        [TestCase(
+            "void Go() { DictionaryBuffer<int, string>.Dictionary.Get(out _); }",
+            "DictionaryBuffer<int, string>.Dictionary.Get(out _)"
+        )]
+        public void DirectLeaseDropsReportOnceAtTheRental(string member, string invocation)
+        {
+            string source = RentalSource(member);
+            ImmutableArray<Diagnostic> reports = AnalyzeSource(source);
+            Assert.AreEqual(1, reports.Length, member);
+            Diagnostic diagnostic = reports[0];
+            Assert.AreEqual(LeaseDiagnosticId, diagnostic.Id);
+            Assert.AreEqual(DiagnosticSeverity.Warning, diagnostic.Severity);
+            Assert.AreEqual(
+                invocation,
+                diagnostic.Location.SourceTree.GetText().ToString(diagnostic.Location.SourceSpan)
+            );
+        }
+
+        [Test]
+        public void ExternalAliasBindsTheSameRentalOverloads()
+        {
+            CSharpCompilation package = Compile(
+                RedundantPooledClearAnalyzerTests.PoolDeclarations,
+                "Package.cs"
+            );
+            MetadataReference reference = package.ToMetadataReference(
+                ImmutableArray.Create("pools")
+            );
+            const string source =
+                @"extern alias pools;
+                using Pool = pools::WallstopStudios.UnityHelpers.Utils.WallstopGenericPool<int>;
+                class Caller {
+                    void Go(Pool pool) {
+                        pool.Get();
+                        _ = pool?.Get(out _);
+                        using var kept = pool.Get();
+                    }
+                }";
+            ImmutableArray<Diagnostic> reports = AnalyzeSource(source, dependency: reference);
+            CollectionAssert.AreEquivalent(
+                new[] { LeaseDiagnosticId, LeaseDiagnosticId },
+                reports.Select(diagnostic => diagnostic.Id).ToArray()
+            );
+        }
+
+        [TestCase("void Go() { using (_pool.Get(out var items)) { items.Add(1); } }")]
+        [TestCase("void Go() { using Lease _ = _pool.Get(); }")]
+        [TestCase("void Go() { using Lease? lease = _pool?.Get(); }")]
+        [TestCase("void Go() { Lease _; _ = _pool.Get(); _.Dispose(); }")]
+        [TestCase("void Go(Lease _) { _ = _pool.Get(out _items); _.Dispose(); } List<int> _items;")]
+        [TestCase("void Go() { _saved = _ = _pool.Get(); }")]
+        [TestCase("void Go() { Consume(_ = _pool.Get()); }")]
+        [TestCase("Lease Go(out List<int> items) { return _ = _pool.Get(out items); }")]
+        [TestCase("void Go() { Func<Lease> acquire = () => _pool.Get(); }")]
+        [TestCase("void Go() { Action onFailure = () => _pool.Get().Dispose(); }")]
+        [TestCase("void Go() { _pool?.Get().Dispose(); }")]
+        [TestCase("void Go() { (_ = _pool?.Get())?.Dispose(); }")]
+        [TestCase("void Go() { _ = (Owner)_pool.Get(); }")]
+        [TestCase("void Go() { _ = (Owner?)(_pool?.Get()); }")]
+        [TestCase("void Go() { if (_pool.Get() is var lease) { lease.Dispose(); } }")]
+        [TestCase("void Go() { _ = _pool?.Get() ?? default; }")]
+        [TestCase("void Go() { Buffers<int>.GetList(8, out _); }")]
+        [TestCase("Lease Get() { return _pool.Get(); } void Go() { Get(); }")]
+        public void OtherCallsAndIndirectOrConsumedLeaseResultsStayQuiet(string member)
+        {
+            Assert.IsEmpty(AnalyzeSource(RentalSource(member)));
+        }
+
+        [Test]
+        public void SameNamedMethodsMustHaveTheExactRentalSignature()
+        {
+            const string source =
+                @"namespace WallstopStudios.UnityHelpers.Utils {
+                public struct PooledResource<T> { }
+                public class LocalPool<T> {
+                    public PooledResource<T> Get(out T item) { item = default; return default; }
+                    public void Go() { Get(out _); }
+                }
+                public class WallstopGenericPool<T> {
+                    private PooledResource<T> _owned;
+                    public ref PooledResource<T> Get() { return ref _owned; }
+                    public PooledResource<int> Get(out T item) { item = default; return default; }
+                    public PooledResource<T> Get(ref int item) { return default; }
+                    public PooledResource<T> Get<U>() { return default; }
+                    public static PooledResource<T> Get(out string item) { item = null; return default; }
+                    public void Go() {
+                        int index = 0;
+                        Get(); Get(out T value); Get(ref index); Get<int>(); Get(out string name);
+                    }
+                }
+            }";
+            Assert.IsEmpty(AnalyzeSource(source));
+        }
+
+        [TestCase(LeaseDiagnosticId, "WUH022")]
+        [TestCase("WUH022", LeaseDiagnosticId)]
+        public void LeaseAndBoxingWarningsCanBeSuppressedIndependently(
+            string suppressed,
+            string remaining
+        )
+        {
+            string source = RentalSource(
+                $@"void Go() {{
+                    #pragma warning disable {suppressed}
+                    _ = (IDisposable)_pool.Get(out _);
+                    #pragma warning restore {suppressed}
+                    _ = (IDisposable)_pool.Get();
+                }}"
+            );
+            ImmutableArray<Diagnostic> reports = AnalyzeSource(
+                source,
+                additionalAnalyzers: new DisposableStructBoxingAnalyzer[] { new() }
+            );
+            CollectionAssert.AreEquivalent(
+                new[] { remaining, "WUH022", LeaseDiagnosticId },
+                reports.Select(diagnostic => diagnostic.Id).ToArray()
+            );
+        }
+
+        [TestCase("Consumer.cs", "", 1)]
+        [TestCase("Consumer.g.cs", "", 0)]
+        [TestCase("Consumer.cs", "// <auto-generated/>\n", 0)]
+        public void GeneratedRentalsStayQuiet(string path, string header, int expected)
+        {
+            string source = header + RentalSource("void Go() { _pool.Get(); }");
+            ImmutableArray<Diagnostic> reports = AnalyzeSource(source, path);
+            Assert.AreEqual(expected, reports.Length);
+            foreach (Diagnostic diagnostic in reports)
+            {
+                Assert.AreEqual(LeaseDiagnosticId, diagnostic.Id);
+            }
+        }
+
         /// <summary>
-        /// A compilation referencing neither handle type registers no per-operation callback at
-        /// all, so it costs two symbol lookups and nothing else.
+        /// A compilation with no matching handle or rental types has nothing to report.
         /// </summary>
         /// <remarks>
         /// The fixture discards calls returning types that are spelled <c>Coroutine</c> and
@@ -380,13 +606,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         /// their build.
         /// </summary>
         [Test]
-        public void BothDiagnosticsAreOnByDefaultAndNeverAboveAWarning()
+        public void DiagnosticsAreOnByDefaultAndNeverAboveAWarning()
         {
             ImmutableArray<DiagnosticDescriptor> supported =
                 new DiscardedHandleAnalyzer().SupportedDiagnostics;
 
             CollectionAssert.AreEquivalent(
-                new[] { EffectDiagnosticId, CoroutineDiagnosticId },
+                new[] { EffectDiagnosticId, CoroutineDiagnosticId, LeaseDiagnosticId },
                 supported.Select(descriptor => descriptor.Id).ToArray()
             );
             foreach (DiagnosticDescriptor descriptor in supported)
@@ -417,6 +643,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         public void TheStubbedMembersMatchTheOnesThePackageShips()
         {
             string repoRoot = FindRepositoryRoot();
+
+            string buffers = ReadShipped(repoRoot, "Runtime", "Utils", "Buffers.cs");
+            StringAssert.Contains("namespace WallstopStudios.UnityHelpers.Utils", buffers);
+            StringAssert.Contains("class WallstopGenericPool<T>", buffers);
+            StringAssert.Contains("struct PooledResource<T>", buffers);
+            StringAssert.Contains("public PooledResource<T> Get()", buffers);
+            StringAssert.Contains("public PooledResource<T> Get(out T value)", buffers);
 
             string effectHandle = ReadShipped(repoRoot, "Runtime", "Tags", "EffectHandle.cs");
             StringAssert.Contains(
