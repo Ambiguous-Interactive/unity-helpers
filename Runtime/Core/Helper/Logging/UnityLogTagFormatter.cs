@@ -12,7 +12,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
     using Extension;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
-    using WallstopStudios.UnityHelpers.Utils;
     using Debug = UnityEngine.Debug;
     using Object = UnityEngine.Object;
 #if UNITY_EDITOR
@@ -88,6 +87,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
     {
         public const char Separator = ',';
 
+        private const int DefaultPriority = 0;
+        private const int BuiltInDecorationCount = 5;
+
         private static readonly string NewLine = Environment.NewLine;
 
         private static readonly Dictionary<string, string> ColorNamesToHex = LoadColorNamesToHex();
@@ -98,6 +100,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
         /// <summary>
         /// All currently registered decorations by tag.
         /// </summary>
+        /// <remarks>Enumerate this live view only while registrations are stable.</remarks>
         public IEnumerable<string> Decorations
         {
             get
@@ -112,18 +115,24 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             }
         }
 
+        /// <summary>Gets the live groups of registered decorations in ascending priority order.</summary>
+        /// <remarks>
+        /// Removing the last decoration leaves that group empty. Registering another decoration
+        /// at the same priority creates a new group. Treat the groups as read-only and inspect
+        /// them only while registrations are stable.
+        /// </remarks>
         public IReadOnlyCollection<IReadOnlyList<DecorationEntry>> MatchingDecorations =>
             _matchingDecorations.Values;
 
+        private readonly object _decorationGate = new();
         private readonly SortedDictionary<int, List<DecorationEntry>> _matchingDecorations = new();
-        private readonly Dictionary<
-            int,
-            PooledResource<List<DecorationEntry>>
-        > _matchingDecorationLeases = new();
         private readonly Dictionary<string, (int priority, int index)> _decorationLookup = new(
             StringComparer.OrdinalIgnoreCase
         );
         private readonly StringBuilder _cachedStringBuilder = new();
+
+        // Offline formatting can read on a worker. Publish a complete snapshot before running any callbacks.
+        private volatile DecorationEntry[] _decorationSnapshot;
 
         // Null while a Format call uses them.
         private List<string> _cachedDecorators;
@@ -142,6 +151,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             {
                 return;
             }
+
+            List<DecorationEntry> builtInDecorations = new(BuiltInDecorationCount);
+            _matchingDecorations.Add(DefaultPriority, builtInDecorations);
 
             AddDecoration(
                 format =>
@@ -338,6 +350,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             return formatType.IsAssignableFrom(typeof(ICustomFormatter)) ? this : null;
         }
 
+        /// <summary>Formats a value using the decorations registered when this call begins.</summary>
+        /// <remarks>Changes made by a tag apply to nested and subsequent calls.</remarks>
         [HideInCallstack]
         public string Format(string format, object arg, IFormatProvider formatProvider)
         {
@@ -388,26 +402,24 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             IFormattable formattable = arg as IFormattable;
             bool skippedTag = false;
             bool isNumberFormat = true;
+            DecorationEntry[] decorations = GetDecorationSnapshot();
             foreach (string key in decorators)
             {
-                foreach (List<DecorationEntry> matchingDecoration in _matchingDecorations.Values)
+                foreach (DecorationEntry entry in decorations)
                 {
-                    foreach (DecorationEntry entry in matchingDecoration)
+                    if (entry.EditorOnly && !Application.isEditor)
                     {
-                        if (entry.EditorOnly && !Application.isEditor)
+                        if (formattable != null && MatchesSkippedTag(entry, key))
                         {
-                            if (formattable != null && MatchesSkippedTag(entry, key))
-                            {
-                                skippedTag = true;
-                                isNumberFormat = isNumberFormat && IsNumberFormat(key);
-                            }
-                            continue;
+                            skippedTag = true;
+                            isNumberFormat = isNumberFormat && IsNumberFormat(key);
                         }
+                        continue;
+                    }
 
-                        if (entry.Predicate(key) && appliedTags.Add(entry.Tag))
-                        {
-                            formatted = entry.Formatter(key, formatted);
-                        }
+                    if (entry.Predicate(key) && appliedTags.Add(entry.Tag))
+                    {
+                        formatted = entry.Formatter(key, formatted);
                     }
                 }
             }
@@ -634,7 +646,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             string match,
             Func<object, string> format,
             string tag = null,
-            int priority = 0,
+            int priority = DefaultPriority,
             bool editorOnly = false,
             bool force = false
         )
@@ -673,57 +685,16 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             Func<string, bool> predicate,
             Func<string, object, string> format,
             string tag,
-            int priority = 0,
+            int priority = DefaultPriority,
             bool editorOnly = false,
             bool force = false
         )
         {
-            if (_decorationLookup.TryGetValue(tag, out (int priority, int index) existing))
+            DecorationEntry decoration = new(tag, editorOnly, predicate, format);
+            lock (_decorationGate)
             {
-                if (!force)
-                {
-                    return false;
-                }
-
-                if (
-                    existing.priority == priority
-                    && _matchingDecorations.TryGetValue(
-                        priority,
-                        out List<DecorationEntry> decorationsAtPriority
-                    )
-                )
-                {
-                    decorationsAtPriority[existing.index] = new DecorationEntry(
-                        tag,
-                        editorOnly,
-                        predicate,
-                        format
-                    );
-                    _decorationLookup[tag] = (priority, existing.index);
-                    return true;
-                }
-
-                TryRemoveDecorationInternal(existing.priority, existing.index, out _);
+                return TryAddDecorationInternal(decoration, priority, force);
             }
-
-            if (
-                !_matchingDecorations.TryGetValue(
-                    priority,
-                    out List<DecorationEntry> matchingDecorations
-                )
-            )
-            {
-                PooledResource<List<DecorationEntry>> lease = Buffers<DecorationEntry>.List.Get(
-                    out matchingDecorations
-                );
-                _matchingDecorations[priority] = matchingDecorations;
-                _matchingDecorationLeases[priority] = lease;
-            }
-
-            int indexToInsert = matchingDecorations.Count;
-            matchingDecorations.Add(new DecorationEntry(tag, editorOnly, predicate, format));
-            _decorationLookup[tag] = (priority, indexToInsert);
-            return true;
         }
 
         /// <summary>
@@ -734,13 +705,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
         /// <returns>True if a decoration was found for that tag and removed, false otherwise.</returns>
         public bool RemoveDecoration(string tag, out DecorationEntry decoration)
         {
-            if (!_decorationLookup.TryGetValue(tag, out (int priority, int index) existing))
+            lock (_decorationGate)
             {
-                decoration = default;
-                return false;
-            }
+                if (!_decorationLookup.TryGetValue(tag, out (int priority, int index) existing))
+                {
+                    decoration = default;
+                    return false;
+                }
 
-            return TryRemoveDecorationInternal(existing.priority, existing.index, out decoration);
+                return TryRemoveDecorationInternal(
+                    existing.priority,
+                    existing.index,
+                    out decoration
+                );
+            }
         }
 
         /// <summary>Drops the tags in a format without touching the buffers of the main thread.</summary>
@@ -756,34 +734,77 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             bool isNumberFormat = true;
             try
             {
+                DecorationEntry[] decorations = GetDecorationSnapshot();
                 foreach (
                     string key in format.Split(Separator, StringSplitOptions.RemoveEmptyEntries)
                 )
                 {
-                    foreach (
-                        List<DecorationEntry> matchingDecoration in _matchingDecorations.Values
-                    )
+                    foreach (DecorationEntry entry in decorations)
                     {
-                        foreach (DecorationEntry entry in matchingDecoration)
+                        if (entry.Predicate(key))
                         {
-                            if (entry.Predicate(key))
-                            {
-                                skippedTag = true;
-                                isNumberFormat = isNumberFormat && IsNumberFormat(key);
-                            }
+                            skippedTag = true;
+                            isNumberFormat = isNumberFormat && IsNumberFormat(key);
                         }
                     }
                 }
             }
             catch (Exception)
             {
-                /* A predicate can throw here, and the main thread can add or remove tags during the
-                   lookup. Keep the matches found so far so the value still reaches the log. */
+                // A predicate can throw. Keep the matches found so far so the value still reaches the log.
             }
 
             return skippedTag
                 ? FormatWithoutTags(format, formattable, isNumberFormat, formatProvider)
                 : null;
+        }
+
+        private bool TryAddDecorationInternal(
+            in DecorationEntry decoration,
+            int priority,
+            bool force
+        )
+        {
+            string tag = decoration.Tag;
+            if (_decorationLookup.TryGetValue(tag, out (int priority, int index) existing))
+            {
+                if (!force)
+                {
+                    return false;
+                }
+
+                if (
+                    existing.priority == priority
+                    && _matchingDecorations.TryGetValue(
+                        priority,
+                        out List<DecorationEntry> decorationsAtPriority
+                    )
+                )
+                {
+                    decorationsAtPriority[existing.index] = decoration;
+                    _decorationSnapshot = null;
+                    return true;
+                }
+
+                TryRemoveDecorationInternal(existing.priority, existing.index, out _);
+            }
+
+            if (
+                !_matchingDecorations.TryGetValue(
+                    priority,
+                    out List<DecorationEntry> matchingDecorations
+                )
+            )
+            {
+                matchingDecorations = new List<DecorationEntry>(capacity: 1);
+                _matchingDecorations[priority] = matchingDecorations;
+            }
+
+            int indexToInsert = matchingDecorations.Count;
+            matchingDecorations.Add(decoration);
+            _decorationLookup[tag] = (priority, indexToInsert);
+            _decorationSnapshot = null;
+            return true;
         }
 
         private bool TryRemoveDecorationInternal(
@@ -818,25 +839,42 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
             if (decorationsAtPriority.Count == 0)
             {
                 _matchingDecorations.Remove(priority);
-                ReleasePriorityList(priority);
             }
 
+            _decorationSnapshot = null;
             decoration = removed;
             return true;
         }
 
-        private void ReleasePriorityList(int priority)
+        private DecorationEntry[] GetDecorationSnapshot()
         {
-            if (
-                _matchingDecorationLeases.TryGetValue(
-                    priority,
-                    out PooledResource<List<DecorationEntry>> lease
-                )
-            )
+            DecorationEntry[] snapshot = _decorationSnapshot;
+            if (snapshot != null)
             {
-                lease.Dispose();
-                _matchingDecorationLeases.Remove(priority);
+                return snapshot;
             }
+
+            lock (_decorationGate)
+            {
+                return _decorationSnapshot ??= CopyDecorations();
+            }
+        }
+
+        private DecorationEntry[] CopyDecorations()
+        {
+            if (_decorationLookup.Count == 0)
+            {
+                return Array.Empty<DecorationEntry>();
+            }
+
+            DecorationEntry[] snapshot = new DecorationEntry[_decorationLookup.Count];
+            int offset = 0;
+            foreach (List<DecorationEntry> group in _matchingDecorations.Values)
+            {
+                group.CopyTo(snapshot, offset);
+                offset += group.Count;
+            }
+            return snapshot;
         }
 
         [HideInCallstack]

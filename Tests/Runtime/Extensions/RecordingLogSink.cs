@@ -5,6 +5,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 {
     using System;
     using System.Threading;
+    using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper.Logging;
 
     internal sealed class RecordingLogSink : IWallstopLogSink
@@ -34,6 +36,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         {
             ++Formats;
             return "rendered";
+        }
+
+        internal void InstallDirectly(LogSinkScope registration)
+        {
+            registration.Dispose();
+            Assert.That(
+                WallstopStudiosLogger.Sink,
+                Is.Null,
+                "Replacing the process-wide listener requires an isolated test."
+            );
+            WallstopStudiosLogger.Sink = this;
         }
     }
 }

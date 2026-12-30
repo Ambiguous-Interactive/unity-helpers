@@ -61,15 +61,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
 
         private static void RunWithSink(Action onFirstWarning, Action run)
         {
-            IWallstopLogSink previous = WallstopStudiosLogger.Sink;
-            WallstopStudiosLogger.Sink = new FirstWarningSink(onFirstWarning);
-            try
+            using (WallstopStudiosLogger.PushSink(new FirstWarningSink(onFirstWarning)))
             {
                 run();
-            }
-            finally
-            {
-                WallstopStudiosLogger.Sink = previous;
             }
         }
 

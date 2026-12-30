@@ -65,7 +65,11 @@ The same applies to `Helpers.LogNotAssigned` and `ValidateAssignments`, whose on
 
 Use a static call when the code reporting a problem has no Unity receiver. Pass a context to make the Console entry select that object and honor its `DisableLogging()` setting. Omitting the context gives the pretty label `NO_NAME[NO_TYPE]`.
 
-`DisableLogging` and `EnableLogging` ignore a managed null reference. The main thread periodically removes filters for destroyed Unity objects. Call `WallstopStudiosLogger.SetGlobalLoggingEnabled(false)` to mute messages with or without a context. Turning logging back on preserves per-object filters.
+`DisableLogging` and `EnableLogging` ignore a managed null reference. Call `WallstopStudiosLogger.SetGlobalLoggingEnabled(false)` to mute messages with or without a context. Turning logging back on preserves per-object filters.
+
+To end a temporary mute, call `EnableLogging` with the same object. This also removes the filter if you still have the managed reference after Unity destroys the object.
+
+The main thread periodically removes filters for destroyed objects while logging. Worker messages do not count toward that interval. As filters accumulate, a main-thread call to `DisableLogging` can also remove stale filters, even if global logging is off or the compiler stripped the log calls. The logger can keep those references while idle or when only workers call it.
 
 <!-- doc-sample: compiles -->
 
@@ -141,7 +145,42 @@ public sealed class ErrorCounter : IWallstopLogSink
 - Return `false` to keep Unity output, including tags, the click target and stack trace settings. Return `true` to consume the record and skip both formatting and dispatch. If the sink throws, the original message continues to Unity. A log issued inside the callback on that thread bypasses the sink.
 - Read `record.Message.Format` and `record.Message.GetArgument(index)` for the template and raw arguments. `Context` and `Exception` are the caller's original references. Copy just the data you need. Retaining a record can keep objects alive, and its arguments may change.
 - The callback runs synchronously on the logging thread and can overlap calls from other threads. Keep it short. On a worker, avoid Unity properties such as `record.Context.name` and formatting arguments that could touch Unity.
-- Register after subsystem initialization, for example in `Awake`. The logger clears its single sink at the start of each play session, including when domain reload is disabled. Replacing it leaves callbacks already in progress alone. `TryClearSink(this)` keeps a different owner's later registration intact.
+- Register after subsystem initialization, for example in `Awake`. The logger clears all registrations at the start of each play session, including when domain reload is disabled.
+
+### Temporary capture
+
+Use `PushSink` to capture warnings and errors while a tool runs. The `using` block ends the registration even if validation throws.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Extension;
+using WallstopStudios.UnityHelpers.Core.Helper.Logging;
+
+public static class LevelValidation
+{
+    public static void Run(IWallstopLogSink report, Action validateLevel)
+    {
+        using (WallstopStudiosLogger.PushSink(report))
+        {
+            validateLevel();
+        }
+    }
+}
+```
+
+Capture is **process-wide**. Only the newest active listener receives each enabled warning or error, including unrelated calls on workers. If it declines or throws, the message goes to Unity without visiting earlier listeners.
+
+- Dispose a `LogSinkScope` on any thread to end just that registration. Scopes may end in any order. The newest remaining listener resumes, and an expired listener never returns. Copies share ownership, so disposing another copy has no effect. Passing `null` to `PushSink` does nothing.
+- Assigning `WallstopStudiosLogger.Sink` clears all previous registrations, even when assigning the same instance or `null`. Saving the property and assigning it back can overwrite a newer listener.
+- `TryClearSink(listener)` removes **every** registration of that exact instance, including ones hidden under another scope. It preserves all other listeners and returns whether it removed anything. If several callers share one listener, dispose each caller's scope separately.
+
+A call that already selected a listener may start or finish its callback after removal. Coordinate with workers before destroying resources used by the callback.
+
+The logger reuses storage after reaching a given number of simultaneous registrations. Keep the scope as its concrete value type and reuse a class listener to avoid boxing. Constructing messages and formatting arguments can still allocate.
+
+A listener can return `false` to keep Unity output. If a [custom decoration](#custom-decorations) then ends the capture or removes itself, Unity still receives the formatted value. The next message uses the remaining listener and tags.
 
 ### Worker delivery and shutdown
 
@@ -200,14 +239,20 @@ internal static class LoggingBootstrap
 
 Key APIs:
 
-- `AddDecoration(string match, Func<object,string> format, string tag, int priority = 0, bool editorOnly = false, bool force = false)`
+- `AddDecoration(string match, Func<object,string> format, string tag = null, int priority = 0, bool editorOnly = false, bool force = false)`
 - `AddDecoration(Func<string,bool> predicate, Func<string,object,string> format, string tag, int priority = 0, bool editorOnly = false, bool force = false)`
-- `RemoveDecoration(string tag, out Decoration removed)` to swap or disable decorators at runtime.
+- `RemoveDecoration(string tag, out DecorationEntry decoration)` to swap or disable decorators at runtime.
 - `UnityLogTagFormatter.Separator (',')` controls how stacked tags are parsed.
 
 A tag's predicate can run on a worker thread when no dispatcher accepts the message, so avoid Unity calls in it.
 
-Use negative priorities for “outer” wrappers (run earlier) and higher numbers for final passes. Setting `force: true` replaces existing tags with the same name.
+For each tag, matching decorations run in ascending priority order. At the same priority they run in registration order. Setting `force: true` replaces an existing tag in place or moves it to the end of the requested priority group.
+
+If you call `Format` directly from multiple threads, serialize calls on the same formatter instance.
+
+A call to `Format` uses one set of registrations for the whole value, including stacked tags. A predicate or formatter can add, remove or replace a tag. A nested call sees the change immediately, as does the next call. For example, a tag can remove itself and still finish decorating the current value.
+
+`MatchingDecorations` shows the formatter's live priority groups. Treat these groups as read-only. Inspect them and the tag names in `Decorations` only while registrations are stable. Each formatter owns its lists. If you keep a group and remove its last tag, that group stays empty. Registering a tag at the same priority creates a new group. You can discard a formatter without removing its tags first.
 
 ---
 

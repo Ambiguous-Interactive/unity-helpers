@@ -16,6 +16,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper.Logging;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Utils;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -538,6 +539,229 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 Application.isEditor ? "[<b>Warning</b>]" : "[Warning]",
                 formatter.Format("b,badge", LogType.Warning, formatter)
             );
+        }
+
+        /// <summary>Checks that registering decorations leaves no borrowed lists outstanding.</summary>
+        [Test]
+        public void FormattersOwnTheirDecorationStorageWithoutRentingLists()
+        {
+            WallstopGenericPool<List<DecorationEntry>> pool = Buffers<DecorationEntry>.List;
+            int outstanding = pool.CurrentlyRented;
+            PoolStatistics before = pool.GetStatistics();
+
+            for (int i = 0; i < 16; ++i)
+            {
+                UnityLogTagFormatter formatter = new();
+                formatter.AddDecoration(
+                    "early",
+                    static value => $"[{value}]",
+                    priority: int.MinValue
+                );
+                formatter.AddDecoration(
+                    "late",
+                    static value => $"({value})",
+                    priority: int.MaxValue
+                );
+                Assert.AreEqual(3, formatter.MatchingDecorations.Count);
+                Assert.AreEqual("([text])", formatter.Format("early,late", "text", formatter));
+            }
+
+            Assert.AreEqual(outstanding, pool.CurrentlyRented);
+            PoolStatistics after = pool.GetStatistics();
+            Assert.AreEqual(before.RentCount, after.RentCount);
+            Assert.AreEqual(before.ReturnCount, after.ReturnCount);
+        }
+
+        /// <summary>Checks that old priority groups cannot expose new entries.</summary>
+        [TestCase(false, TestName = "MatchingDecorations.SameFormatter")]
+        [TestCase(true, TestName = "MatchingDecorations.OtherFormatter")]
+        public void RemovedPriorityViewStaysEmptyAfterAnotherRegistration(bool otherFormatter)
+        {
+            UnityLogTagFormatter formatter = new(createDefaultDecorators: false);
+            IReadOnlyCollection<IReadOnlyList<DecorationEntry>> groups =
+                formatter.MatchingDecorations;
+            Assert.AreEqual(0, groups.Count);
+            formatter.AddDecoration("badge", static value => $"[{value}]");
+            List<IReadOnlyList<DecorationEntry>> original = new(groups);
+            IReadOnlyList<DecorationEntry> removed = original[0];
+            Assert.AreEqual(1, removed.Count);
+            Assert.IsTrue(formatter.RemoveDecoration("badge", out _));
+            Assert.IsFalse(formatter.RemoveDecoration("badge", out DecorationEntry missing));
+            Assert.AreEqual(default(DecorationEntry), missing);
+            Assert.AreEqual(0, groups.Count);
+            Assert.AreEqual(0, removed.Count);
+
+            UnityLogTagFormatter target = otherFormatter
+                ? new(createDefaultDecorators: false)
+                : formatter;
+            target.AddDecoration("badge", static value => $"({value})");
+            Assert.AreEqual(otherFormatter ? 0 : 1, groups.Count);
+            Assert.AreEqual("(text)", target.Format("badge", "text", target));
+            Assert.AreEqual(0, removed.Count);
+        }
+
+        /// <summary>Checks that removing the last default decoration detaches its group.</summary>
+        [Test]
+        public void RemovingAllBuiltInTagsDetachesTheDefaultGroup()
+        {
+            UnityLogTagFormatter formatter = new();
+            IReadOnlyCollection<IReadOnlyList<DecorationEntry>> groups =
+                formatter.MatchingDecorations;
+            List<IReadOnlyList<DecorationEntry>> original = new(groups);
+            IReadOnlyList<DecorationEntry> defaults = original[0];
+            List<string> tags = new(formatter.Decorations);
+            Assert.IsNotEmpty(tags);
+            foreach (string tag in tags)
+            {
+                Assert.IsTrue(formatter.RemoveDecoration(tag, out _));
+            }
+
+            Assert.AreEqual(0, groups.Count);
+            Assert.AreEqual(0, defaults.Count);
+            Assert.IsTrue(formatter.AddDecoration("badge", static value => $"[{value}]"));
+            Assert.AreEqual(1, groups.Count);
+            Assert.AreEqual(0, defaults.Count);
+            Assert.AreEqual("[text]", formatter.Format("badge", "text", formatter));
+        }
+
+        /// <summary>Checks ordering when tags change priority or replace an existing entry.</summary>
+        [Test]
+        public void ActivePriorityViewsTrackTagReplacementAndMovesInOrder()
+        {
+            UnityLogTagFormatter formatter = new(createDefaultDecorators: false);
+            formatter.AddDecoration("badge", static value => $"[{value}]", "inner", priority: -1);
+            Assert.AreEqual("[text]", formatter.Format("badge", "text", formatter));
+            formatter.AddDecoration("badge", static value => $"({value})", "outer", priority: 1);
+            List<IReadOnlyList<DecorationEntry>> groups = new(formatter.MatchingDecorations);
+            IReadOnlyList<DecorationEntry> first = groups[0];
+            IReadOnlyList<DecorationEntry> last = groups[1];
+            Assert.AreEqual("([text])", formatter.Format("badge", "text", formatter));
+
+            formatter.AddDecoration(
+                "badge",
+                static value => $"<{value}>",
+                "inner",
+                priority: -1,
+                force: true
+            );
+            Assert.AreEqual("<text>", first[0].Formatter("badge", "text"));
+            Assert.AreEqual("(<text>)", formatter.Format("badge", "text", formatter));
+            formatter.AddDecoration(
+                "badge",
+                static value => $"[{value}]",
+                "inner",
+                priority: 1,
+                force: true
+            );
+            Assert.AreEqual(0, first.Count);
+            Assert.AreEqual(2, last.Count);
+            CollectionAssert.AreEqual(new[] { "outer", "inner" }, formatter.Decorations);
+            Assert.AreEqual("[(text)]", formatter.Format("badge", "text", formatter));
+            Assert.IsTrue(formatter.RemoveDecoration("outer", out _));
+            Assert.AreEqual(1, last.Count);
+            Assert.AreEqual("inner", last[0].Tag);
+            Assert.AreEqual("[text]", formatter.Format("badge", "text", formatter));
+            Assert.IsTrue(formatter.RemoveDecoration("inner", out _));
+            Assert.AreEqual(0, last.Count);
+            Assert.AreEqual(0, formatter.MatchingDecorations.Count);
+        }
+
+        /// <summary>Checks which registrations are visible during and after a callback.</summary>
+        [TestCase(true, TestName = "ChangeTags.Predicate")]
+        [TestCase(false, TestName = "ChangeTags.Formatter")]
+        public void TagChangesApplyToNestedAndLaterCalls(bool changeInPredicate)
+        {
+            UnityLogTagFormatter formatter = new(createDefaultDecorators: false);
+            string nested = null;
+            void ChangeTags()
+            {
+                formatter.RemoveDecoration("change", out _);
+                formatter.AddDecoration(
+                    "badge",
+                    static value => $"<{value}>",
+                    "first",
+                    force: true
+                );
+                formatter.AddDecoration(
+                    "badge",
+                    static value => $"({value})",
+                    "second",
+                    priority: -1,
+                    force: true
+                );
+                formatter.AddDecoration("badge", static value => $"{value}!", "third");
+                nested = formatter.Format("badge", "nested", formatter);
+            }
+
+            formatter.AddDecoration(
+                key =>
+                {
+                    bool matches = string.Equals(key, "change", StringComparison.Ordinal);
+                    if (matches && changeInPredicate)
+                    {
+                        ChangeTags();
+                    }
+                    return matches;
+                },
+                (_, value) =>
+                {
+                    if (!changeInPredicate)
+                    {
+                        ChangeTags();
+                    }
+                    return $"+{value}";
+                },
+                "change"
+            );
+            formatter.AddDecoration("badge", static value => $"[{value}]", "first");
+            formatter.AddDecoration("badge", static value => $"({value})", "second");
+
+            Assert.AreEqual("([+hero])", formatter.Format("change,badge", "hero", formatter));
+            Assert.AreEqual("<(nested)>!", nested);
+            Assert.AreEqual("<(later)>!", formatter.Format("badge", "later", formatter));
+        }
+
+        /// <summary>Checks recovery when a callback removes its own tag and throws.</summary>
+        [Test]
+        public void ATagCanRemoveItselfBeforeThrowing()
+        {
+            UnityLogTagFormatter formatter = new(createDefaultDecorators: false);
+            InvalidOperationException failure = new("Tag failed");
+            formatter.AddDecoration("badge", value =>
+            {
+                formatter.RemoveDecoration("badge", out _);
+                throw failure;
+            });
+            formatter.AddDecoration("badge", static value => $"[{value}]", "remaining");
+
+            Assert.AreSame(
+                failure,
+                Assert.Throws<InvalidOperationException>(() =>
+                    formatter.Format("badge", "hero", formatter)
+                )
+            );
+            Assert.AreEqual("[hero]", formatter.Format("badge", "hero", formatter));
+        }
+
+        /// <summary>Checks that changing tags in a predicate preserves later matches.</summary>
+        [Test]
+        public void RemovingATagDuringOfflineLookupKeepsLaterMatches()
+        {
+            UnityLogTagFormatter formatter = new(createDefaultDecorators: false);
+            formatter.AddDecoration(
+                key =>
+                {
+                    formatter.RemoveDecoration("once", out _);
+                    return false;
+                },
+                static (_, value) => value.ToString(),
+                "once"
+            );
+            formatter.AddDecoration("badge", static value => $"[{value}]");
+
+            Assert.AreEqual("255", formatter.FormatOffline("badge", 255, formatter));
+            Assert.IsTrue(formatter.RemoveDecoration("badge", out _));
+            Assert.IsTrue(formatter.FormatOffline("badge", 255, formatter) == null);
         }
 
         [Test]
