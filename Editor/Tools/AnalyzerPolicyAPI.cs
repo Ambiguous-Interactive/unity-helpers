@@ -183,6 +183,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 "Manual copy loop",
                 "Reports an element-by-element copy loop over exact arrays or lists. This policy is opt-in; suppress loops that must stay manual."
             ),
+            new(
+                "WUH034",
+                "Discarded pool lease",
+                "Reports a WallstopGenericPool rental that discards the lease needed to return the item."
+            ),
         };
 
         /// <summary>Enables or disables every Unity Helpers analyzer in the default ruleset.</summary>

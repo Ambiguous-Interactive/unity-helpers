@@ -1596,10 +1596,12 @@ public sealed class Turret : MonoBehaviour
 
 Use this window to make the package's compiler guidance explicit for scripts under `Assets`:
 
-- Each `WUH001` through `WUH019` diagnostic has a **Default**, **Off**, **Info**, **Warning**,
+- Each `WUH` diagnostic has a **Default**, **Off**, **Info**, **Warning**,
   **Error**, or **Hidden** selector. Default retains the shipped severity and opt-in behavior.
 - **Enable All** writes every rule as `Warning`.
-- **Disable All** writes every rule as `None`, including diagnostics that are on by default.
+- **Disable All** writes `None` for each current diagnostic. New rules keep their shipped defaults
+  after an upgrade. For example, to disable [`WUH034`](../analyzers.md#wuh034-a-discarded-pool-lease),
+  select **Off** for that rule or apply **Disable All** again.
 - The window refreshes external file changes while open and on focus. **Refresh** reads the file
   immediately; malformed XML or duplicate overrides are reported before editing.
 - `Project Settings > Wallstop Studios > Unity Helpers` also links to the severity window.

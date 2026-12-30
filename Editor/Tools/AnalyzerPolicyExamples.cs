@@ -230,6 +230,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                     selectedExplanation =
                         "Both collections are exact arrays with matching element types, so a bulk copy replaces the manual loop when the source and destination are non-null and the destination is at least as long as the source; failure behavior can differ otherwise. This rule is opt-in.";
                     break;
+                case "WUH034":
+                    selectedBadCode = "Buffers<int>.List.Get(out List<int> items);\nitems.Add(1);";
+                    selectedGoodCode =
+                        "using PooledResource<List<int>> lease =\n    Buffers<int>.List.Get(out List<int> items);\nitems.Add(1);";
+                    selectedExplanation =
+                        "Dispose the lease after the last use. If a caller needs the list, pass the lease with it or return an independent copy.";
+                    break;
                 case "WUH028":
                     selectedBadCode =
                         "using var lease = Buffers<int>.List.Get(out List<int> items);\nitems.Clear();";

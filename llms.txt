@@ -31,6 +31,8 @@ for a game that consumes it. Contributor instructions are linked separately unde
   not cryptographic random sources; consult the random guide for entropy-failure behavior.
 - **Pooling**: keep each lease until its consumer finishes. Logical length can differ from rented
   array capacity. Do not retain a pooled collection after returning it.
+  [`WUH034`](https://github.com/wallstop/unity-helpers/blob/main/docs/features/analyzers.md#wuh034-a-discarded-pool-lease)
+  warns when you discard the lease from `WallstopGenericPool<T>.Get`.
 - **Effects**: define stat changes and tags as assets, then apply and remove effect handles.
 - **Threading**: dispatch Unity work to the main thread. A thread-safe cache does not make Unity
   objects safe to access from workers.

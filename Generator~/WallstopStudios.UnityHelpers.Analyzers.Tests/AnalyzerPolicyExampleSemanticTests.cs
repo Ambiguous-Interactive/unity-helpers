@@ -89,7 +89,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
 
         private static IEnumerable<TestCaseData> Cases()
         {
-            for (int number = 1; number <= 33; ++number)
+            for (int number = 1; number <= 34; ++number)
             {
                 string id = $"WUH{number:000}";
                 yield return new TestCaseData(id).SetName(id + "ExamplesMatchTheActualDiagnostic");
@@ -111,6 +111,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
                     return new UnityRandomAnalyzer();
                 case "WUH006":
                 case "WUH007":
+                case "WUH034":
                     return new DiscardedHandleAnalyzer();
                 case "WUH008":
                     return new UntestedTryOutAnalyzer();
@@ -186,7 +187,10 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
             {
                 return code;
             }
-            if (string.Equals(id, "WUH028", StringComparison.Ordinal))
+            if (
+                string.Equals(id, "WUH028", StringComparison.Ordinal)
+                || string.Equals(id, "WUH034", StringComparison.Ordinal)
+            )
             {
                 return "using System.Collections.Generic; using WallstopStudios.UnityHelpers.Utils; public class Subject { public void Run() { "
                     + code

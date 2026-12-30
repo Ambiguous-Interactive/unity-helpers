@@ -248,7 +248,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Tools
                 Path.GetFullPath(Path.Combine(Application.dataPath, "Default.ruleset")),
                 AnalyzerPolicyWindow.GetRulesetPath()
             );
-            Assert.AreEqual(33, policies.Count);
+            Assert.AreEqual(34, policies.Count);
             for (int index = 0; index < policies.Count; ++index)
             {
                 Assert.AreEqual($"WUH{index + 1:000}", policies[index].Id);
@@ -741,6 +741,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Tools
                 ("wuh018", "WUH018"),
                 ("lookup factory", "WUH001"),
                 ("infinite effect", "WUH006"),
+                ("discarded pool lease", "WUH034"),
                 ("   wuh019   ", "WUH019"),
                 ("   wuh021   ", "WUH021"),
             };
