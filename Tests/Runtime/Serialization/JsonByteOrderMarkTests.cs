@@ -40,37 +40,47 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             {
                 List<byte> bytes = new(encoding.GetPreamble());
                 bytes.AddRange(encoding.GetBytes($"\"{original}\""));
-                yield return new TestCaseData(bytes.ToArray(), true, original).SetName(
+                yield return new TestCaseData(bytes.ToArray(), null, original).SetName(
                     $"JsonFile.{name}.PreservesUnicode"
                 );
 
                 bytes.Add(0xC3);
-                yield return new TestCaseData(bytes.ToArray(), false, null).SetName(
-                    $"JsonFile.{name}.RejectsIncompleteTail"
-                );
+                yield return new TestCaseData(
+                    bytes.ToArray(),
+                    typeof(DecoderFallbackException),
+                    null
+                ).SetName($"JsonFile.{name}.RejectsIncompleteTail");
 
                 bytes.Clear();
                 bytes.AddRange(encoding.GetPreamble());
                 bytes.AddRange(encoding.GetBytes("\"A"));
                 bytes.AddRange(damaged);
                 bytes.AddRange(encoding.GetBytes("B\""));
-                yield return new TestCaseData(bytes.ToArray(), false, null).SetName(
-                    $"JsonFile.{name}.RejectsDamagedValue"
-                );
+                yield return new TestCaseData(
+                    bytes.ToArray(),
+                    typeof(DecoderFallbackException),
+                    null
+                ).SetName($"JsonFile.{name}.RejectsDamagedValue");
             }
 
-            yield return new TestCaseData(Encoding.UTF8.GetBytes("null"), true, null).SetName(
+            yield return new TestCaseData(Encoding.UTF8.GetBytes("null"), null, null).SetName(
                 "JsonFile.AcceptsNull"
             );
-            yield return new TestCaseData(Array.Empty<byte>(), false, null).SetName(
-                "JsonFile.RejectsEmpty"
-            );
-            yield return new TestCaseData(Encoding.UTF8.GetPreamble(), false, null).SetName(
-                "JsonFile.RejectsBareMark"
-            );
-            yield return new TestCaseData(Encoding.UTF8.GetBytes("\"open"), false, null).SetName(
-                "JsonFile.RejectsIncompleteJson"
-            );
+            yield return new TestCaseData(
+                Array.Empty<byte>(),
+                typeof(SerializationInputException),
+                null
+            ).SetName("JsonFile.RejectsEmpty");
+            yield return new TestCaseData(
+                Encoding.UTF8.GetPreamble(),
+                typeof(SerializationInputException),
+                null
+            ).SetName("JsonFile.RejectsBareMark");
+            yield return new TestCaseData(
+                Encoding.UTF8.GetBytes("\"open"),
+                typeof(SerializationCorruptDataException),
+                null
+            ).SetName("JsonFile.RejectsIncompleteJson");
         }
 
         private static byte[] Encode(string json, bool withMark)
@@ -115,14 +125,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [TestCaseSource(nameof(FileTextCases))]
-        public void TryReadValidatesTheWholeFile(byte[] bytes, bool valid, string expected)
+        public void TryReadValidatesTheWholeFile(byte[] bytes, Type expectedError, string expected)
         {
             File.WriteAllBytes(_path, bytes);
 
             bool read = Serializer.TryReadFromJsonFile(_path, out string value);
-
-            Assert.AreEqual(valid, read);
+            Assert.AreEqual(expectedError == null, read);
             Assert.AreEqual(expected, value);
+
+            bool detailed = Serializer.TryReadFromJsonFile(_path, out value, out Exception error);
+            Assert.AreEqual(read, detailed);
+            Assert.AreEqual(expected, value);
+            Assert.AreEqual(expectedError, error?.GetType());
+            if (error is SerializationFailureException failure)
+            {
+                Assert.AreEqual(SerializationFormat.Json, failure.Format);
+                Assert.AreEqual(SerializationOperation.Deserialize, failure.Operation);
+                Assert.AreEqual(typeof(string), failure.DeclaredType);
+                if (failure is SerializationCorruptDataException)
+                {
+                    Assert.AreEqual(SerializationStage.Decode, failure.Stage);
+                    Assert.IsTrue(failure.InnerException != null);
+                }
+            }
             CollectionAssert.AreEqual(bytes, File.ReadAllBytes(_path));
         }
 
@@ -154,6 +179,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 Serializer.TryReadFromJsonFile(_path, out SerializableDictionary<string, int> value)
             );
             Assert.IsTrue(value == null);
+            Assert.IsFalse(Serializer.TryReadFromJsonFile(_path, out control, out Exception error));
+            Assert.IsTrue(control == null);
+            Assert.IsInstanceOf<DecoderFallbackException>(error);
             CollectionAssert.AreEqual(bytes, File.ReadAllBytes(_path));
         }
 
@@ -183,6 +211,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     out SerializableDictionary<string, int> restored
                 )
             );
+            Verify(restored);
+            Assert.IsTrue(Serializer.TryReadFromJsonFile(_path, out restored, out Exception error));
+            Assert.IsTrue(error == null);
             Verify(restored);
         }
 

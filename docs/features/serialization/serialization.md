@@ -433,9 +433,11 @@ This synchronous call reads a [single file snapshot](../utilities/durable-file-g
 It can wait for an in-progress `DurableFile` write to the same path. Use a file name with at least
 one visible character. On Windows, avoid names ending in a space or period.
 
-A missing file and an unreadable save both return `false`. Keep the original file available for
-recovery. A JSON `null` can load successfully into a reference type, so check the value too if the
-game needs a save object.
+A missing file and an unreadable save both return `false`. To get the cause without a separate
+`File.Exists` check, use `Serializer.TryReadFromJsonFile(path, out SaveData data, out Exception error)`
+(unreleased). `error is FileNotFoundException` can mean the save or a parent folder is missing.
+Keep the original file on failure. On success, `error` is `null`. A JSON `null` can load successfully,
+so check the value too if the game needs a save object.
 
 ```csharp
 using WallstopStudios.UnityHelpers.Core.Serialization;
