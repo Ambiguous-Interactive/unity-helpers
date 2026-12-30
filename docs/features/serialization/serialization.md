@@ -2185,6 +2185,18 @@ Both protobuf-net majors retain zero enum keys. For enum-keyed maps with `double
 **A dictionary may be a `struct`**, on the same terms a collection may: it is never null-checked, and
 it is assigned back to its member after reading because everything in between operated on a copy.
 
+##### Protect string keys in saved maps
+
+Legacy protobuf-net can merge damaged keys into one `U+FFFD` key. Before reading a top-level
+map with length-delimited entries, call `ProtoMapValidation.HasValidStringKeys(bytes, fieldNumber)`
+on the saved bytes. Use `HasValidStringKeysAndValues` for string values too. Set
+`allowMissingMap: true` only if the map may be absent. On failure, keep the original file.
+
+The generated reader rejects malformed UTF-8 in string keys and accepts a literal `U+FFFD`.
+To switch, make the model `partial` and add `[WProtoContract]` and `[WProtoMember]` with the
+original field numbers. On each target backend, verify formatter registration, rejection of
+damaged keys and the contents of existing saves before writing.
+
 #### Polymorphism
 
 A member typed as a base round-trips as the concrete subtype once the relationship is declared. It

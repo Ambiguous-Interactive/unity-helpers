@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "sourceRevision": "1053338b435a8f706e1d52970469695acbc3af66",
   "scope": "Reviewed WProto guide capability claims and explicit limitations; source witness additions after this revision are unqualified until fresh ordinary artifacts are verified.",
-  "guideSha256": "52d4e5d495b0be88d9486506d58fda8ce9ce20cc6a1d04601af5a8d045817cd8",
+  "guideSha256": "0b794c93e6ff203fba49780aa61032eeb6e8a805c98c275d49b4f24212c9a51f",
   "qualificationPolicy": "This catalog records no current qualification. Complete means complete declared selector coverage, not semantic/backend acceptance. Fixture receipts are verified separately; missing or partial lane requirements prevent full-catalog completion.",
   "lanes": [
     {
@@ -3059,6 +3059,134 @@
           "scope": "none",
           "selectors": [],
           "reason": "No declared witness applies to this lane; this is not qualified absence of behavior."
+        }
+      ]
+    },
+    {
+      "id": "map.string-keys",
+      "guideAnchor": "docs/features/serialization/serialization.md#protect-string-keys-in-saved-maps",
+      "claim": "Generated readers reject invalid UTF-8 in recognized string keys, keep the last value for a repeated U+FFFD key and accept binary values and unknown fields.",
+      "classification": "behavior",
+      "readerDirections": ["malformed/current-read", "literal-input/current-read"],
+      "selectors": [
+        "WProtoMapContractTests.ARepeatedReplacementCharacterIsAValidKeyAndKeepsTheLastValue",
+        "WProtoMapContractTests.MalformedKeysRejectTheWholeMapEvenWithLegacyAttributes",
+        "WProtoMapContractTests.MapByteValuesAndUnknownFieldsAcceptNonTextBytes"
+      ],
+      "limitations": "Covers the built-in generated readers for these contracts. Legacy readers and custom formatters can behave differently.",
+      "gapIds": [],
+      "status": "supported-with-witness",
+      "laneRequirements": [
+        {
+          "lane": "host-v2",
+          "status": "not-applicable",
+          "scope": "none",
+          "selectors": [],
+          "reason": "The fixture runs in the regular Unity Play Mode test assembly."
+        },
+        {
+          "lane": "host-v3",
+          "status": "not-applicable",
+          "scope": "none",
+          "selectors": [],
+          "reason": "The fixture runs in the regular Unity Play Mode test assembly."
+        },
+        {
+          "lane": "unity-editor-playmode",
+          "status": "witnesses",
+          "scope": "complete",
+          "selectors": [
+            "WProtoMapContractTests.ARepeatedReplacementCharacterIsAValidKeyAndKeepsTheLastValue",
+            "WProtoMapContractTests.MalformedKeysRejectTheWholeMapEvenWithLegacyAttributes",
+            "WProtoMapContractTests.MapByteValuesAndUnknownFieldsAcceptNonTextBytes"
+          ],
+          "reason": "All three selectors require the complete fixture and a matching result receipt."
+        },
+        {
+          "lane": "unity-editor-editmode",
+          "status": "not-applicable",
+          "scope": "none",
+          "selectors": [],
+          "reason": "The fixture runs in the regular Unity Play Mode test assembly."
+        },
+        {
+          "lane": "unity-editor-playmode-wproto-only",
+          "status": "not-applicable",
+          "scope": "none",
+          "selectors": [],
+          "reason": "The fixture runs in the regular Unity Play Mode test assembly."
+        }
+      ]
+    },
+    {
+      "id": "map.legacy-text-validation",
+      "guideAnchor": "docs/features/serialization/serialization.md#protect-string-keys-in-saved-maps",
+      "claim": "ProtoMapValidation checks keys and optional string values in one root map. It accepts binary data outside the selected text and requires the map by default.",
+      "classification": "behavior",
+      "readerDirections": [
+        "literal-input/current-read",
+        "malformed/current-read",
+        "legacy-write/legacy-read"
+      ],
+      "selectors": [
+        "ProtoMapValidationTests.DamagedKeysAndFramingFailEvenWhenTheMapIsOptional",
+        "ProtoMapValidationTests.EveryEntryIsCheckedAcrossLargeRepeatedMaps",
+        "ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional",
+        "ProtoMapValidationTests.LegacyInterfaceAndConcreteWritersKeepTheirExistingLayout",
+        "ProtoMapValidationTests.MissingFieldsRequireExplicitPermissionAndNullInputAlwaysFails",
+        "ProtoMapValidationTests.RepeatedValidKeysKeepTheLastValueOnBothPublicReads",
+        "ProtoMapValidationTests.StandardEntriesAndUnknownFieldsPassBothChecks",
+        "ProtoMapValidationTests.ValidFieldNumberBoundariesMatchTheirTags",
+        "ProtoMapValidationTests.ValuesAreOpaqueUnlessTheCallerSelectsStringValues"
+      ],
+      "limitations": "The caller selects the saved field number and value type. The check does not validate nested messages, the schema or file integrity. The legacy writer comparison runs outside IL2CPP.",
+      "gapIds": [],
+      "status": "supported-with-witness",
+      "laneRequirements": [
+        {
+          "lane": "host-v2",
+          "status": "not-applicable",
+          "scope": "none",
+          "selectors": [],
+          "reason": "The fixture runs in the regular Unity Play Mode test assembly."
+        },
+        {
+          "lane": "host-v3",
+          "status": "not-applicable",
+          "scope": "none",
+          "selectors": [],
+          "reason": "The fixture runs in the regular Unity Play Mode test assembly."
+        },
+        {
+          "lane": "unity-editor-playmode",
+          "status": "witnesses",
+          "scope": "complete",
+          "selectors": [
+            "ProtoMapValidationTests.DamagedKeysAndFramingFailEvenWhenTheMapIsOptional",
+            "ProtoMapValidationTests.EveryEntryIsCheckedAcrossLargeRepeatedMaps",
+            "ProtoMapValidationTests.InvalidFieldNumbersFailEvenWhenTheMapIsOptional",
+            "ProtoMapValidationTests.LegacyInterfaceAndConcreteWritersKeepTheirExistingLayout",
+            "ProtoMapValidationTests.MissingFieldsRequireExplicitPermissionAndNullInputAlwaysFails",
+            "ProtoMapValidationTests.RepeatedValidKeysKeepTheLastValueOnBothPublicReads",
+            "ProtoMapValidationTests.StandardEntriesAndUnknownFieldsPassBothChecks",
+            "ProtoMapValidationTests.ValidFieldNumberBoundariesMatchTheirTags",
+            "ProtoMapValidationTests.ValuesAreOpaqueUnlessTheCallerSelectsStringValues"
+          ],
+          "reason": "The selected checks require the complete fixture and a matching result receipt."
+        },
+        {
+          "lane": "unity-editor-editmode",
+          "status": "not-applicable",
+          "scope": "none",
+          "selectors": [],
+          "reason": "The fixture runs in the regular Unity Play Mode test assembly."
+        },
+        {
+          "lane": "unity-editor-playmode-wproto-only",
+          "status": "not-applicable",
+          "scope": "none",
+          "selectors": [],
+          "reason": "The fixture runs in the regular Unity Play Mode test assembly."
         }
       ]
     },

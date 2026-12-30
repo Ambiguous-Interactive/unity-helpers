@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using System.IO;
     using System.Text;
     using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
 
     /// <summary>
@@ -23,7 +24,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     /// <remarks>
     /// A protobuf map is a repeated <b>entry message</b>, key at field 1 and value at field 2, and
     /// the entry obeys ordinary default-omission -- so <c>{"a": 0}</c> carries only its key. Every
-    /// expected payload was copied out of protobuf-net 3.2.56.
+    /// expected encoding was copied out of protobuf-net 3.2.56.
     /// </remarks>
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -414,6 +415,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void ARepeatedKeyIsLastWinsRatherThanAThrow()
         {
             Assert.AreEqual(2, Decode("0A050A01611001" + "0A050A01611002").ByName["a"]);
+        }
+
+        [TestCase("0A050A01FF10010A050A01FE1002", TestName = "StringMap.TwoDamagedKeys")]
+        [TestCase("0A070A03EFBFBD10010A050A01FE1002", TestName = "StringMap.ReplacementThenDamage")]
+        [TestCase("0A050A01FE1001", TestName = "StringMap.InvalidStart")]
+        [TestCase("0A060A02C0AF1001", TestName = "StringMap.Overlong")]
+        [TestCase("0A060A02E2821001", TestName = "StringMap.IncompleteCharacter")]
+        [TestCase("0A070A03EDA0801001", TestName = "StringMap.Surrogate")]
+        [TestCase("0A080A04F49080801001", TestName = "StringMap.OutsideUnicode")]
+        public void MalformedKeysRejectTheWholeMapEvenWithLegacyAttributes(string hex)
+        {
+            byte[] payload = Parse(hex);
+            Assert.IsTrue(WProtoFormatterProvider.TryGet<ProtoBenchmarkMap>(out _));
+            Assert.IsFalse(Serializer.TryProtoDeserialize(payload, out ProtoBenchmarkMap result));
+            Assert.IsTrue(result == null);
+            Assert.Throws<SerializationCorruptDataException>(() =>
+                Serializer.ProtoDeserialize<ProtoBenchmarkMap>(payload)
+            );
+        }
+
+        [Test]
+        public void ARepeatedReplacementCharacterIsAValidKeyAndKeepsTheLastValue()
+        {
+            byte[] payload = Parse(
+                "0A070A03EFBFBD1001" + "0A080A04F09F8CB11002" + "0A070A03EFBFBD1003"
+            );
+            Assert.IsTrue(Serializer.TryProtoDeserialize(payload, out ProtoBenchmarkMap result));
+            Assert.AreEqual(2, result.Value.Count);
+            Assert.AreEqual(3, result.Value["\uFFFD"]);
+            Assert.AreEqual(2, result.Value["\U0001F331"]);
+        }
+
+        [Test]
+        public void MapByteValuesAndUnknownFieldsAcceptNonTextBytes()
+        {
+            byte[] payload = Parse("32070A01611202FFFE" + "4202C0AF");
+            WProtoDecodedPayloadContract result =
+                Serializer.ProtoDeserialize<WProtoDecodedPayloadContract>(payload);
+            CollectionAssert.AreEqual(new byte[] { 0xFF, 0xFE }, result.Values["a"]);
         }
 
         [Test]
