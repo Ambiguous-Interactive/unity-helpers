@@ -899,24 +899,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                 return _lookup;
             }
 
-            private void RemoveDescendantPaths(WGroupDefinition group)
-            {
-                foreach (WGroupDefinition child in group.ChildGroups)
-                {
-                    IReadOnlyList<string> paths = child.PropertyPaths;
-                    for (int i = 0; i < paths.Count; ++i)
-                    {
-                        _lookup.Remove(paths[i]);
-                    }
-
-                    if (_lookup.Count == 0)
-                    {
-                        break;
-                    }
-                    RemoveDescendantPaths(child);
-                }
-            }
-
             internal WGroupDefinition ToDefinition()
             {
                 _entries.Sort((left, right) => left.PropertyIndex.CompareTo(right.PropertyIndex));
@@ -944,6 +926,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                     DeclarationOrder,
                     ParentGroupName
                 );
+            }
+
+            private void RemoveDescendantPaths(WGroupDefinition group)
+            {
+                foreach (WGroupDefinition child in group.ChildGroups)
+                {
+                    IReadOnlyList<string> paths = child.PropertyPaths;
+                    for (int i = 0; i < paths.Count; ++i)
+                    {
+                        _lookup.Remove(paths[i]);
+                    }
+
+                    if (_lookup.Count == 0)
+                    {
+                        break;
+                    }
+                    RemoveDescendantPaths(child);
+                }
             }
 
             private readonly struct PropertyEntry
