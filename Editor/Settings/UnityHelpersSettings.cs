@@ -577,8 +577,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
         }
 
         /// <summary>
-        /// Configures whether collapsible WGroup headers start closed when their attribute does not specify a preference.
+        /// Sets the initial state of collapsible WGroups that use the project default.
         /// </summary>
+        /// <remarks>On the next repaint, each Inspector keeps the foldouts you have toggled and updates the rest.</remarks>
         public bool WGroupFoldoutsStartCollapsed
         {
             get => _wgroupFoldoutsStartCollapsed;
@@ -590,7 +591,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                 }
 
                 _wgroupFoldoutsStartCollapsed = value;
-                WGroupLayoutBuilder.ClearCache();
                 SaveSettings();
             }
         }
@@ -1499,6 +1499,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             return settings.DeferAssetPostprocessorCallbacks;
         }
 
+        /// <summary>Gets the current WGroup inclusion mode and the number of extra fields to include in finite mode.</summary>
         public static WGroupAutoIncludeConfiguration GetWGroupAutoIncludeConfiguration()
         {
             UnityHelpersSettings settings = instance;

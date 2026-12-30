@@ -23,8 +23,11 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     /// Groups can be toggled collapsible, assigned theme colors via palette keys, and rendered without headers for lightweight inline layouts.
     /// </para>
     /// <para>
-    /// Groups can be nested inside other groups by specifying a <c>parentGroup</c> parameter. The parent group must be declared
-    /// before or on the same property as the child group. Nested groups are rendered indented within their parent's visual container.
+    /// Declare the parent before or on the same field as its child in Unity's serialized order.
+    /// A derived type can nest a group under a parent declared on a base type.
+    /// Repeating a child declaration keeps its fields together at the first field.
+    /// Repeating an ancestor on those fields does not add a second row outside the child.
+    /// Siblings that start on the same field each show that field in declaration order.
     /// </para>
     /// </remarks>
     /// <example>

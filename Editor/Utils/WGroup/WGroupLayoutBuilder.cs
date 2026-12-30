@@ -42,6 +42,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
             EmptyHiddenPaths
         );
 
+        private static AutoIncludeConfiguration _cachedAutoInclude;
+        private static bool _cachedStartCollapsed;
+
         internal static void ClearCache()
         {
             LayoutCache.Clear();
@@ -65,6 +68,30 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
             }
 
             Type targetType = targetObject.GetType();
+            UnityHelpersSettings.WGroupAutoIncludeConfiguration configuration =
+                UnityHelpersSettings.GetWGroupAutoIncludeConfiguration();
+            bool startCollapsed = UnityHelpersSettings.ShouldStartWGroupCollapsed();
+            return GetOrCreateLayout(targetType, scriptPropertyPath, configuration, startCollapsed);
+        }
+
+        internal static WGroupLayout GetOrCreateLayout(
+            Type targetType,
+            string scriptPropertyPath,
+            UnityHelpersSettings.WGroupAutoIncludeConfiguration configuration,
+            bool startCollapsed
+        )
+        {
+            AutoIncludeConfiguration autoInclude = ConvertConfiguration(configuration);
+            if (
+                _cachedAutoInclude.IsInfinite != autoInclude.IsInfinite
+                || _cachedAutoInclude.Count != autoInclude.Count
+                || _cachedStartCollapsed != startCollapsed
+            )
+            {
+                LayoutCache.Clear();
+                _cachedAutoInclude = autoInclude;
+                _cachedStartCollapsed = startCollapsed;
+            }
 
             if (LayoutCache.TryGetValue(targetType, out WGroupLayout cachedLayout))
             {
@@ -78,7 +105,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                 return EmptyLayout;
             }
 
-            WGroupLayout layout = BuildLayoutFromMetadata(typeMetadata, scriptPropertyPath);
+            WGroupLayout layout = BuildLayoutFromMetadata(
+                typeMetadata,
+                scriptPropertyPath,
+                autoInclude,
+                startCollapsed
+            );
             LayoutCache[targetType] = layout;
             return layout;
         }
@@ -97,16 +129,28 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
 
         private static TypePropertyMetadata BuildTypePropertyMetadata(Type targetType)
         {
-            List<PropertyMetadataEntry> entries = new();
+            using PooledResource<Stack<Type>> hierarchyLease = Buffers<Type>.Stack.Get(
+                out Stack<Type> hierarchy
+            );
             Type currentType = targetType;
-
             while (currentType != null && currentType != typeof(UnityEngine.Object))
             {
-                FieldInfo[] fields = currentType.GetFields(
-                    BindingFlags.Instance
-                        | BindingFlags.Public
-                        | BindingFlags.NonPublic
-                        | BindingFlags.DeclaredOnly
+                hierarchy.Push(currentType);
+                currentType = currentType.BaseType;
+            }
+
+            // Unity lists serialized base fields before derived fields, including private backing fields.
+            List<PropertyMetadataEntry> entries = new();
+            const BindingFlags DeclaredFields =
+                BindingFlags.Instance
+                | BindingFlags.Public
+                | BindingFlags.NonPublic
+                | BindingFlags.DeclaredOnly;
+            foreach (Type declaringType in hierarchy)
+            {
+                FieldInfo[] fields = ReflectionHelpers.GetFieldsCached(
+                    declaringType,
+                    DeclaredFields
                 );
 
                 foreach (FieldInfo field in fields)
@@ -134,17 +178,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
 
                     bool isHiddenInInspector = field.IsDefined(typeof(HideInInspector), false);
 
-                    entries.Add(
-                        new PropertyMetadataEntry(
-                            field.Name,
-                            groupList,
-                            endList,
-                            isHiddenInInspector
-                        )
+                    PropertyMetadataEntry entry = new(
+                        field.Name,
+                        groupList,
+                        endList,
+                        isHiddenInInspector
                     );
+                    entries.Add(entry);
                 }
-
-                currentType = currentType.BaseType;
             }
 
             return new TypePropertyMetadata(entries);
@@ -181,7 +222,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
 
         private static WGroupLayout BuildLayoutFromMetadata(
             TypePropertyMetadata typeMetadata,
-            string scriptPropertyPath
+            string scriptPropertyPath,
+            AutoIncludeConfiguration globalConfiguration,
+            bool startCollapsed
         )
         {
             IReadOnlyList<PropertyMetadataEntry> entries = typeMetadata.Entries;
@@ -189,10 +232,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
             {
                 return EmptyLayout;
             }
-
-            UnityHelpersSettings.WGroupAutoIncludeConfiguration configuration =
-                UnityHelpersSettings.GetWGroupAutoIncludeConfiguration();
-            AutoIncludeConfiguration globalConfiguration = ConvertConfiguration(configuration);
 
             WallstopGenericPool<Dictionary<string, GroupContext>> contextsByNamePool =
                 DictionaryBuffer<string, GroupContext>.GetDictionaryPool(
@@ -239,121 +278,75 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                 return EmptyLayout;
             }
 
+            bool hasRepeatedSharedFields = false;
             for (int index = 0; index < descriptors.Count; ++index)
             {
                 PropertyDescriptor descriptor = descriptors[index];
-                HashSet<GroupContext> explicitContexts = null;
-                PooledResource<HashSet<GroupContext>> explicitContextsLease = default;
-
-                // Return the rented set even when group construction throws.
-                try
+                if (0 < descriptor.GroupAttributes.Count)
                 {
-                    if (0 < descriptor.GroupAttributes.Count)
+                    foreach (WGroupAttribute attribute in descriptor.GroupAttributes)
                     {
-                        explicitContextsLease = Buffers<GroupContext>.HashSet.Get(
-                            out explicitContexts
-                        );
-                        foreach (WGroupAttribute attribute in descriptor.GroupAttributes)
+                        string normalizedName = NormalizeGroupName(attribute.GroupName);
+                        if (!contextsByName.TryGetValue(normalizedName, out GroupContext context))
                         {
-                            string normalizedName = NormalizeGroupName(attribute.GroupName);
-                            if (
-                                !contextsByName.TryGetValue(
-                                    normalizedName,
-                                    out GroupContext context
-                                )
-                            )
-                            {
-                                context = new GroupContext(
-                                    normalizedName,
-                                    contextsInDeclarationOrder.Count
-                                );
-                                contextsByName.Add(normalizedName, context);
-                                contextsInDeclarationOrder.Add(context);
-                            }
-
-                            context.ApplyAttribute(attribute, descriptor.PropertyPath, index);
-                            AutoIncludeConfiguration localConfiguration = ResolveAutoInclude(
-                                attribute.AutoIncludeCount,
-                                globalConfiguration
+                            context = new GroupContext(
+                                normalizedName,
+                                contextsInDeclarationOrder.Count
                             );
-                            context.SetAutoInclude(localConfiguration);
-                            UpdateActiveContextList(activeAutoContexts, context);
-
-                            explicitContexts.Add(context);
+                            contextsByName.Add(normalizedName, context);
+                            contextsInDeclarationOrder.Add(context);
                         }
-                    }
 
-                    if (explicitContexts == null || explicitContexts.Count == 0)
-                    {
-                        // Hidden fields require explicit WGroup inclusion rather than automatic grouping.
-                        if (!descriptor.IsHiddenInInspector)
+                        // Later fields can repeat an ancestor alongside a descendant.
+                        if (1 < descriptor.GroupAttributes.Count && context.AnchorIndex < index)
                         {
-                            GroupContext autoContext = SelectAutoIncludeTarget(activeAutoContexts);
-                            if (autoContext != null)
-                            {
-                                bool added = autoContext.AddProperty(
-                                    descriptor.PropertyPath,
-                                    index
-                                );
-                                if (added)
-                                {
-                                    autoContext.ConsumeAutoInclude();
-                                    UpdateActiveContextList(activeAutoContexts, autoContext);
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        foreach (GroupContext context in explicitContexts)
-                        {
-                            context.AddProperty(descriptor.PropertyPath, index);
+                            hasRepeatedSharedFields = true;
                         }
 
-                        // Nested group anchors have to be included in their parent groups.
-                        foreach (WGroupAttribute attribute in descriptor.GroupAttributes)
-                        {
-                            if (string.IsNullOrWhiteSpace(attribute.ParentGroup))
-                            {
-                                continue;
-                            }
-
-                            string normalizedParentName = NormalizeGroupName(attribute.ParentGroup);
-                            if (
-                                !contextsByName.TryGetValue(
-                                    normalizedParentName,
-                                    out GroupContext parentContext
-                                )
-                            )
-                            {
-                                continue;
-                            }
-
-                            if (explicitContexts.Contains(parentContext))
-                            {
-                                continue;
-                            }
-
-                            bool added = parentContext.AddProperty(descriptor.PropertyPath, index);
-                            if (added && parentContext.HasAutoIncludeBudget)
-                            {
-                                parentContext.ConsumeAutoInclude();
-                            }
-                        }
-                    }
-
-                    if (0 < descriptor.EndAttributes.Count)
-                    {
-                        ApplyGroupEnds(
-                            descriptor.EndAttributes,
-                            activeAutoContexts,
-                            contextsByName
+                        context.ApplyAttribute(
+                            attribute,
+                            descriptor.PropertyPath,
+                            index,
+                            startCollapsed
                         );
+                        AutoIncludeConfiguration localConfiguration = ResolveAutoInclude(
+                            attribute.AutoIncludeCount,
+                            globalConfiguration
+                        );
+                        context.SetAutoInclude(localConfiguration);
+                        UpdateActiveContextList(activeAutoContexts, context);
+
+                        // A child occupies one slot in its parent, even if more fields repeat its declaration.
+                        if (
+                            !string.IsNullOrWhiteSpace(context.ParentGroupName)
+                            && contextsByName.TryGetValue(
+                                context.ParentGroupName,
+                                out GroupContext parent
+                            )
+                            && parent.AnchorIndex <= context.AnchorIndex
+                            && parent.AddProperty(context.AnchorPropertyPath, context.AnchorIndex)
+                        )
+                        {
+                            parent.ConsumeAutoInclude();
+                        }
                     }
                 }
-                finally
+                else if (!descriptor.IsHiddenInInspector)
                 {
-                    explicitContextsLease.Dispose();
+                    GroupContext autoContext = SelectAutoIncludeTarget(activeAutoContexts);
+                    if (
+                        autoContext != null
+                        && autoContext.AddProperty(descriptor.PropertyPath, index)
+                    )
+                    {
+                        autoContext.ConsumeAutoInclude();
+                        UpdateActiveContextList(activeAutoContexts, autoContext);
+                    }
+                }
+
+                if (0 < descriptor.EndAttributes.Count)
+                {
+                    ApplyGroupEnds(descriptor.EndAttributes, activeAutoContexts, contextsByName);
                 }
             }
 
@@ -440,35 +433,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                     continue;
                 }
 
-                parentDefinition.AddChildGroup(definition);
+                if (parentDefinition.AnchorIndex <= definition.AnchorIndex)
+                {
+                    parentDefinition.AddChildGroup(definition);
+                }
             }
 
             foreach (WGroupDefinition definition in definitions)
             {
-                definition.SortChildGroups();
-
-                if (0 < definition.ChildGroups.Count)
-                {
-                    HashSet<string> childAnchorPaths = new(StringComparer.Ordinal);
-                    foreach (WGroupDefinition child in definition.ChildGroups)
-                    {
-                        childAnchorPaths.Add(child.AnchorPropertyPath);
-                    }
-
-                    List<string> directPaths = new(definition.PropertyPaths.Count);
-                    foreach (string path in definition.PropertyPaths.AsValueEnumerableRequired())
-                    {
-                        if (!childAnchorPaths.Contains(path))
-                        {
-                            directPaths.Add(path);
-                        }
-                    }
-                    definition.SetDirectPropertyPaths(directPaths);
-                }
-                else
-                {
-                    definition.SetDirectPropertyPaths(definition.PropertyPaths);
-                }
+                HashSet<string> directPaths =
+                    hasRepeatedSharedFields && 0 < definition.ChildGroups.Count
+                        ? contextsByName[definition.Name].TakeDirectPaths(definition)
+                        : null;
+                definition.BuildContent(directPaths);
             }
 
             Dictionary<string, IReadOnlyList<WGroupDefinition>> anchorToGroups = new(
@@ -812,7 +789,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
             internal void ApplyAttribute(
                 WGroupAttribute attribute,
                 string propertyPath,
-                int propertyIndex
+                int propertyIndex,
+                bool startCollapsed
             )
             {
                 // Only explicit display names may overwrite an existing name.
@@ -830,7 +808,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
 
                 if (!string.IsNullOrWhiteSpace(attribute.ParentGroup))
                 {
-                    ParentGroupName = attribute.ParentGroup.Trim();
+                    ParentGroupName ??= attribute.ParentGroup;
                 }
 
                 if (Collapsible != attribute.Collapsible)
@@ -863,7 +841,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                         default:
                             if (!_hasExplicitStartCollapsed)
                             {
-                                StartCollapsed = UnityHelpersSettings.ShouldStartWGroupCollapsed();
+                                StartCollapsed = startCollapsed;
                             }
                             break;
                     }
@@ -912,6 +890,31 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                 }
 
                 RemainingAutoInclude--;
+            }
+
+            // Membership is final. Reuse the temporary lookup and follow only validated links.
+            internal HashSet<string> TakeDirectPaths(WGroupDefinition group)
+            {
+                RemoveDescendantPaths(group);
+                return _lookup;
+            }
+
+            private void RemoveDescendantPaths(WGroupDefinition group)
+            {
+                foreach (WGroupDefinition child in group.ChildGroups)
+                {
+                    IReadOnlyList<string> paths = child.PropertyPaths;
+                    for (int i = 0; i < paths.Count; ++i)
+                    {
+                        _lookup.Remove(paths[i]);
+                    }
+
+                    if (_lookup.Count == 0)
+                    {
+                        break;
+                    }
+                    RemoveDescendantPaths(child);
+                }
             }
 
             internal WGroupDefinition ToDefinition()
@@ -1052,6 +1055,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
 
         internal string AnchorPropertyPath { get; }
 
+        internal IReadOnlyList<WGroupDrawOperation> Content { get; private set; } =
+            Array.Empty<WGroupDrawOperation>();
+
         internal int AnchorIndex { get; }
 
         internal int DeclarationOrder { get; }
@@ -1070,7 +1076,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
         }
 
         /// <summary>
-        /// Property paths excluding child group anchor paths.
+        /// Property paths drawn here, excluding fields drawn by descendants.
         /// </summary>
         internal IReadOnlyList<string> DirectPropertyPaths
         {
@@ -1121,22 +1127,42 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
             _childGroups.Add(child);
         }
 
-        /// <summary>
-        /// Sorts child groups by their declaration order.
-        /// </summary>
-        internal void SortChildGroups()
+        internal void BuildContent(HashSet<string> directPaths = null)
         {
-            _childGroups?.Sort(
-                (left, right) => left.DeclarationOrder.CompareTo(right.DeclarationOrder)
-            );
-        }
+            List<WGroupDefinition> children = ChildGroups;
+            int childCount = children.Count;
+            int nextChild = 0;
+            List<WGroupDrawOperation> content = new(PropertyPaths.Count);
+            List<string> direct = childCount == 0 ? null : new List<string>(PropertyPaths.Count);
 
-        /// <summary>
-        /// Sets the direct property paths (excluding child anchor paths).
-        /// </summary>
-        internal void SetDirectPropertyPaths(IReadOnlyList<string> paths)
-        {
-            _directPropertyPaths = paths ?? EmptyDirectPropertyPaths;
+            // Children and paths are in declaration order. Siblings may share the same first field.
+            foreach (string path in PropertyPaths.AsValueEnumerableRequired())
+            {
+                int firstChild = nextChild;
+                while (
+                    nextChild < childCount
+                    && string.Equals(
+                        children[nextChild].AnchorPropertyPath,
+                        path,
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    WGroupDrawOperation child = new(children[nextChild]);
+                    content.Add(child);
+                    ++nextChild;
+                }
+
+                if (firstChild == nextChild && (directPaths == null || directPaths.Contains(path)))
+                {
+                    WGroupDrawOperation property = new(path);
+                    content.Add(property);
+                    direct?.Add(path);
+                }
+            }
+
+            Content = content;
+            _directPropertyPaths = direct ?? PropertyPaths;
         }
     }
 

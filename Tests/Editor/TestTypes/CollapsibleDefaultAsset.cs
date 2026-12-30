@@ -10,5 +10,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
     {
         [WGroup("DefaultGroup", collapsible: true)]
         public int first;
+
+        /// <summary>Provides the first field that the group can include by default.</summary>
+        public int second;
+
+        /// <summary>Provides a second field beyond a limit of one additional field.</summary>
+        public int third;
     }
 }

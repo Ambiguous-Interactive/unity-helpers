@@ -4,6 +4,8 @@
 namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
 {
 #if UNITY_EDITOR
+    using System.Collections.Generic;
+    using System.Runtime.CompilerServices;
     using UnityEditor.AnimatedValues;
     using UnityEditorInternal;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
@@ -28,19 +30,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
         /// </remarks>
         internal const int MaxFoldoutAnimations = 256;
 
-        internal static readonly Cache<int, AnimBool> FoldoutAnimations = CacheBuilder<
-            int,
-            AnimBool
-        >
-            .NewBuilder()
-            .MaximumSize(MaxFoldoutAnimations)
-            .InitialCapacity(16)
-            .OnEviction(static (_, anim, _) => Unsubscribe(anim))
-            .TransferOwnershipOnRemoval()
-            .Build();
+        internal static readonly Cache<(int Group, object Owner), AnimBool> FoldoutAnimations =
+            CacheBuilder<(int Group, object Owner), AnimBool>
+                .NewBuilder()
+                .MaximumSize(MaxFoldoutAnimations)
+                .InitialCapacity(16)
+                .OnEviction(static (_, anim, _) => Unsubscribe(anim))
+                .TransferOwnershipOnRemoval()
+                .Build();
+
+        // Opaque tokens distinguish Inspectors without retaining their dictionaries or targets.
+        private static readonly ConditionalWeakTable<
+            Dictionary<int, bool>,
+            object
+        > AnimationOwners = new();
 
         /// <summary>
-        /// Gets or creates an AnimBool for the given WGroup definition.
+        /// Gets or creates the shared animation for callers without an Inspector's foldout choices.
         /// The AnimBool is keyed by (Name, AnchorPropertyPath, targetInstanceId) hash.
         /// </summary>
         /// <param name="definition">The WGroup definition to get animation state for.</param>
@@ -54,18 +60,45 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
         )
         {
             int key = ComputeKey(definition, targetInstanceId);
+            return GetOrCreateAnim(key, expanded, null);
+        }
+
+        internal static AnimBool GetOrCreateAnim(
+            int key,
+            bool expanded,
+            Dictionary<int, bool> foldoutStates
+        )
+        {
+            object owner =
+                foldoutStates == null
+                    ? null
+                    : AnimationOwners.GetValue(foldoutStates, static _ => new object());
+            (int Group, object Owner) animationKey = (key, owner);
             float speed = UnityHelpersSettings.GetWGroupFoldoutSpeed();
 
-            if (!FoldoutAnimations.TryGet(key, out AnimBool anim) || anim == null)
+            if (!FoldoutAnimations.TryGet(animationKey, out AnimBool anim) || anim == null)
             {
                 anim = new AnimBool(expanded) { speed = speed };
                 anim.valueChanged.AddListener(RequestRepaint);
-                FoldoutAnimations.Set(key, anim);
+                FoldoutAnimations.Set(animationKey, anim);
             }
 
             anim.speed = speed;
             anim.target = expanded;
             return anim;
+        }
+
+        internal static void RemoveAnimation(int key, Dictionary<int, bool> foldoutStates)
+        {
+            if (
+                foldoutStates != null
+                && AnimationOwners.TryGetValue(foldoutStates, out object owner)
+                && FoldoutAnimations.TryRemove((key, owner), out AnimBool anim)
+            )
+            {
+                // Explicit removal transfers ownership and skips the eviction callback.
+                Unsubscribe(anim);
+            }
         }
 
         /// <summary>
@@ -93,21 +126,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
             return anim.faded;
         }
 
-        private static void Unsubscribe(AnimBool anim)
-        {
-            if (anim != null)
-            {
-                anim.valueChanged.RemoveListener(RequestRepaint);
-            }
-        }
-
-        private static int ComputeKey(WGroupDefinition definition, long targetInstanceId)
+        internal static int ComputeKey(WGroupDefinition definition, long targetInstanceId)
         {
             return Objects.HashCode(
                 definition.Name,
                 definition.AnchorPropertyPath,
                 targetInstanceId
             );
+        }
+
+        private static void Unsubscribe(AnimBool anim)
+        {
+            if (anim != null)
+            {
+                anim.valueChanged.RemoveListener(RequestRepaint);
+            }
         }
 
         private static void RequestRepaint()

@@ -10,7 +10,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
     using UnityEditor.AnimatedValues;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Extension;
-    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.CustomDrawers;
     using WallstopStudios.UnityHelpers.Editor.Settings;
 
@@ -200,9 +199,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                 return;
             }
 
-            // Draw the background separately so helpBox styling cannot tint child list headers.
+            // Paint the box first so each parent leaves the colors of its child controls intact.
             EditorGUILayout.BeginVertical();
             Rect groupRect = EditorGUILayout.BeginVertical(GUILayout.ExpandWidth(true));
+            if (Event.current.type == EventType.Repaint)
+            {
+                Rect backgroundRect = groupRect;
+
+                backgroundRect.x -= 3f;
+                backgroundRect.width += 6f;
+                backgroundRect.y -= 2f;
+                backgroundRect.height += 4f;
+                EditorStyles.helpBox.Draw(backgroundRect, false, false, false, false);
+            }
 
             {
                 bool expanded = true;
@@ -216,16 +225,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
 
                 if (headerHasFoldout)
                 {
-                    expanded = DrawFoldoutHeader(definition, foldoutStates, targetInstanceId);
-
-                    if (UnityHelpersSettings.ShouldTweenWGroupFoldouts())
-                    {
-                        foldoutAnim = WGroupAnimationState.GetOrCreateAnim(
-                            definition,
-                            expanded,
-                            targetInstanceId
-                        );
-                    }
+                    (expanded, foldoutAnim) = DrawFoldoutHeader(
+                        definition,
+                        foldoutStates,
+                        targetInstanceId
+                    );
                 }
                 else if (allowHeader)
                 {
@@ -267,38 +271,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
             }
 
             EditorGUILayout.EndVertical();
-
-            if (Event.current.type == EventType.Repaint)
-            {
-                Rect backgroundRect = groupRect;
-
-                backgroundRect.x -= 3f;
-                backgroundRect.width += 6f;
-                backgroundRect.y -= 2f;
-                backgroundRect.height += 4f;
-                EditorStyles.helpBox.Draw(backgroundRect, false, false, false, false);
-            }
-
             EditorGUILayout.EndVertical();
             EditorGUILayout.Space(6f);
         }
 
-        private static bool DrawFoldoutHeader(
+        private static (bool expanded, AnimBool animation) DrawFoldoutHeader(
             WGroupDefinition definition,
             Dictionary<int, bool> foldoutStates,
             long targetInstanceId
         )
         {
-            int key = Objects.HashCode(
-                definition.Name,
-                definition.AnchorPropertyPath,
-                targetInstanceId
-            );
-            if (foldoutStates != null && foldoutStates.TryGetValue(key, out bool expanded)) { }
-            else
-            {
-                expanded = !definition.StartCollapsed;
-            }
+            int key = WGroupAnimationState.ComputeKey(definition, targetInstanceId);
+            bool? choice =
+                foldoutStates != null && foldoutStates.TryGetValue(key, out bool saved)
+                    ? saved
+                    : null;
+            bool wasExpanded = choice ?? !definition.StartCollapsed;
 
             GUIStyle foldoutStyle = WGroupStyles.GetFoldoutStyle();
             float headerHeight = WGroupStyles.GetHeaderHeight();
@@ -317,24 +305,43 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                 headerHasFoldout
             );
 
+            bool expanded;
             using (IndentLevelScope.AtLevel(0))
             {
                 expanded = EditorGUI.Foldout(
                     foldoutRect,
-                    expanded,
+                    wasExpanded,
                     definition.DisplayName,
                     true,
                     foldoutStyle
                 );
             }
 
-            if (foldoutStates != null)
+            bool changed = wasExpanded != expanded;
+            bool tween =
+                (changed || choice.HasValue) && UnityHelpersSettings.ShouldTweenWGroupFoldouts();
+            if (changed && foldoutStates != null)
             {
                 foldoutStates[key] = expanded;
+                // Discard the old animation when a click starts at the default or skips tweening.
+                if (!choice.HasValue || !tween)
+                {
+                    WGroupAnimationState.RemoveAnimation(key, foldoutStates);
+                }
+            }
+
+            AnimBool foldoutAnim = null;
+            if (tween)
+            {
+                foldoutAnim = WGroupAnimationState.GetOrCreateAnim(key, wasExpanded, foldoutStates);
+                if (changed)
+                {
+                    foldoutAnim.target = expanded;
+                }
             }
 
             GUILayout.Space(2f);
-            return expanded;
+            return (expanded, foldoutAnim);
         }
 
         private static Rect DrawHeader(string displayName)
@@ -404,36 +411,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
             {
                 WGroupIndentDiagnostics.LogAfterPush(definition?.Name);
 
-                IReadOnlyList<string> propertyPaths = definition.PropertyPaths;
-                int propertyCount = propertyPaths.Count;
-                if (0 < propertyCount)
+                IReadOnlyList<WGroupDrawOperation> content = definition.Content;
+                int operationCount = content.Count;
+                if (0 < operationCount)
                 {
                     AddContentPadding();
                 }
 
-                Dictionary<string, WGroupDefinition> childByAnchor = null;
-                if (0 < definition.ChildGroups.Count)
+                for (int index = 0; index < operationCount; ++index)
                 {
-                    childByAnchor = new Dictionary<string, WGroupDefinition>(
-                        StringComparer.Ordinal
-                    );
-                    foreach (WGroupDefinition child in definition.ChildGroups)
-                    {
-                        childByAnchor[child.AnchorPropertyPath] = child;
-                    }
-                }
-
-                for (int index = 0; index < propertyCount; ++index)
-                {
-                    string propertyPath = propertyPaths[index];
-
-                    if (
-                        childByAnchor != null
-                        && childByAnchor.TryGetValue(propertyPath, out WGroupDefinition childGroup)
-                    )
+                    WGroupDrawOperation operation = content[index];
+                    if (operation.Type == WGroupDrawOperationType.Group)
                     {
                         DrawGroup(
-                            childGroup,
+                            operation.Group,
                             serializedObject,
                             foldoutStates,
                             propertyLookup,
@@ -442,6 +433,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                         continue;
                     }
 
+                    string propertyPath = operation.PropertyPath;
                     SerializedProperty property = ResolveProperty(
                         serializedObject,
                         propertyPath,
@@ -489,7 +481,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
                     }
                 }
 
-                if (0 < propertyCount)
+                if (0 < operationCount)
                 {
                     AddContentPadding();
                 }
