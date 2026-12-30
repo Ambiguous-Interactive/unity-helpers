@@ -26,6 +26,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <remarks>
         /// Call on the main thread in play mode. The clone keeps the original's local pose and
         /// <c>activeSelf</c> value. A scene can still be loading during its owner's Awake.
+        /// When a temporary parent is needed, the clone stays inactive until it is detached.
         /// Editor preview scenes cannot supply or receive clones.
         /// </remarks>
         /// <returns>
@@ -79,12 +80,35 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return null;
                 }
 
-                T clone = Object.Instantiate(original, staging.transform, false);
+                T clone;
+                try
+                {
+                    clone = Object.Instantiate(original, staging.transform, false);
+                }
+                catch (UnityException)
+                {
+                    return null;
+                }
+
+                if (clone == null)
+                {
+                    return null;
+                }
+
                 GameObject root = clone is Component component
                     ? component.gameObject
                     : clone as GameObject;
+                // Destroying a clone in Awake while SetParent is still running can crash Unity.
+                bool activate = root.activeSelf;
+                if (activate)
+                {
+                    root.SetActive(false);
+                }
                 root.transform.SetParent(null, false);
-                // Becoming a root can run Awake and destroy the clone before this call returns.
+                if (activate && root != null)
+                {
+                    root.SetActive(true);
+                }
                 return clone == null ? null : clone;
             }
             finally

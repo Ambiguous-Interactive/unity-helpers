@@ -1941,7 +1941,9 @@ sources and destinations. Prefab assets are valid clone templates.
 
 A persistent owner places the root in `DontDestroyOnLoad`. A regular scene with the same
 name still unloads its own roots. On Unity 2021.3 and 2022.3, and for persistent clones,
-the clone helpers use a temporary inactive parent that Unity destroys at the end of the frame.
+the helpers use a temporary inactive parent. They detach the clone while it is inactive,
+then restore its `activeSelf` value. This lets `Awake` run after the parent change completes.
+Unity destroys the temporary parent at the end of the frame.
 
 ### Scene Queries
 

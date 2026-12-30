@@ -12,9 +12,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public Scene ActiveSceneInAwake { get; private set; }
         public Scene SceneWhenEnabled { get; private set; }
         public bool WasRootInAwake { get; private set; }
+        public bool WasActiveDuringParentChange { get; private set; }
 
         [SerializeField]
         internal GameObject signalBeforeSelfDestruction;
+
+        private void OnTransformParentChanged()
+        {
+            if (gameObject.activeInHierarchy)
+            {
+                WasActiveDuringParentChange = true;
+            }
+        }
 
         private void Awake()
         {
