@@ -94,7 +94,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 The package logger is compiled out in non-development players, making log-count assertions
                 unmeasurable there.
             */
-            if (!WallstopDebugLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }
@@ -176,7 +176,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [TestCase(false)]
         public void ColorLogging(bool pretty)
         {
-            if (!WallstopDebugLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }
@@ -299,7 +299,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [TestCase(false)]
         public void BoldLogging(bool pretty)
         {
-            if (!WallstopDebugLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }
@@ -368,7 +368,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [TestCase(false)]
         public void JsonLogging(bool pretty)
         {
-            if (!WallstopDebugLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }
@@ -485,7 +485,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [TestCase(false)]
         public void SizeLogging(bool pretty)
         {
-            if (!WallstopDebugLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }
@@ -549,7 +549,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [TestCase(false)]
         public void DateTimeNormalFormatTests(bool pretty)
         {
-            if (!WallstopDebugLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }
@@ -629,7 +629,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [TestCase(false)]
         public void StackedTags(bool pretty)
         {
-            if (!WallstopDebugLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }
@@ -710,7 +710,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [TestCase(false)]
         public void TagsDeduplicate(bool pretty)
         {
-            if (!WallstopDebugLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Log))
             {
                 Assert.Ignore("Package logging is compiled out in this build.");
             }

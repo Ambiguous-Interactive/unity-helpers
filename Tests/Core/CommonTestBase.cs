@@ -46,30 +46,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         private const float TrackedDisposalTimeoutSeconds = 30f;
         private const int TrackedObjectDestroyMaxFrames = 30;
 
-        /// <summary>Whether project symbols retain calls to Log and LogDebug.</summary>
-        protected static readonly bool WallstopDebugLoggingCompiledIn =
-#if ENABLE_UBERLOGGING || DEBUG_LOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
-            true;
-#else
-            false;
-#endif
-
-        /// <summary>Whether project symbols retain calls to LogWarn.</summary>
-        protected static readonly bool WallstopWarningLoggingCompiledIn =
-#if ENABLE_UBERLOGGING || WARN_LOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
-            true;
-#else
-            false;
-#endif
-
-        /// <summary>Whether project symbols retain calls to LogError.</summary>
-        protected static readonly bool WallstopErrorLoggingCompiledIn =
-#if ENABLE_UBERLOGGING || ERROR_LOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
-            true;
-#else
-            false;
-#endif
-
         /*
             PlayMode scene operations can replay completed tests and leak expected logs into other fixtures. A
             static handler registry suppresses replayed matches; EditMode uses LogAssert.Expect.
@@ -191,6 +167,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         /// </summary>
         protected int LeakGuardBaselineCountForTests => _testStartRootIds.Count;
 
+        /// <summary>Whether project symbols retain calls to the specified package log level.</summary>
+        protected static bool IsWallstopLogCompiledIn(LogType level)
+        {
+#if ENABLE_UBERLOGGING || DEVELOPMENT_BUILD || DEBUG || UNITY_EDITOR
+            return true;
+#else
+            return level switch
+            {
+#if DEBUG_LOGGING
+                LogType.Log => true,
+#endif
+#if WARN_LOGGING
+                LogType.Warning => true,
+#endif
+#if ERROR_LOGGING
+                LogType.Error => true,
+#endif
+                _ => false,
+            };
+#endif
+        }
+
         /// <summary>Expects a conditional package log when this build retains its level.</summary>
         /// <remarks>
         /// Conditional calls use the symbols at the call site. For file-local overrides,
@@ -201,13 +199,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             System.Text.RegularExpressions.Regex pattern
         )
         {
-            bool retained = type switch
-            {
-                LogType.Error => WallstopErrorLoggingCompiledIn,
-                LogType.Warning => WallstopWarningLoggingCompiledIn,
-                _ => WallstopDebugLoggingCompiledIn,
-            };
-            if (retained)
+            if (IsWallstopLogCompiledIn(type))
             {
                 LogAssert.Expect(type, pattern);
             }
@@ -265,7 +257,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             string fieldName
         )
         {
-            if (!WallstopErrorLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Error))
             {
                 return;
             }

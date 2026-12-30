@@ -89,7 +89,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
 
             assign();
 
-            if (!WallstopErrorLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Error))
             {
                 Assert.IsTrue(ReferenceEquals(null, _probe.single));
                 Assert.IsEmpty(original);
@@ -119,7 +119,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
         )
         {
             Action assign = PrepareHierarchy(relation);
-            if (!WallstopErrorLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Error))
             {
                 assign();
                 Assert.AreEqual(0, _reports);
@@ -180,7 +180,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
 
             assign();
 
-            if (!WallstopErrorLoggingCompiledIn)
+            if (!IsWallstopLogCompiledIn(LogType.Error))
             {
                 Assert.AreEqual(0, _reports);
                 Assert.IsEmpty(_probe.matches);
@@ -230,8 +230,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             RelationalComponentExtensions.AssignRelationalComponents(_probe);
             RelationalComponentExtensions.AssignRelationalComponents(_probe);
 
-            Assert.AreEqual(WallstopErrorLoggingCompiledIn ? 1 : 0, _reports);
-            Assert.AreEqual(WallstopErrorLoggingCompiledIn, _probe == null);
+            Assert.AreEqual(IsWallstopLogCompiledIn(LogType.Error) ? 1 : 0, _reports);
+            Assert.AreEqual(IsWallstopLogCompiledIn(LogType.Error), _probe == null);
         }
 
         [Test]
@@ -252,7 +252,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
 
             assign();
 
-            Assert.AreEqual(logging && WallstopErrorLoggingCompiledIn ? 2 : 0, _reports);
+            Assert.AreEqual(logging && IsWallstopLogCompiledIn(LogType.Error) ? 2 : 0, _reports);
             Assert.IsTrue(ReferenceEquals(null, _probe.single));
             Assert.IsTrue(ReferenceEquals(null, _probe.optional));
             Assert.AreSame(original, _probe.matches);

@@ -1601,7 +1601,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             }
 
             Assert.IsFalse(handle.HasValue);
-            if (WallstopWarningLoggingCompiledIn)
+            if (IsWallstopLogCompiledIn(LogType.Warning))
             {
                 Assert.AreEqual(
                     1,
