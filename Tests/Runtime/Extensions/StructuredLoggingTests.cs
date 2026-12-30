@@ -16,13 +16,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Helper;
     using WallstopStudios.UnityHelpers.Tests.TestUtils;
+    using WallstopStudios.UnityHelpers.Utils;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
     public sealed class StructuredLoggingTests : CommonTestBase
     {
         private bool _previousGlobalLogging;
-        private IWallstopLogSink _previousSink;
+        private LogSinkScope _capture;
         private RecordingLogSink _sink;
         private GameObject _context;
 
@@ -72,17 +73,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         {
             base.BaseSetUp();
             _previousGlobalLogging = WallstopStudiosLogger.IsGlobalLoggingEnabled();
-            _previousSink = WallstopStudiosLogger.Sink;
             _context = Track(new GameObject("StructuredContext"));
             _sink = new RecordingLogSink();
             WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
-            WallstopStudiosLogger.Sink = _sink;
+            _capture = WallstopStudiosLogger.PushSink(_sink);
         }
 
         [TearDown]
         public override void TearDown()
         {
-            WallstopStudiosLogger.Sink = _previousSink;
+            _capture.Dispose();
+            WallstopStudiosLogger.TryClearSink(_sink);
             WallstopStudiosLogger.SetGlobalLoggingEnabled(_previousGlobalLogging);
             base.TearDown();
         }
@@ -232,6 +233,156 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             {
                 missing.EnableLogging();
                 _context.EnableLogging();
+            }
+        }
+
+        /// <summary>Checks that logging on workers cannot take every cleanup opportunity.</summary>
+        [Test]
+        [Timeout(90000)]
+        public void MixedLoggingRemovesDestroyedFiltersOnTheMainThread()
+        {
+            DestroyTrackedObjects();
+            GameObject live = Track(new GameObject(nameof(live)));
+            FormattableString message = $"Structured mixed callers {live}";
+            live.DisableLogging();
+            try
+            {
+                // The extra worker call shifts which thread reaches the fifth message.
+                for (int pass = 0; pass < 2; ++pass)
+                {
+                    _context.DisableLogging();
+                    int before = _sink.Calls;
+                    for (int round = 0; round < 5; ++round)
+                    {
+                        WallstopStudiosLogger.LogErrorAlways(message);
+                        RunWorker(() =>
+                        {
+                            for (int i = 0; i < 4; ++i)
+                            {
+                                WallstopStudiosLogger.LogErrorAlways(message);
+                            }
+                        });
+                    }
+
+                    Assert.That(_sink.Calls, Is.EqualTo(before + 25));
+                    int worker = RunWorker(() =>
+                        WallstopStudiosLogger.LogErrorAlways(message, _context)
+                    );
+                    Assert.That(_sink.Calls, Is.EqualTo(before + 26));
+                    Assert.That(_sink.Caller, Is.EqualTo(worker));
+                    Assert.That(_sink.Last.Context, Is.SameAs(_context));
+                }
+
+                int delivered = _sink.Calls;
+                WallstopStudiosLogger.LogErrorAlways(message, live);
+                Assert.That(_sink.Calls, Is.EqualTo(delivered));
+            }
+            finally
+            {
+                live.EnableLogging();
+                _context.EnableLogging();
+            }
+        }
+
+        /// <summary>Checks cleanup when the caller has no compiled logging calls.</summary>
+        [Test]
+        [Timeout(90000)]
+        public void DisablingMoreObjectsCleansUpSilentDestroyedFilters()
+        {
+            _context.DisableLogging();
+            GameObject[] live = new GameObject[16];
+            try
+            {
+                DestroyTrackedObjects();
+                for (int i = 0; i < live.Length; ++i)
+                {
+                    live[i] = Track(new GameObject(nameof(live)));
+                    live[i].DisableLogging();
+                }
+
+                FormattableString message = $"Structured silent filters {live.Length}";
+                RunWorker(() =>
+                {
+                    foreach (GameObject obj in live)
+                    {
+                        WallstopStudiosLogger.LogErrorAlways(message, obj);
+                    }
+                    WallstopStudiosLogger.LogErrorAlways(message, _context);
+                });
+                Assert.That(_sink.Calls, Is.EqualTo(1));
+                Assert.That(_sink.Last.Context, Is.SameAs(_context));
+            }
+            finally
+            {
+                foreach (GameObject obj in live)
+                {
+                    obj.EnableLogging();
+                }
+                _context.EnableLogging();
+            }
+        }
+
+        /// <summary>Checks an overdue cleanup on a repeated main-thread disable.</summary>
+        [Test]
+        [Timeout(90000)]
+        public void RepeatingADisableCleansUpObjectsMutedByWorkers()
+        {
+            GameObject[] batch = new GameObject[16];
+            for (int i = 0; i < batch.Length; ++i)
+            {
+                batch[i] = Track(new GameObject(nameof(batch)));
+            }
+
+            FormattableString message = $"Structured worker filters {batch.Length}";
+            _context.DisableLogging();
+            try
+            {
+                RunWorker(() =>
+                {
+                    foreach (GameObject obj in batch)
+                    {
+                        obj.DisableLogging();
+                    }
+                });
+                foreach (GameObject obj in batch)
+                {
+                    UnityEngine.Object.DestroyImmediate(obj); // UNH-SUPPRESS: Only the worker batch must be destroyed.
+                }
+                RunWorker(LogBatch);
+                Assert.That(_sink.Calls, Is.Zero);
+
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(false);
+                long rents = Buffers<UnityEngine.Object>.List.GetStatistics().RentCount;
+                _context.DisableLogging();
+                long after = Buffers<UnityEngine.Object>.List.GetStatistics().RentCount;
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
+
+                int worker = RunWorker(LogBatch);
+                Assert.That(_sink.Calls, Is.EqualTo(batch.Length));
+                Assert.That(_sink.Caller, Is.EqualTo(worker));
+                Assert.That(_sink.Last.Context, Is.SameAs(batch[batch.Length - 1]));
+                Assert.That(
+                    after,
+                    Is.EqualTo(rents),
+                    "Public pool callbacks can reenter the logger."
+                );
+            }
+            finally
+            {
+                foreach (GameObject obj in batch)
+                {
+                    obj.EnableLogging();
+                }
+                _context.EnableLogging();
+            }
+
+            void LogBatch()
+            {
+                foreach (GameObject obj in batch)
+                {
+                    WallstopStudiosLogger.LogErrorAlways(message, obj);
+                }
+                WallstopStudiosLogger.LogErrorAlways(message, _context);
             }
         }
 
@@ -394,25 +545,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Test]
         public void StaleOwnerCannotRemoveAReplacementInstalledDuringACallback()
         {
+            _sink.InstallDirectly(_capture);
             RecordingLogSink replacement = new();
-            _sink.Callback = () => WallstopStudiosLogger.Sink = replacement;
-            WallstopStudiosLogger.LogWarnAlways($"Structured first");
-            Assert.That(WallstopStudiosLogger.TryClearSink(_sink), Is.False);
-            Assert.That(WallstopStudiosLogger.Sink, Is.SameAs(replacement));
+            try
+            {
+                _sink.Callback = () => WallstopStudiosLogger.Sink = replacement;
+                WallstopStudiosLogger.LogWarnAlways($"Structured first");
+                Assert.That(WallstopStudiosLogger.TryClearSink(_sink), Is.False);
+                Assert.That(WallstopStudiosLogger.Sink, Is.SameAs(replacement));
 
-            WallstopStudiosLogger.LogErrorAlways($"Structured second");
+                WallstopStudiosLogger.LogErrorAlways($"Structured second");
 
-            Assert.That(_sink.Calls, Is.EqualTo(1));
-            Assert.That(replacement.Calls, Is.EqualTo(1));
-            Assert.That(WallstopStudiosLogger.TryClearSink(replacement), Is.True);
-            Assert.That(WallstopStudiosLogger.TryClearSink(replacement), Is.False);
-            Assert.That(WallstopStudiosLogger.TryClearSink(null), Is.False);
-            Assert.That(WallstopStudiosLogger.Sink, Is.Null);
+                Assert.That(_sink.Calls, Is.EqualTo(1));
+                Assert.That(replacement.Calls, Is.EqualTo(1));
+                Assert.That(WallstopStudiosLogger.TryClearSink(replacement), Is.True);
+                Assert.That(WallstopStudiosLogger.TryClearSink(replacement), Is.False);
+                Assert.That(WallstopStudiosLogger.TryClearSink(null), Is.False);
+                Assert.That(WallstopStudiosLogger.Sink, Is.Null);
+            }
+            finally
+            {
+                WallstopStudiosLogger.TryClearSink(replacement);
+            }
         }
 
         [Test]
         public void NewPlaySessionDropsThePreviousSink()
         {
+            _sink.InstallDirectly(_capture);
             WallstopStudiosLogger.ResetSink();
 
             Assert.That(WallstopStudiosLogger.Sink, Is.Null);
@@ -583,7 +743,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 Assert.That(recorder.ErrorContexts, Is.Empty);
 
                 RecordingLogSink replacement = new();
-                WallstopStudiosLogger.Sink = replacement;
+                using LogSinkScope listener = WallstopStudiosLogger.PushSink(replacement);
                 if (retire)
                 {
                     Assert.That(
@@ -612,7 +772,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             using UnityMainThreadDispatcher.AutoCreationScope scope =
                 UnityMainThreadDispatcher.AutoCreationScope.Disabled();
             // The recording sink intentionally retains its last record. Isolate the callback.
-            WallstopStudiosLogger.Sink = null;
+            _capture.Dispose();
+            Assert.That(
+                WallstopStudiosLogger.Sink,
+                Is.Null,
+                "Checking retained messages requires an isolated test."
+            );
             RecordingLogContext context = new() { Defer = true, RejectAfterAccepting = rejectPost };
             SynchronizationContext original = UnityMainThreadGuard.MainThreadContext;
             ErrorContextLogHandler recorder = new(Debug.unityLogger.logHandler);

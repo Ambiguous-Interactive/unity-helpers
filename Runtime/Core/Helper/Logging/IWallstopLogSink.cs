@@ -7,9 +7,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper.Logging
     /// Receives warnings and errors before the package logger formats them or dispatches to Unity.
     /// </summary>
     /// <remarks>
-    /// Register with <see cref="Extension.WallstopStudiosLogger.Sink"/>. Calls are synchronous
-    /// and may overlap on different threads. Keep the callback short and avoid accessing Unity
-    /// objects on a worker. A log issued inside the callback on the same thread bypasses the sink.
+    /// Assign <see cref="Extension.WallstopStudiosLogger.Sink"/> for a long-lived listener or
+    /// call <see cref="Extension.WallstopStudiosLogger.PushSink"/> for temporary capture.
+    /// Calls are synchronous and may overlap on different threads. Keep the callback short and
+    /// avoid accessing Unity objects on a worker. A log issued inside the callback on the same
+    /// thread bypasses the sink.
     /// </remarks>
     public interface IWallstopLogSink
     {

@@ -35,6 +35,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     public static class WallstopStudiosLogger
     {
         private const int LogsPerCacheClean = 5;
+        private const int MinimumFilterSweepSize = 5;
 
         // During startup we may receive a worker log before Unity has supplied a main thread.
         private static bool ShouldLogOnMainThread =>
@@ -45,6 +46,10 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         );
 
         private static readonly FormattableString EmptyMessage = $"";
+
+        // Writers share the list lock. Dispatch reads only the published sink, even on a worker.
+        private static readonly List<(long id, IWallstopLogSink sink)> SinkRegistrations = new();
+        private static long _lastSinkId;
         private static IWallstopLogSink _sink;
 
         [ThreadStatic]
@@ -53,6 +58,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         // Volatile integer access publishes worker changes without a separate synchronization barrier.
         private static int LoggingEnabled = 1;
         private static int _cacheAccessCount;
+        private static long _nextFilterSweepSize = MinimumFilterSweepSize;
 
         // Reads and writes share the lock so log filtering cannot race set mutation.
         private static readonly object DisabledLock = new();
@@ -70,27 +76,106 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             new();
 #endif
 
-        /// <summary>
-        /// Gets or replaces the optional sink for warnings and errors that pass the runtime filters.
-        /// </summary>
+        /// <summary>Gets or replaces the process-wide sink for enabled warnings and errors.</summary>
         /// <remarks>
-        /// Calls run synchronously on the originating thread. Replacing the sink leaves any calls
-        /// already in progress alone. Use <see cref="TryClearSink"/> to detach a particular instance.
+        /// Setting this property discards all earlier registrations, including temporary ones,
+        /// even when assigning the same instance. A call that read the previous sink may still
+        /// enter or finish its callback after replacement.
         /// Register after subsystem initialization, which clears the sink for each play session.
+        /// Use <see cref="PushSink"/> for temporary capture and <see cref="TryClearSink"/> to
+        /// detach a particular instance.
         /// </remarks>
         public static IWallstopLogSink Sink
         {
             get => Volatile.Read(ref _sink);
-            set => Volatile.Write(ref _sink, value);
+            set
+            {
+                lock (SinkRegistrations)
+                {
+                    SinkRegistrations.Clear();
+                    if (value != null)
+                    {
+                        SinkRegistrations.Add((0, value));
+                    }
+                    Volatile.Write(ref _sink, value);
+                }
+            }
         }
 
-        /// <summary>Detaches a sink if it is still the registered instance.</summary>
-        /// <param name="sink">The instance whose registration the caller owns.</param>
-        /// <returns>True if this call removed that instance, false for null or a different owner.</returns>
+        /// <summary>Temporarily routes enabled warnings and errors on every thread to one sink.</summary>
+        /// <param name="sink">The listener to install until the scope ends.</param>
+        /// <returns>
+        /// A disposable registration, or an inactive default if the listener is null or all
+        /// positive 64-bit registration identifiers have been used.
+        /// </returns>
+        /// <remarks>
+        /// The newest live registration receives each call. Dispose scopes in any order on any
+        /// thread, including during a callback. A direct assignment to <see cref="Sink"/> or the
+        /// start of a new play session invalidates all scopes. A call that already selected
+        /// the sink can still enter or finish its callback after disposal. The logger reuses
+        /// storage up to the previous peak number of registrations, including a direct sink.
+        /// </remarks>
+        public static LogSinkScope PushSink(IWallstopLogSink sink)
+        {
+            if (sink == null)
+            {
+                return default;
+            }
+
+            lock (SinkRegistrations)
+            {
+                // Never reuse an identity that a copy from a previous play session could still hold.
+                if (_lastSinkId == long.MaxValue)
+                {
+                    return default;
+                }
+
+                long id = ++_lastSinkId;
+                SinkRegistrations.Add((id, sink));
+                Volatile.Write(ref _sink, sink);
+                return new LogSinkScope(id);
+            }
+        }
+
+        /// <summary>Detaches every registration of one sink, including any covered by another scope.</summary>
+        /// <param name="sink">The instance to remove by reference.</param>
+        /// <returns>True if a registration was removed, false for null or an unregistered instance.</returns>
+        /// <remarks>
+        /// Other listeners keep their order. To end only one temporary registration, dispose
+        /// its <see cref="LogSinkScope"/> instead.
+        /// </remarks>
         public static bool TryClearSink(IWallstopLogSink sink)
         {
-            return sink != null
-                && ReferenceEquals(Interlocked.CompareExchange(ref _sink, null, sink), sink);
+            if (sink == null)
+            {
+                return false;
+            }
+
+            lock (SinkRegistrations)
+            {
+                int kept = 0;
+                int count = SinkRegistrations.Count;
+                for (int i = 0; i < count; ++i)
+                {
+                    (long id, IWallstopLogSink sink) entry = SinkRegistrations[i];
+                    if (ReferenceEquals(entry.sink, sink))
+                    {
+                        continue;
+                    }
+                    if (kept != i)
+                    {
+                        SinkRegistrations[kept] = entry;
+                    }
+                    ++kept;
+                }
+                if (kept == count)
+                {
+                    return false;
+                }
+                SinkRegistrations.RemoveRange(kept, count - kept);
+                PublishLatestSink();
+                return true;
+            }
         }
 
         /// <summary>
@@ -131,16 +216,29 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
         /// <summary>Enables logging for this object without changing the global switch.</summary>
         /// <param name="component">The target object. A managed null reference has no effect.</param>
+        /// <remarks>
+        /// This removes the filter even if Unity has already destroyed the object and you
+        /// still have its managed reference.
+        /// </remarks>
         public static void EnableLogging(this Object component)
         {
             lock (DisabledLock)
             {
-                _ = Disabled.Remove(component);
+                if (Disabled.Remove(component))
+                {
+                    LowerFilterSweepSize();
+                }
             }
         }
 
         /// <summary>Disables logging for this object without changing the global switch.</summary>
         /// <param name="component">The target object. A managed null reference has no effect.</param>
+        /// <remarks>
+        /// The main thread periodically removes filters for destroyed objects during logging.
+        /// As filters accumulate, calling this method on the main thread can also remove stale
+        /// filters with logging off. Workers leave these checks to the main thread.
+        /// Call <see cref="EnableLogging"/> to remove a filter right away.
+        /// </remarks>
         public static void DisableLogging(this Object component)
         {
             if (ReferenceEquals(component, null))
@@ -151,7 +249,18 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             lock (DisabledLock)
             {
                 _ = Disabled.Add(component);
+                // Workers can grow the set between two disables of the same object.
+                int count = Disabled.Count;
+                if (count < _nextFilterSweepSize || !ShouldLogOnMainThread)
+                {
+                    return;
+                }
+
+                // Space out scans of live objects when the compiler strips all log calls.
+                _nextFilterSweepSize = 2L * count;
             }
+
+            SweepDestroyedDisabledObjects();
         }
 
         [HideInCallstack]
@@ -477,6 +586,28 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             LogErrorCore(context, message, e, pretty, stackTrace);
         }
 
+        internal static void ReleaseSink(long registrationId)
+        {
+            // A default scope must never release the long-lived registration.
+            if (registrationId == 0)
+            {
+                return;
+            }
+
+            lock (SinkRegistrations)
+            {
+                for (int i = SinkRegistrations.Count - 1; 0 <= i; --i)
+                {
+                    if (SinkRegistrations[i].id == registrationId)
+                    {
+                        SinkRegistrations.RemoveAt(i);
+                        PublishLatestSink();
+                        return;
+                    }
+                }
+            }
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         internal static void ResetSink()
         {
@@ -518,6 +649,13 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         )
         {
             Publish(LogType.Error, component, message, e, pretty, stackTrace);
+        }
+
+        private static void PublishLatestSink()
+        {
+            int count = SinkRegistrations.Count;
+            IWallstopLogSink sink = count == 0 ? null : SinkRegistrations[count - 1].sink;
+            Volatile.Write(ref _sink, sink);
         }
 
         [HideInCallstack]
@@ -669,6 +807,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             {
                 Disabled.Clear();
                 _cacheAccessCount = 0;
+                _nextFilterSweepSize = MinimumFilterSweepSize;
             }
         }
 
@@ -697,7 +836,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 {
                     return true;
                 }
-                if (++_cacheAccessCount < LogsPerCacheClean)
+                if (!ShouldLogOnMainThread || ++_cacheAccessCount < LogsPerCacheClean)
                 {
                     return !Disabled.Contains(component);
                 }
@@ -705,10 +844,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
 
             // Unity liveness checks stay outside the lock and on the main thread.
-            if (ShouldLogOnMainThread)
-            {
-                SweepDestroyedDisabledObjects();
-            }
+            SweepDestroyedDisabledObjects();
 
             lock (DisabledLock)
             {
@@ -716,43 +852,52 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
         }
 
-        /// <summary>
-        /// Drops entries whose Unity object has been destroyed. Only the main thread runs it:
-        /// <c>Object</c>'s <c>==</c> is a native aliveness check, so a worker asking it is asking
-        /// the engine a question from the wrong thread.
-        /// </summary>
+        private static void LowerFilterSweepSize()
+        {
+            long doubled = 2L * Disabled.Count;
+            long nextSize = Math.Max(MinimumFilterSweepSize, doubled);
+            _nextFilterSweepSize = Math.Min(_nextFilterSweepSize, nextSize);
+        }
+
         private static void SweepDestroyedDisabledObjects()
         {
-            using PooledResource<List<Object>> bufferResource = Buffers<Object>.List.Get(
-                out List<Object> buffer
-            );
-            lock (DisabledLock)
+            // Returning a public list can run a purge callback that disables logging again.
+            PooledArray<Object> snapshot = default;
+            try
             {
-                buffer.AddRange(Disabled);
-            }
-
-            using PooledResource<List<Object>> destroyedResource = Buffers<Object>.List.Get(
-                out List<Object> destroyed
-            );
-            foreach (Object disabled in buffer)
-            {
-                if (disabled == null)
+                lock (DisabledLock)
                 {
-                    destroyed.Add(disabled);
+                    snapshot = SystemArrayPool<Object>.Get(Disabled.Count);
+                    Disabled.CopyTo(snapshot.array);
+                }
+
+                int destroyedCount = 0;
+                for (int i = 0; i < snapshot.length; ++i)
+                {
+                    Object disabled = snapshot.array[i];
+                    if (disabled == null)
+                    {
+                        snapshot.array[destroyedCount++] = disabled;
+                    }
+                }
+
+                if (destroyedCount == 0)
+                {
+                    return;
+                }
+
+                lock (DisabledLock)
+                {
+                    for (int i = 0; i < destroyedCount; ++i)
+                    {
+                        _ = Disabled.Remove(snapshot.array[i]);
+                    }
+                    LowerFilterSweepSize();
                 }
             }
-
-            if (destroyed.Count == 0)
+            finally
             {
-                return;
-            }
-
-            lock (DisabledLock)
-            {
-                foreach (Object disabled in destroyed)
-                {
-                    _ = Disabled.Remove(disabled);
-                }
+                snapshot.Dispose();
             }
         }
 

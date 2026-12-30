@@ -23,7 +23,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
         private const string Sibling = nameof(Sibling);
         private const string Child = nameof(Child);
 
-        private IWallstopLogSink _previousSink;
+        private LogSinkScope _capture;
         private bool _previousLogging;
         private RelationalLogProbe _probe;
         private GameObject _match;
@@ -34,20 +34,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
         public override void BaseSetUp()
         {
             base.BaseSetUp();
-            _previousSink = WallstopStudiosLogger.Sink;
             _previousLogging = WallstopStudiosLogger.IsGlobalLoggingEnabled();
             GameObject owner = Track(new GameObject(nameof(RelationalLogProbe)));
             _probe = owner.AddComponent<RelationalLogProbe>();
             _reports = 0;
             _onError = null;
             WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
-            WallstopStudiosLogger.Sink = this;
+            _capture = WallstopStudiosLogger.PushSink(this);
         }
 
         [TearDown]
         public override void TearDown()
         {
-            WallstopStudiosLogger.Sink = _previousSink;
+            _capture.Dispose();
             WallstopStudiosLogger.SetGlobalLoggingEnabled(_previousLogging);
             base.TearDown();
         }

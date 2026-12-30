@@ -800,10 +800,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         /// (<see href="https://github.com/Ambiguous-Interactive/unity-helpers/issues/646">#646</see>).
         /// </summary>
         /// <remarks>
-        /// Global logging stays ON, because the destroyed-object sweep only runs on a call that
-        /// could still log. Nothing is emitted anyway: the context the main thread drives is
-        /// disabled for the whole test and no worker touches it, so every call reaches the sweep
-        /// and then answers false.
+        /// Global logging stays on so each main-thread call reaches the filter. The workers
+        /// leave that context muted throughout the test, so no message reaches the formatter.
         /// </remarks>
         [Test]
         [Timeout(60000)]
