@@ -271,6 +271,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.IsTrue(copy.transform.parent == null);
         }
 
+        /// <summary>
+        /// Checks that neither the clone nor its children activate during detachment.
+        /// </summary>
         [TestCase(false)]
         [TestCase(true)]
         public void PersistentClonesStayInactiveDuringTheParentChange(bool active)
@@ -321,6 +324,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.IsFalse(original.SceneInAwake.IsValid());
         }
 
+        /// <summary>
+        /// Checks that losing a clone in Awake leaves no persistent staging object.
+        /// </summary>
         [UnityTest]
         public IEnumerator DestroyingTheCloneInAwakeLeavesNoPersistentRoots()
         {
