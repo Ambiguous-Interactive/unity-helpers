@@ -348,7 +348,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 T[] liveInstances = UnityObjectExtensions.FindObjectsOfTypeShim<T>(true);
                 foreach (T inst in liveInstances)
                 {
-                    if (inst == null || inst._isPendingDestruction)
+                    if (inst == null || inst._destroyWithHierarchy)
                     {
                         continue;
                     }
@@ -411,7 +411,9 @@ namespace WallstopStudios.UnityHelpers.Utils
 
                 if (copy.gameObject.activeInHierarchy)
                 {
-                    ReplaceStartupInstance(copy, initializeCount: 0);
+                    // A lookup during relational assignment happens after Awake counted this copy.
+                    bool alreadyAwake = copy._playSession == RuntimeSingletonRegistry.PlaySession;
+                    ReplaceStartupInstance(copy, initializeCount: alreadyAwake ? 1 : 0);
                     // Destruction callbacks can clear the replacement before they return.
                     return ReadCachedInstance();
                 }
@@ -668,7 +670,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private void DestroySingletonGameObject()
         {
-            if (IsPendingOrDestroyed)
+            // An explicit clear can still own the hierarchy while only the component is retiring.
+            if (this == null || _destroyWithHierarchy)
             {
                 return;
             }

@@ -1873,6 +1873,68 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [UnityTest]
+        public IEnumerator LookupDuringSceneCopyAssignmentCountsOneInitialization(
+            [Values(false, true)] bool useTryGet
+        )
+        {
+            GameObject startup = NewGameObject("Startup");
+            startup.AddComponent<SpriteRenderer>();
+            GameObject scene = NewGameObject("First scene");
+            Regex missing = new($"for field '{nameof(CallbackRuntimeSingleton.requiredRenderer)}'");
+            CallbackRuntimeSingleton observed = null;
+            CallbackRuntimeSingleton copy;
+            int reports = 0;
+            bool previousLogging = WallstopStudiosLogger.IsGlobalLoggingEnabled();
+            RuntimeSingletonRegistry.StartPlaySession();
+            try
+            {
+                startup.AddComponent<CallbackRuntimeSingleton>();
+                RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
+                ExpectWallstopLog(LogType.Error, missing);
+                Application.logMessageReceived += ReadDuringAssignment;
+                copy = scene.AddComponent<CallbackRuntimeSingleton>();
+            }
+            finally
+            {
+                Application.logMessageReceived -= ReadDuringAssignment;
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(previousLogging);
+                RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                RuntimeSingletonRegistry.EndFirstSceneLoad();
+            }
+
+            if (IsWallstopLogCompiledIn(LogType.Error))
+            {
+                Assert.AreEqual(1, reports);
+                Assert.AreSame(copy, observed);
+            }
+            else
+            {
+                Assert.AreEqual(0, reports);
+            }
+            yield return WaitUntilDestroyed(startup);
+            Assert.IsTrue(startup == null);
+            Assert.AreSame(copy, CallbackRuntimeSingleton.Instance);
+            Assert.AreEqual(1, CallbackRuntimeSingleton.InitializeCount);
+
+            void ReadDuringAssignment(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Error && missing.IsMatch(message))
+                {
+                    ++reports;
+                    if (useTryGet)
+                    {
+                        CallbackRuntimeSingleton.TryGetInstance(out observed);
+                    }
+                    else
+                    {
+                        observed = CallbackRuntimeSingleton.Instance;
+                    }
+                }
+            }
+        }
+
+        [UnityTest]
         public IEnumerator StartupSurvivesWhenTheSceneCopyLosesItsOwnerDuringDetachment(
             [Values(false, true)] bool readDuringCallback
         )
@@ -1928,7 +1990,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         [UnityTest]
         public IEnumerator ReattachingTheSelectedCopyRetiresOnlyTheLosingComponent(
             [Values(false, true)] bool duringStartup,
-            [Values(false, true)] bool preserve
+            [Values(false, true)] bool preserve,
+            [Values(false, true)] bool clearImmediately
         )
         {
             Scene origin = CreateTempScene("Singleton origin", setActive: false, additive: true);
@@ -1970,11 +2033,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.AreEqual(1, detachments);
             Assert.IsTrue(CustomStartSingleton.TryGetInstance(out CustomStartSingleton kept));
             Assert.AreSame(selected, kept);
+            if (clearImmediately)
+            {
+                CustomStartSingleton.ClearInstance();
+                Assert.IsFalse(CustomStartSingleton.HasInstance);
+            }
+
             yield return WaitUntilDestroyed(losing);
             Assert.IsTrue(losing == null);
             yield return SceneManager.UnloadSceneAsync(origin);
             Assert.IsFalse(origin.isLoaded);
             Assert.AreEqual(1, detachments);
+            if (clearImmediately)
+            {
+                Assert.IsTrue(child == null);
+                Assert.IsTrue(parent == null);
+                yield break;
+            }
+
             Assert.IsTrue(parent != null);
             Assert.IsTrue(selected != null);
             Assert.AreEqual("DontDestroyOnLoad", parent.scene.name);

@@ -170,7 +170,8 @@ Unity is quitting.
 active copy can take over. Cleanup detaches a surviving child before destroying the duplicate
 GameObject. If both must share a hierarchy, cleanup removes only the duplicate component.
 Unity can refuse removal when another component requires it. Use `TryGetInstance` to find the
-owner even if `GetComponent` still returns the duplicate.
+owner even if `GetComponent` still returns the duplicate. An explicit `ClearInstance()` destroys
+the duplicate GameObject if its singleton component is still attached.
 
 Example: Simple service
 
