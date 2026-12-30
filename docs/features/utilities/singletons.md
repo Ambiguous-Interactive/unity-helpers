@@ -23,7 +23,7 @@ This package includes two lightweight, production‑ready singleton helpers that
 - The editor’s Attribute Metadata generator discovers those attributes (via `TypeCache`) and serializes the type name + load phase into `AttributeMetadataCache`. No manual registration or code-generation is required.
 - At runtime (play mode only), `SingletonAutoLoader` reads the serialized entries and uses reflection to touch each singleton’s `Instance` during the configured `RuntimeInitializeLoadType` (default `BeforeSplashScreen`).
 - If the first scene contains an active copy of a `RuntimeSingleton<T>`, that copy becomes `Instance`, also for objects that awake before it, and the instance that was created before the scene loaded is destroyed. Values authored in the first scene therefore win.
-- A copy that awakes later, for example in the second scene, is destroyed as a duplicate. In 3.8.0 it stayed if nothing had read `Instance` before.
+- A copy that awakes later, for example in the second scene, is destroyed as a duplicate if another instance remains assigned. In 3.8.0 it stayed if nothing had read `Instance` before.
 - `HasInstance` is already `true` while the first scene loads, unless the load phase is `AfterSceneLoad`.
 - Do not keep a reference to an auto-loaded `RuntimeSingleton<T>` from before the first scene if that scene has a copy or creates one while it awakes; read `Instance` again.
 - Prefer auto-loading only for global services/data that every scene requires; optional or level-specific systems should still call `Instance` manually.
@@ -166,6 +166,13 @@ instances but cannot create missing ones. Deferred PlayMode callbacks run after 
 and follow the normal lookup policy; the application-shutdown guard prevents creation while
 Unity is quitting.
 
+`Start()` rechecks the owner after reporting a duplicate. If a callback cleared the owner, an
+active copy can take over. Cleanup detaches a surviving child before destroying the duplicate
+GameObject. If both must share a hierarchy, cleanup removes only the duplicate component.
+Unity can refuse removal when another component requires it. Use `TryGetInstance` to find the
+owner even if `GetComponent` still returns the duplicate. An explicit `ClearInstance()` destroys
+the duplicate GameObject if its singleton component is still attached.
+
 Example: Simple service
 
 <!-- doc-sample: compiles -->
@@ -194,8 +201,7 @@ Odin note: `RuntimeSingleton<T>` uses Odin's `SerializedMonoBehaviour` when Odin
 Common pitfalls:
 
 - If an inactive instance exists in the scene, `Instance` won’t find it (search excludes inactive objects) and will create a new one.
-- If two active instances exist, the newer one logs an error and destroys itself.
-- If `Preserve` is `true`, the instance is detached with Unity’s `worldPositionStays` behavior and marked `DontDestroyOnLoad`, retaining its world position and rotation. Unity cannot preserve shear from a rotated child under a nonuniformly scaled parent when detaching.
+- When `Preserve` is `true`, `Awake()` detaches the live instance with Unity’s `worldPositionStays` behavior and marks it `DontDestroyOnLoad`, retaining its world position and rotation. Unity cannot preserve shear from a rotated child under a nonuniformly scaled parent when detaching.
 
 Lifecycle diagram:
 
@@ -205,8 +211,8 @@ T.Instance ─┬─ Has _instance? ──▶ return
             ├─ Find active T in scene? ──▶ set _instance, return
             │
             └─ Create GameObject("T-Singleton") + Add T
-                 └─ Awake(): assign _instance, if Preserve: DontDestroyOnLoad
-                         └─ Start(): if duplicate, log + destroy self
+                 └─ Awake() registers a live instance and applies Preserve
+                         └─ Start() reports duplicates and rechecks the assigned instance before cleanup
 ```
 
 Notes:

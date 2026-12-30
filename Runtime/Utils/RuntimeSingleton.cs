@@ -22,8 +22,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 #endif
 
     /// <summary>
-    /// Provides a simple, robust runtime singleton pattern for components.
-    /// Ensures there is at most one active instance of <typeparamref name="T"/>.
+    /// Manages the shared runtime instance of <typeparamref name="T"/>.
     /// </summary>
     /// <remarks>
     /// Access the global instance via <see cref="Instance"/>; if no active instance exists,
@@ -35,15 +34,24 @@ namespace WallstopStudios.UnityHelpers.Utils
     ///
     /// Lifecycle:
     /// - On first access, searches for an active instance; otherwise creates one.
-    /// - In <see cref="Awake"/>, sets the static instance and, when <see cref="Preserve"/> is true and in play mode,
-    ///   detaches while retaining its world position and rotation and calls <see cref="UnityEngine.Object.DontDestroyOnLoad(UnityEngine.Object)"/> to persist across scene loads.
-    /// - In <see cref="Start"/>, detects duplicate instances and destroys the newer one.
+    /// - <see cref="Awake"/> skips registration if a callback destroys this component during
+    ///   relational assignment. In play mode, when <see cref="Preserve"/> is true, it detaches
+    ///   the GameObject with its world position and rotation intact and calls
+    ///   <see cref="UnityEngine.Object.DontDestroyOnLoad(UnityEngine.Object)"/>.
+    ///   Clearing a parent singleton before or during detachment also destroys its child.
+    /// - <see cref="Start"/> reports a duplicate and destroys its GameObject only if a different
+    ///   live instance is still assigned after the log callback returns. If the original has
+    ///   gone and no replacement was assigned, the first active copy to finish this check takes over.
+    ///   An unassigned copy deactivated by the callback retires only its singleton component.
+    /// - A selected child is detached before its old parent is retired. If a callback keeps the
+    ///   selected instance in that hierarchy, only the losing singleton component is removed.
     /// - When play mode starts, <see cref="RuntimeSingletonRegistry"/> clears the instance cache before the
     ///   first auto-loaded singleton is created. An instance that was created in this play session, for
     ///   example by an auto-loader, stays. No live instance is destroyed.
     /// - When the first scene contains a copy, it replaces an instance that was created before that scene
     ///   loaded, so that values authored in the scene win. The older instance is destroyed. Objects of that
     ///   scene that awake before the copy already get the copy from <see cref="Instance"/>.
+    ///   If the scene copy retires while detaching, an active startup instance can stay assigned.
     /// - Call <see cref="ClearInstance"/> to manually drop a stale reference in editor tooling or at runtime.
     ///
     /// Odin compatibility: this runtime type derives from Odin's serialized base when the
@@ -97,6 +105,9 @@ namespace WallstopStudios.UnityHelpers.Utils
         private int _playSession;
 
         private bool _awokeDuringStartup;
+        private bool _startupParentHandled;
+        private bool _isResolvingDuplicate;
+        private bool _destroyWithHierarchy;
 
 #if UNITY_EDITOR || WALLSTOP_DEVELOPMENT_BUILD
         private static bool _creationRefusedWarningLogged;
@@ -208,6 +219,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         protected virtual bool LogErrorOnDestruction => true;
 
+        private bool IsPendingOrDestroyed => _isPendingDestruction || this == null;
+
         static RuntimeSingleton()
         {
             RuntimeSingletonRegistry.Register(
@@ -283,6 +296,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             return cached != null && !cached._isPendingDestruction ? cached : null;
         }
 
+        private static void RegisterInstance(T instance)
+        {
+            Volatile.Write(ref _instance, instance);
+            _creationRefusedFrame = -1;
+        }
+
         private static SingletonCreationPolicy ResolveCreationPolicy()
         {
             if (
@@ -329,7 +348,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 T[] liveInstances = UnityObjectExtensions.FindObjectsOfTypeShim<T>(true);
                 foreach (T inst in liveInstances)
                 {
-                    if (inst == null || inst._isPendingDestruction)
+                    if (inst == null || inst._destroyWithHierarchy)
                     {
                         continue;
                     }
@@ -392,7 +411,9 @@ namespace WallstopStudios.UnityHelpers.Utils
 
                 if (copy.gameObject.activeInHierarchy)
                 {
-                    ReplaceStartupInstance(copy, initializeCount: 0);
+                    // A lookup during relational assignment happens after Awake counted this copy.
+                    bool alreadyAwake = copy._playSession == RuntimeSingletonRegistry.PlaySession;
+                    ReplaceStartupInstance(copy, initializeCount: alreadyAwake ? 1 : 0);
                     // Destruction callbacks can clear the replacement before they return.
                     return ReadCachedInstance();
                 }
@@ -409,12 +430,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             T startupInstance = _instance;
             Volatile.Write(ref _instance, copy);
             Interlocked.Exchange(ref _initializeCount, initializeCount);
-            if (copy.transform.IsChildOf(startupInstance.transform))
+            startupInstance.ResolveDuplicate(replacingStartup: true);
+            if (initializeCount == 0 && ReferenceEquals(startupInstance, ReadCachedInstance()))
             {
-                copy.transform.SetParent(null, worldPositionStays: true);
+                // An early lookup reset the count for a scene copy that never reached Awake.
+                Interlocked.CompareExchange(ref _initializeCount, 1, 0);
             }
-
-            startupInstance.DestroySingletonGameObject();
         }
 
         private static bool IsReplacedByFirstScene(T existing)
@@ -473,43 +494,41 @@ namespace WallstopStudios.UnityHelpers.Utils
             _playSession = Application.isPlaying ? RuntimeSingletonRegistry.PlaySession : 0;
             _awokeDuringStartup = Application.isPlaying && RuntimeSingletonRegistry.IsStartingUp;
             this.AssignRelationalComponents();
+            if (IsPendingOrDestroyed)
+            {
+                return;
+            }
+
             if (!HasInstance)
             {
-                Volatile.Write(ref _instance, instance);
-                _creationRefusedFrame = -1;
+                RegisterInstance(instance);
             }
             else if (IsReplacedByFirstScene(_instance))
             {
                 ReplaceStartupInstance(instance, initializeCount: 1);
+                if (IsPendingOrDestroyed)
+                {
+                    return;
+                }
             }
 
-            if (Preserve && Application.isPlaying)
+            // A callback can clear the parent before this child detaches.
+            if (Preserve && Application.isPlaying && !IsPendingOrDestroyed)
             {
-                transform.SetParent(null, worldPositionStays: true);
-                DontDestroyOnLoad(gameObject);
+                if (!_startupParentHandled)
+                {
+                    Detach(transform);
+                }
+                if (!IsPendingOrDestroyed && transform.parent == null)
+                {
+                    DontDestroyOnLoad(gameObject);
+                }
             }
         }
 
         protected virtual void Start()
         {
-            if (_isPendingDestruction || !HasInstance || _instance == this)
-            {
-                return;
-            }
-
-            string duplicateMessage =
-                $"Double singleton detected, {_instance.name} conflicts with {name}. Total initialize count: {InitializeCount}.";
-
-            if (LogErrorOnDestruction)
-            {
-                Debug.LogError(duplicateMessage);
-            }
-            else
-            {
-                Debug.Log(duplicateMessage);
-            }
-
-            DestroySingletonGameObject();
+            ResolveDuplicate(replacingStartup: false);
         }
 
         protected virtual void OnDestroy()
@@ -522,8 +541,141 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         protected virtual void OnApplicationQuit() { }
 
+        private void ResolveDuplicate(bool replacingStartup)
+        {
+            if (_isResolvingDuplicate)
+            {
+                return;
+            }
+
+            T current = RegisterOrGetConflict();
+            if (ReferenceEquals(current, null))
+            {
+                return;
+            }
+
+            _isResolvingDuplicate = true;
+            try
+            {
+                if (!replacingStartup)
+                {
+                    ReportDuplicate(current);
+                    // A log callback can retire the original or choose this copy as its replacement.
+                    current = RegisterOrGetConflict(afterCallback: true);
+                    if (ReferenceEquals(current, null))
+                    {
+                        return;
+                    }
+                }
+
+                RetireDuplicate(current, replacingStartup);
+            }
+            finally
+            {
+                _isResolvingDuplicate = false;
+            }
+        }
+
+        private void ReportDuplicate(T current)
+        {
+            string duplicateMessage =
+                $"Double singleton detected, {current.name} conflicts with {name}. Total initialize count: {InitializeCount}.";
+
+            if (LogErrorOnDestruction)
+            {
+                Debug.LogError(duplicateMessage);
+            }
+            else
+            {
+                Debug.Log(duplicateMessage);
+            }
+        }
+
+        private T RegisterOrGetConflict(bool afterCallback = false)
+        {
+            if (IsPendingOrDestroyed || !(this is T instance))
+            {
+                return null;
+            }
+
+            T current = ReadCachedInstance();
+            if (!ReferenceEquals(current, null))
+            {
+                return current == this ? null : current;
+            }
+
+            // Later copies need an owner to compare against even when nobody reads Instance.
+            if (gameObject.activeInHierarchy)
+            {
+                RegisterInstance(instance);
+            }
+            else if (afterCallback)
+            {
+                // Start will not run again when this unassigned duplicate becomes active.
+                RetireSingletonComponent();
+            }
+            return null;
+        }
+
+        private void RetireDuplicate(T selected, bool replacingStartup)
+        {
+            Transform root = transform;
+            Transform survivor = selected.transform;
+            if (!survivor.IsChildOf(root))
+            {
+                DestroySingletonGameObject();
+                return;
+            }
+
+            if (replacingStartup)
+            {
+                // This can also run before the scene copy's Awake, during an early lookup.
+                selected._startupParentHandled = true;
+            }
+
+            if (survivor != root)
+            {
+                selected.Detach(survivor);
+                selected = RegisterOrGetConflict(afterCallback: true);
+                if (ReferenceEquals(selected, null))
+                {
+                    return;
+                }
+                if (!selected.transform.IsChildOf(root))
+                {
+                    DestroySingletonGameObject();
+                    return;
+                }
+            }
+
+            // A callback can reattach the survivor. Never retry the move or destroy its hierarchy.
+            RetireSingletonComponent();
+        }
+
+        private void Detach(Transform child)
+        {
+            child.SetParent(null, worldPositionStays: true);
+            // OnBeforeTransformParentChanged can clear the old parent before Unity moves the child.
+            if (_destroyWithHierarchy && child != null)
+            {
+                child.gameObject.Destroy();
+            }
+        }
+
+        private void RetireSingletonComponent()
+        {
+            StopForDestruction();
+            this.SmartDestroy();
+        }
+
         private void DestroySingletonGameObject()
         {
+            // An explicit clear can still own the hierarchy while only the component is retiring.
+            if (this == null || _destroyWithHierarchy)
+            {
+                return;
+            }
+
             foreach (
                 IRuntimeSingletonLifecycle singleton in GetComponentsInChildren<IRuntimeSingletonLifecycle>(
                     true
@@ -535,10 +687,16 @@ namespace WallstopStudios.UnityHelpers.Utils
             gameObject.Destroy();
         }
 
-        void IRuntimeSingletonLifecycle.MarkPendingDestruction()
+        private void StopForDestruction()
         {
             _isPendingDestruction = true;
             StopAllCoroutines();
+        }
+
+        void IRuntimeSingletonLifecycle.MarkPendingDestruction()
+        {
+            _destroyWithHierarchy = true;
+            StopForDestruction();
         }
     }
 }

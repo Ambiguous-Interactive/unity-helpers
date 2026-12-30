@@ -1494,6 +1494,678 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [UnityTest]
+        public IEnumerator ClearingOwnerDuringAwakeKeepsChildInRetiringHierarchy(
+            [Values(false, true)] bool duringPreserve
+        )
+        {
+            RuntimeCleanupSingleton owner = RuntimeCleanupSingleton.Instance;
+            GameObject root = Track(owner.gameObject);
+            GameObject child = Track(new GameObject(nameof(CallbackRuntimeSingleton)));
+            child.SetActive(false);
+            child.transform.SetParent(owner.transform);
+            CallbackRuntimeSingleton current = child.AddComponent<CallbackRuntimeSingleton>();
+            current.clearOwnerOnPreserve = duringPreserve;
+            int reports = 0;
+            Regex missing = new($"for field '{nameof(current.requiredRenderer)}'");
+            if (duringPreserve)
+            {
+                child.AddComponent<SpriteRenderer>();
+            }
+            else
+            {
+                ExpectWallstopLog(LogType.Error, missing);
+            }
+
+            bool previousLogging = WallstopStudiosLogger.IsGlobalLoggingEnabled();
+            WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
+            Application.logMessageReceived += ClearOwner;
+            try
+            {
+                child.SetActive(true);
+            }
+            finally
+            {
+                Application.logMessageReceived -= ClearOwner;
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(previousLogging);
+            }
+
+            if (!duringPreserve && !IsWallstopLogCompiledIn(LogType.Error))
+            {
+                Assert.AreEqual(0, reports);
+                Assert.AreSame(current, CallbackRuntimeSingleton.Instance);
+                Assert.AreSame(owner, RuntimeCleanupSingleton.Instance);
+                yield break;
+            }
+            Assert.AreEqual(duringPreserve ? 0 : 1, reports);
+            Assert.IsFalse(RuntimeCleanupSingleton.HasInstance);
+            Assert.IsFalse(CallbackRuntimeSingleton.HasInstance);
+            bool remainedWithOwner = child.transform.parent == owner.transform;
+            yield return WaitUntilDestroyed(root);
+            Assert.IsTrue(child == null, "The retired child survived its original owner.");
+            Assert.IsTrue(remainedWithOwner);
+            Assert.IsTrue(current == null);
+
+            void ClearOwner(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Error && missing.IsMatch(message))
+                {
+                    ++reports;
+                    RuntimeCleanupSingleton.ClearInstance();
+                }
+            }
+        }
+
+        [Test]
+        public void DestroyingTheSingletonDuringAssignmentLeavesNoCache()
+        {
+            GameObject child = Track(new GameObject(nameof(CallbackRuntimeSingleton)));
+            int reports = 0;
+            Regex missing = new($"for field '{nameof(CallbackRuntimeSingleton.requiredRenderer)}'");
+            ExpectWallstopLog(LogType.Error, missing);
+            bool previousLogging = WallstopStudiosLogger.IsGlobalLoggingEnabled();
+            WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
+            Application.logMessageReceived += RemoveRecipient;
+            try
+            {
+                child.AddComponent<CallbackRuntimeSingleton>();
+            }
+            finally
+            {
+                Application.logMessageReceived -= RemoveRecipient;
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(previousLogging);
+            }
+
+            if (!IsWallstopLogCompiledIn(LogType.Error))
+            {
+                Assert.AreEqual(0, reports);
+                Assert.IsTrue(CallbackRuntimeSingleton.HasInstance);
+                return;
+            }
+            Assert.AreEqual(1, reports);
+            Assert.IsTrue(child != null);
+            Assert.IsFalse(child.TryGetComponent<CallbackRuntimeSingleton>(out _));
+            Assert.IsFalse(CallbackRuntimeSingleton.HasInstance);
+            Assert.IsTrue(ReferenceEquals(CallbackRuntimeSingleton._instance, null));
+
+            void RemoveRecipient(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Error && missing.IsMatch(message))
+                {
+                    ++reports;
+                    CallbackRuntimeSingleton recipient =
+                        child.GetComponent<CallbackRuntimeSingleton>();
+                    Object.DestroyImmediate(recipient); // UNH-SUPPRESS: The callback must remove the component before Awake resumes.
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ClearingPrimaryDuringDuplicateReportKeepsSurvivor(
+            [Values(false, true)] bool readDuringCallback
+        )
+        {
+            RuntimeCleanupSingleton owner = RuntimeCleanupSingleton.Instance;
+            GameObject root = Track(owner.gameObject);
+            CustomStartSingleton primary = root.AddComponent<CustomStartSingleton>();
+            GameObject other = Track(new GameObject("Surviving singleton"));
+            CustomStartSingleton survivor = other.AddComponent<CustomStartSingleton>();
+            Assert.AreSame(primary, CustomStartSingleton.Instance);
+            Regex duplicate = new("Double singleton detected");
+            int reports = 0;
+            CustomStartSingleton selected = null;
+            LogAssert.Expect(LogType.Error, duplicate);
+            Application.logMessageReceived += ClearPrimary;
+            try
+            {
+                survivor.RunStartForTesting();
+            }
+            finally
+            {
+                Application.logMessageReceived -= ClearPrimary;
+            }
+
+            Assert.AreEqual(1, reports);
+            Assert.IsFalse(RuntimeCleanupSingleton.HasInstance);
+            if (readDuringCallback)
+            {
+                Assert.AreSame(survivor, selected);
+            }
+            yield return WaitUntilDestroyed(root);
+            Assert.IsTrue(other != null, "The only remaining singleton was destroyed.");
+            Assert.IsTrue(survivor != null);
+            Assert.AreSame(survivor, CustomStartSingleton.Instance);
+
+            void ClearPrimary(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Error && duplicate.IsMatch(message))
+                {
+                    ++reports;
+                    RuntimeCleanupSingleton.ClearInstance();
+                    if (readDuringCallback)
+                    {
+                        selected = CustomStartSingleton.Instance;
+                        if (selected != null)
+                        {
+                            Track(selected.gameObject);
+                        }
+                    }
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator StartingCopiesKeepOneOwnerAfterThePrimaryIsCleared(
+            [Values(false, true)] bool clearDuringReport,
+            [Values(0, 1, 2)] int nesting
+        )
+        {
+            RuntimeCleanupSingleton owner = RuntimeCleanupSingleton.Instance;
+            GameObject root = Track(owner.gameObject);
+            CustomStartSingleton primary = root.AddComponent<CustomStartSingleton>();
+            GameObject firstObject = Track(new GameObject("First copy"));
+            CustomStartSingleton first = firstObject.AddComponent<CustomStartSingleton>();
+            GameObject secondObject = Track(new GameObject("Second copy"));
+            CustomStartSingleton second = secondObject.AddComponent<CustomStartSingleton>();
+            GameObject branch = NewGameObject("Child of reporting copy");
+            branch.transform.SetParent(second.transform);
+            branch.transform.position = new Vector3(2f, -4f, 3f);
+            branch.transform.rotation = Quaternion.Euler(0f, 15f, 0f);
+            RuntimeCleanupPartnerSingleton partner =
+                branch.AddComponent<RuntimeCleanupPartnerSingleton>();
+            Vector3 position = new Vector3(-2f, 8f, 6f);
+            Quaternion rotation = Quaternion.Euler(15f, 35f, 60f);
+            first.transform.SetPositionAndRotation(position, rotation);
+            if (nesting == 1)
+            {
+                first.transform.SetParent(branch.transform);
+            }
+            Assert.AreSame(primary, CustomStartSingleton.Instance);
+            Assert.AreSame(partner, RuntimeCleanupPartnerSingleton.Instance);
+            Regex duplicate = new("Double singleton detected");
+            int reports = 0;
+            if (clearDuringReport)
+            {
+                LogAssert.Expect(LogType.Error, duplicate);
+            }
+            else
+            {
+                RuntimeCleanupSingleton.ClearInstance();
+            }
+
+            LogAssert.Expect(LogType.Error, duplicate);
+            Application.logMessageReceived += ClearPrimary;
+            try
+            {
+                first.RunStartForTesting();
+                second.RunStartForTesting();
+            }
+            finally
+            {
+                Application.logMessageReceived -= ClearPrimary;
+            }
+
+            Assert.AreEqual(clearDuringReport ? 2 : 1, reports);
+            Assert.IsTrue(CustomStartSingleton.TryGetInstance(out CustomStartSingleton survivor));
+            Assert.AreSame(first, survivor);
+            Assert.IsFalse(RuntimeCleanupPartnerSingleton.HasInstance);
+            Assert.IsTrue(first.transform.parent == null);
+            Assert.Less(Vector3.Distance(position, first.transform.position), 0.0001f);
+            Assert.Less(Quaternion.Angle(rotation, first.transform.rotation), 0.1f);
+            yield return WaitUntilDestroyed(root);
+            yield return WaitUntilDestroyed(secondObject);
+            Assert.IsTrue(root == null);
+            Assert.IsTrue(secondObject == null);
+            Assert.IsTrue(branch == null);
+            Assert.IsTrue(first != null);
+            Assert.IsTrue(CustomStartSingleton.TryGetInstance(out survivor));
+            Assert.AreSame(first, survivor);
+
+            void ClearPrimary(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Error && duplicate.IsMatch(message))
+                {
+                    ++reports;
+                    if (clearDuringReport && reports == 1)
+                    {
+                        RuntimeCleanupSingleton.ClearInstance();
+                    }
+                    else if (nesting == 2)
+                    {
+                        first.transform.SetParent(branch.transform);
+                    }
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator InactiveReporterCannotReturnAlongsideAReplacement(
+            [Values(false, true)] bool disableParent,
+            [Values(false, true)] bool duringDetach
+        )
+        {
+            RuntimeCleanupSingleton owner = RuntimeCleanupSingleton.Instance;
+            GameObject original = Track(owner.gameObject);
+            CustomStartSingleton primary = original.AddComponent<CustomStartSingleton>();
+            yield return null;
+            GameObject holder = NewGameObject("Reporter holder");
+            GameObject copy = NewGameObject("Reporting copy");
+            copy.SetActive(false);
+            copy.transform.SetParent(holder.transform);
+            CustomStartSingleton reporter = copy.AddComponent<CustomStartSingleton>();
+            reporter.stayInScene = true;
+            int starts = 0;
+            reporter.started = () => ++starts;
+            GameObject disabled = disableParent ? holder : copy;
+            if (duringDetach)
+            {
+                original.transform.SetParent(copy.transform);
+                primary.detached = RetirePrimary;
+            }
+            Regex duplicate = new("Double singleton detected");
+            LogAssert.Expect(LogType.Error, duplicate);
+            Application.logMessageReceived += OnReport;
+            try
+            {
+                // Let Unity consume Start. A manual call would give this copy another chance on enable.
+                copy.SetActive(true);
+                yield return null;
+            }
+            finally
+            {
+                Application.logMessageReceived -= OnReport;
+            }
+
+            Assert.AreEqual(1, starts);
+            Assert.IsFalse(copy.activeInHierarchy);
+            Assert.IsFalse(CustomStartSingleton.HasInstance);
+            CustomStartSingleton replacement = NewGameObject("Replacement")
+                .AddComponent<CustomStartSingleton>();
+            yield return null;
+            Assert.AreEqual(1, replacement.startCallCount);
+            disabled.SetActive(true);
+            yield return null;
+            Assert.IsTrue(copy.activeInHierarchy);
+            Assert.AreEqual(1, starts);
+            Assert.IsTrue(reporter == null);
+            Assert.IsTrue(CustomStartSingleton.TryGetInstance(out CustomStartSingleton kept));
+            Assert.AreSame(replacement, kept);
+
+            void OnReport(string message, string stackTrace, LogType type)
+            {
+                if (!duringDetach && type == LogType.Error && duplicate.IsMatch(message))
+                {
+                    RetirePrimary();
+                }
+            }
+
+            void RetirePrimary()
+            {
+                RuntimeCleanupSingleton.ClearInstance();
+                disabled.SetActive(false);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ClearingParentDuringAwakeDetachRetiresChild(
+            [Values(false, true)] bool replaceStartup
+        )
+        {
+            GameObject parent = NewGameObject("Owner");
+            parent.AddComponent<RuntimeCleanupSingleton>();
+            GameObject child = NewGameObject("Scene copy");
+            child.SetActive(false);
+            child.transform.SetParent(parent.transform);
+            CustomStartSingleton copy = child.AddComponent<CustomStartSingleton>();
+            int calls = 0;
+            copy.beforeParentChange = ClearParent;
+
+            if (replaceStartup)
+            {
+                RuntimeSingletonRegistry.StartPlaySession();
+                try
+                {
+                    parent.AddComponent<CustomStartSingleton>();
+                    RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                    child.SetActive(true);
+                }
+                finally
+                {
+                    RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                    RuntimeSingletonRegistry.EndFirstSceneLoad();
+                }
+            }
+            else
+            {
+                child.SetActive(true);
+            }
+
+            Assert.AreEqual(1, calls);
+            Assert.IsFalse(CustomStartSingleton.HasInstance);
+            yield return WaitUntilDestroyed(parent);
+            Assert.IsTrue(parent == null);
+            Assert.IsTrue(child == null);
+
+            void ClearParent()
+            {
+                ++calls;
+                RuntimeCleanupSingleton.ClearInstance();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ClearingDuplicateDuringDetachRetiresSelectedChild()
+        {
+            GameObject parent = NewGameObject("Reporting copy");
+            parent.AddComponent<RuntimeCleanupSingleton>();
+            GameObject child = NewGameObject("Selected copy");
+            CustomStartSingleton selected = child.AddComponent<CustomStartSingleton>();
+            child.transform.SetParent(parent.transform);
+            selected.beforeParentChange = RuntimeCleanupSingleton.ClearInstance;
+            CustomStartSingleton duplicate = parent.AddComponent<CustomStartSingleton>();
+            LogAssert.Expect(LogType.Error, new Regex("Double singleton detected"));
+
+            duplicate.RunStartForTesting();
+
+            Assert.IsFalse(CustomStartSingleton.HasInstance);
+            yield return WaitUntilDestroyed(parent);
+            Assert.IsTrue(parent == null);
+            Assert.IsTrue(child == null);
+        }
+
+        [UnityTest]
+        public IEnumerator LookupDuringSceneCopyAssignmentCountsOneInitialization(
+            [Values(false, true)] bool useTryGet
+        )
+        {
+            GameObject startup = NewGameObject("Startup");
+            startup.AddComponent<SpriteRenderer>();
+            GameObject scene = NewGameObject("First scene");
+            Regex missing = new($"for field '{nameof(CallbackRuntimeSingleton.requiredRenderer)}'");
+            CallbackRuntimeSingleton observed = null;
+            CallbackRuntimeSingleton copy;
+            int reports = 0;
+            bool previousLogging = WallstopStudiosLogger.IsGlobalLoggingEnabled();
+            RuntimeSingletonRegistry.StartPlaySession();
+            try
+            {
+                startup.AddComponent<CallbackRuntimeSingleton>();
+                RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
+                ExpectWallstopLog(LogType.Error, missing);
+                Application.logMessageReceived += ReadDuringAssignment;
+                copy = scene.AddComponent<CallbackRuntimeSingleton>();
+            }
+            finally
+            {
+                Application.logMessageReceived -= ReadDuringAssignment;
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(previousLogging);
+                RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                RuntimeSingletonRegistry.EndFirstSceneLoad();
+            }
+
+            if (IsWallstopLogCompiledIn(LogType.Error))
+            {
+                Assert.AreEqual(1, reports);
+                Assert.AreSame(copy, observed);
+            }
+            else
+            {
+                Assert.AreEqual(0, reports);
+            }
+            yield return WaitUntilDestroyed(startup);
+            Assert.IsTrue(startup == null);
+            Assert.AreSame(copy, CallbackRuntimeSingleton.Instance);
+            Assert.AreEqual(1, CallbackRuntimeSingleton.InitializeCount);
+
+            void ReadDuringAssignment(string message, string stackTrace, LogType type)
+            {
+                if (type == LogType.Error && missing.IsMatch(message))
+                {
+                    ++reports;
+                    if (useTryGet)
+                    {
+                        CallbackRuntimeSingleton.TryGetInstance(out observed);
+                    }
+                    else
+                    {
+                        observed = CallbackRuntimeSingleton.Instance;
+                    }
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator StartupSurvivesWhenTheSceneCopyLosesItsOwnerDuringDetachment(
+            [Values(false, true)] bool readDuringCallback
+        )
+        {
+            GameObject parent = NewGameObject("Startup");
+            GameObject child = NewGameObject("First scene");
+            child.SetActive(false);
+            child.transform.SetParent(parent.transform);
+            child.AddComponent<RuntimeCleanupSingleton>();
+            CustomStartSingleton copy = child.AddComponent<CustomStartSingleton>();
+            CustomStartSingleton observed = null;
+            int detachments = 0;
+            copy.detached = RetireSceneCopy;
+            CustomStartSingleton startup;
+            RuntimeSingletonRegistry.StartPlaySession();
+            try
+            {
+                startup = parent.AddComponent<CustomStartSingleton>();
+                RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                child.SetActive(true);
+            }
+            finally
+            {
+                RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                RuntimeSingletonRegistry.EndFirstSceneLoad();
+            }
+
+            Assert.AreEqual(1, detachments);
+            if (readDuringCallback)
+            {
+                Assert.AreSame(startup, observed);
+            }
+            Assert.IsTrue(CustomStartSingleton.TryGetInstance(out CustomStartSingleton kept));
+            Assert.AreSame(startup, kept);
+            yield return WaitUntilDestroyed(child);
+            Assert.IsTrue(child == null);
+            Assert.IsTrue(startup != null);
+            Assert.IsTrue(CustomStartSingleton.TryGetInstance(out kept));
+            Assert.AreSame(startup, kept);
+            Assert.AreEqual(1, CustomStartSingleton.InitializeCount);
+
+            void RetireSceneCopy()
+            {
+                ++detachments;
+                RuntimeCleanupSingleton.ClearInstance();
+                if (readDuringCallback)
+                {
+                    observed = CustomStartSingleton.Instance;
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ReattachingTheSelectedCopyRetiresOnlyTheLosingComponent(
+            [Values(false, true)] bool duringStartup,
+            [Values(false, true)] bool preserve,
+            [Values(false, true)] bool clearImmediately
+        )
+        {
+            Scene origin = CreateTempScene("Singleton origin", setActive: false, additive: true);
+            GameObject parent = NewGameObject("Losing parent");
+            SceneManager.MoveGameObjectToScene(parent, origin);
+            GameObject child = NewGameObject("Selected copy");
+            child.SetActive(false);
+            CustomStartSingleton selected = child.AddComponent<CustomStartSingleton>();
+            selected.stayInScene = !preserve;
+            child.transform.SetParent(parent.transform);
+            int detachments = 0;
+            CustomStartSingleton losing;
+            if (duringStartup)
+            {
+                RuntimeSingletonRegistry.StartPlaySession();
+                try
+                {
+                    losing = parent.AddComponent<CustomStartSingleton>();
+                    RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                    selected.detached = Reattach;
+                    child.SetActive(true);
+                }
+                finally
+                {
+                    RuntimeSingletonRegistry.BeginFirstSceneLoad();
+                    RuntimeSingletonRegistry.EndFirstSceneLoad();
+                }
+            }
+            else
+            {
+                child.SetActive(true);
+                child.transform.SetParent(parent.transform);
+                selected.detached = Reattach;
+                losing = parent.AddComponent<CustomStartSingleton>();
+                LogAssert.Expect(LogType.Error, new Regex("Double singleton detected"));
+                losing.RunStartForTesting();
+            }
+
+            Assert.AreEqual(1, detachments);
+            Assert.IsTrue(CustomStartSingleton.TryGetInstance(out CustomStartSingleton kept));
+            Assert.AreSame(selected, kept);
+            if (clearImmediately)
+            {
+                CustomStartSingleton.ClearInstance();
+                Assert.IsFalse(CustomStartSingleton.HasInstance);
+            }
+
+            yield return WaitUntilDestroyed(losing);
+            Assert.IsTrue(losing == null);
+            yield return SceneManager.UnloadSceneAsync(origin);
+            Assert.IsFalse(origin.isLoaded);
+            Assert.AreEqual(1, detachments);
+            if (clearImmediately)
+            {
+                Assert.IsTrue(child == null);
+                Assert.IsTrue(parent == null);
+                yield break;
+            }
+
+            Assert.IsTrue(parent != null);
+            Assert.IsTrue(selected != null);
+            Assert.AreEqual("DontDestroyOnLoad", parent.scene.name);
+            Assert.AreEqual(parent.scene, child.scene);
+            Assert.AreSame(parent.transform, selected.transform.parent);
+            Assert.IsTrue(CustomStartSingleton.TryGetInstance(out kept));
+            Assert.AreSame(selected, kept);
+
+            void Reattach()
+            {
+                ++detachments;
+                if (detachments == 1)
+                {
+                    child.transform.SetParent(parent.transform);
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator DetachmentRechecksTheNewOwnerBeforeCleanup(
+            [Values(false, true)] bool selectAnotherChild
+        )
+        {
+            RuntimeCleanupSingleton owner = RuntimeCleanupSingleton.Instance;
+            GameObject original = Track(owner.gameObject);
+            CustomStartSingleton first = original.AddComponent<CustomStartSingleton>();
+            GameObject parent = NewGameObject("Reporting parent");
+            CustomStartSingleton reporter = parent.AddComponent<CustomStartSingleton>();
+            original.transform.SetParent(parent.transform);
+            GameObject child = NewGameObject("Replacement");
+            child.SetActive(false);
+            child.transform.SetParent(parent.transform);
+            CustomStartSingleton replacement = child.AddComponent<CustomStartSingleton>();
+            replacement.stayInScene = true;
+            int detachments = 0;
+            first.detached = ClearOriginal;
+            LogAssert.Expect(LogType.Error, new Regex("Double singleton detected"));
+
+            reporter.RunStartForTesting();
+
+            Assert.AreEqual(1, detachments);
+            CustomStartSingleton expected = selectAnotherChild ? replacement : reporter;
+            Assert.IsTrue(CustomStartSingleton.TryGetInstance(out CustomStartSingleton kept));
+            Assert.AreSame(expected, kept);
+            yield return WaitUntilDestroyed(original);
+            if (selectAnotherChild)
+            {
+                yield return WaitUntilDestroyed(reporter);
+                Assert.IsTrue(reporter == null);
+                Assert.AreSame(parent.transform, replacement.transform.parent);
+            }
+
+            Assert.IsTrue(original == null);
+            Assert.IsTrue(parent != null);
+            Assert.IsTrue(expected != null);
+            Assert.IsTrue(CustomStartSingleton.TryGetInstance(out kept));
+            Assert.AreSame(expected, kept);
+
+            void ClearOriginal()
+            {
+                ++detachments;
+                RuntimeCleanupSingleton.ClearInstance();
+                if (selectAnotherChild)
+                {
+                    child.SetActive(true);
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RemovingTheReportingComponentKeepsItsGameObject(
+            [Values(false, true)] bool duringDetach
+        )
+        {
+            CustomStartSingleton primary = CustomStartSingleton.Instance;
+            Track(primary.gameObject);
+            GameObject copy = Track(new GameObject("Reporting copy"));
+            CustomStartSingleton reporter = copy.AddComponent<CustomStartSingleton>();
+            if (duringDetach)
+            {
+                primary.transform.SetParent(reporter.transform);
+                primary.detached = RemoveReporter;
+            }
+            Regex duplicate = new("Double singleton detected");
+            LogAssert.Expect(LogType.Error, duplicate);
+            Application.logMessageReceived += OnReport;
+            try
+            {
+                reporter.RunStartForTesting();
+            }
+            finally
+            {
+                Application.logMessageReceived -= OnReport;
+            }
+
+            Assert.IsTrue(reporter == null);
+            yield return null;
+            Assert.IsTrue(copy != null);
+            Assert.AreSame(primary, CustomStartSingleton.Instance);
+
+            void OnReport(string message, string stackTrace, LogType type)
+            {
+                if (!duringDetach && type == LogType.Error && duplicate.IsMatch(message))
+                {
+                    RemoveReporter();
+                }
+            }
+
+            void RemoveReporter()
+            {
+                Object.DestroyImmediate(reporter); // UNH-SUPPRESS: Remove only the component before its Start resumes.
+            }
+        }
+
+        [UnityTest]
         public IEnumerator RemainingDuplicateSurvivesWhenItsPrimaryHierarchyIsPendingDestruction()
         {
             RuntimeCleanupSingleton owner = RuntimeCleanupSingleton.Instance;
