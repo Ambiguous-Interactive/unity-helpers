@@ -1897,11 +1897,18 @@ When a menu loads a level additively, the menu can remain the active scene. A ne
 created there disappears when the menu closes. To keep it with the level, use the level's
 scene when you clone a prefab or move an existing root into its owner's scene.
 
+Import `WallstopStudios.UnityHelpers.Core.Helper.Scenes` where you want these extensions.
+The general `Core.Helper` import alone leaves your project's scene helpers in scope.
+If a file needs both implementations of `KeepInSceneOf`, give the package class an alias
+instead of importing its namespace. Use
+`using PackageScenes = WallstopStudios.UnityHelpers.Core.Helper.Scenes.SceneOwnership;`
+and call `PackageScenes.KeepInSceneOf(existing, gameObject)`.
+
 <!-- doc-sample: compiles -->
 
 ```csharp
 using UnityEngine;
-using WallstopStudios.UnityHelpers.Core.Helper;
+using WallstopStudios.UnityHelpers.Core.Helper.Scenes;
 
 public sealed class LevelSpawner : MonoBehaviour
 {

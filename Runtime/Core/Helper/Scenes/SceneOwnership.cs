@@ -5,7 +5,7 @@
 #define UNH_HAS_INSTANTIATE_PARAMETERS
 #endif
 
-namespace WallstopStudios.UnityHelpers.Core.Helper
+namespace WallstopStudios.UnityHelpers.Core.Helper.Scenes
 {
     using Extension;
     using UnityEngine;
