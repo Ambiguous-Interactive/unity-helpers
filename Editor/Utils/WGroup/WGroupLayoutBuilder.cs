@@ -443,7 +443,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WGroup
             {
                 HashSet<string> directPaths =
                     hasRepeatedSharedFields && 0 < definition.ChildGroups.Count
-                        ? contextsByName[definition.Name].TakeDirectPaths(definition)
+                        ? contextsInDeclarationOrder[definition.DeclarationOrder]
+                            .TakeDirectPaths(definition)
                         : null;
                 definition.BuildContent(directPaths);
             }
