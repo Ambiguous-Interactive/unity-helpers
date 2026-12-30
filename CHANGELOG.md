@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix missing or repeated fields in [nested WGroup sections](./docs/features/inspector/inspector-grouping-attributes.md#nested-groups) with inherited fields, repeated declarations or a shared first field. Group boxes no longer dim labels and controls ([#1886](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1886)).
+- Fix the Inspector keeping old [WGroup defaults](./docs/features/inspector/inspector-settings.md#wgroup-settings) after you change which fields to include or whether groups start collapsed. Foldouts you opened or closed keep their state ([#1888](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1888)).
 - Fix [inconsistent sorting of Unity object names](./docs/features/utilities/math-and-extensions.md#sort-unity-objects-by-name) when text and numbered names mix. `SortByName()` also places null and destroyed entries before live objects, including reloaded assets ([#1887](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1887)).
 - Fix [`RuntimeSingleton<T>`](./docs/features/utilities/singletons.md#runtime-singleton) throwing `NullReferenceException` on worker threads when the main thread clears the cache ([#1842](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1842)).
 - Fix [relational component assignment](./docs/features/relational-components/relational-components.md#common-options-all-attributes) losing a reference restored by an error callback or throwing when the callback destroys the owner ([#1878](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1878)).

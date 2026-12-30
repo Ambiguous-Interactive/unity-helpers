@@ -853,7 +853,9 @@ public float acceleration;
 
 ### Nested Groups
 
-**Unity Helpers:**
+For Odin `[TabGroup]`, use one [nested WGroup](../features/inspector/inspector-grouping-attributes.md#nested-groups)
+per section with `collapsible: true`. Each section opens independently. Unity Helpers has no tab bar
+or single active tab, so several sections can stay open at once.
 
 <!-- doc-sample: compiles -->
 
@@ -861,7 +863,7 @@ public float acceleration;
 [WGroup("Character", displayName: "Character Settings")]
 public string characterName;
 
-[WGroup("Stats", parentGroup: "Character")]
+[WGroup("Stats", parentGroup: "Character", collapsible: true)]
 public int health;
 public int mana;
 ```

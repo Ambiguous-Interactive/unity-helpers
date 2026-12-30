@@ -284,20 +284,30 @@ private int CustomHistory() => Random.Range(1, 100);
 
 ## WGroup Settings
 
+The Inspector applies new defaults on the next repaint, even when you keep the same objects
+selected. An explicit `autoIncludeCount` or `CollapseBehavior` still takes precedence. If you
+open or close a foldout yourself, that Inspector keeps your choice for the object.
+
+### WGroupAutoIncludeMode
+
+**Include Mode** controls how many following fields join a group that uses the project default.
+**Infinite** (the default) continues until the group ends. **Finite** uses **Include Count**.
+**None** groups only fields you mark explicitly.
+
 ### WGroupAutoIncludeRowCount
 
 - **Default:** 4
 - **Range:** 0 - 32
 - **Applies to:** `[WGroup]` attributes using `UseGlobalAutoInclude`
 
-**Description:** Default number of fields to auto-include in a WGroup.
+**Include Count** sets the number of extra fields to include in **Finite** mode.
 
 **Usage:**
 
 <!-- doc-sample: compiles -->
 
 ```csharp
-// Uses WGroupAutoIncludeRowCount (default: 4)
+// In Finite mode, the default Include Count allows four extra fields.
 [WGroup("stats", "Stats")]
 public int strength;           // Field 1: in group
 public int agility;            // Field 2: in group (auto-included)
@@ -317,7 +327,7 @@ public float mana;             // Field 2: in group (last field)
 - **Default:** true
 - **Applies to:** `[WGroup]` with `collapsible: true` when `startCollapsed` is omitted
 
-**Description:** Controls the initial foldout state for collapsible WGroups. Disable this to have collapsible groups start expanded unless the attribute explicitly passes `startCollapsed: true`.
+**Start Collapsed** controls the initial foldout state for collapsible WGroups. Disable it to start expanded unless the attribute specifies `startCollapsed: true` or `ForceCollapsed`.
 
 > Projects can still override per group via the `startCollapsed` constructor argument or the `CollapseBehavior` named argument:
 >

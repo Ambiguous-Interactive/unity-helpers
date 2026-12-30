@@ -63,7 +63,7 @@ public class CharacterStatsWGroup : MonoBehaviour
 )]
 ```
 
-> 💡 Use the optional `CollapseBehavior` named argument (or `startCollapsed: true`) to override the project-wide default configured under **Project Settings ▸ Wallstop Studios ▸ Unity Helpers ▸ Start WGroups Collapsed**. Example:
+> 💡 Use the optional `CollapseBehavior` named argument (or `startCollapsed: true`) to override the project-wide default configured under **Project Settings ▸ Wallstop Studios ▸ Unity Helpers ▸ Start Collapsed**.
 >
 > ```csharp
 > [WGroup(
@@ -116,7 +116,7 @@ public int outsideGroup;   // NOT in group (comes after WGroupEnd)
 <!-- doc-sample: compiles -->
 
 ```csharp
-// Uses WGroupAutoIncludeRowCount from ProjectSettings/UnityHelpersSettings.asset (default: 4)
+// The project default is Infinite. Finite mode uses Include Count.
 [WGroup("stats", "Stats")]  // autoIncludeCount defaults to UseGlobalAutoInclude
 public int strength;        // Field 1: in group
 public int intelligence;    // Field 2: in group (auto-included)
@@ -214,7 +214,18 @@ public class HealthExample : MonoBehaviour
 
 ### Nested Groups
 
-Use the `parentGroup` parameter to nest one group inside another. Nested groups render visually inside their parent's box, with accumulated indentation and padding.
+Set `parentGroup` to place a group inside its parent's box. Declare the parent first or on the same field.
+Unity lists serialized base fields first, so a derived class can add a child to a group on its base class.
+Labels and controls keep their colors at every nesting level.
+
+A child that starts on a later field uses one of its parent's auto-include slots. Siblings that start
+together share one slot. If the field also declares the parent, that declaration resets the parent's
+count for the fields that follow.
+
+Repeating a child declaration keeps later fields inside that child, even if they also repeat its parent
+or grandparent. Collapsing the child hides those rows. If two siblings start on the same field, both
+appear in declaration order and each shows that field. Use a separate starting field for each sibling
+to show a field only once.
 
 <!-- doc-sample: compiles -->
 
@@ -231,9 +242,9 @@ public class NestedGroupExample : MonoBehaviour
     public int level;                 // In inner group (nested in outer)
     public int experience;            // In inner group (auto-included)
 
-    [WGroupEnd("inner")]              // faction IS included in BOTH groups
-    [WGroupEnd("outer")]              // Then both groups close
-    public string faction;            // In inner AND outer groups (last field)
+    [WGroupEnd("inner")]
+    [WGroupEnd("outer")]
+    public string faction;            // Last field inside Stats. Both groups close here.
 }
 ```
 
@@ -260,10 +271,10 @@ public string field2;           // In level2 (nested in level1)
 
 [WGroup("level3", "Level 3", parentGroup: "level2")]
 public string field3;           // In level3 (nested in level2 → level1)
-[WGroupEnd("level3")]           // field4 IS included in all three groups
-[WGroupEnd("level2")]           // Then all groups close in order
+[WGroupEnd("level3")]
+[WGroupEnd("level2")]
 [WGroupEnd("level1")]
-public string field4;           // In level3, level2, AND level1 (last field)
+public string field4;           // Last field inside Level 3. All groups close here.
 ```
 
 **Sibling Nested Groups:**
@@ -277,13 +288,13 @@ public string parentField;      // In parent group
 [WGroup("child1", "Child 1", parentGroup: "parent")]
 public string child1Field;      // In child1 (nested in parent)
 
-[WGroupEnd("child1")]           // child2Field starts NEW group, so closes child1 first
+[WGroupEnd("child1")]
 [WGroup("child2", "Child 2", parentGroup: "parent")]
 public string child2Field;      // In child2 (nested in parent)
 
-[WGroupEnd("child2")]           // afterParent IS included in child2 AND parent
-[WGroupEnd("parent")]           // Then both groups close
-public string afterParent;      // In child2 AND parent groups (last field)
+[WGroupEnd("child2")]
+[WGroupEnd("parent")]
+public string afterParent;      // Last field inside Child 2. Both groups close here.
 ```
 
 **Important Notes:**
@@ -325,9 +336,9 @@ public int outerField;          // In outer
 [WGroup("inner", "Inner", parentGroup: "outer")]
 public int innerField;          // In inner (nested in outer)
 
-[WGroupEnd("inner")]            // lastField IS included in both groups
-[WGroupEnd("outer")]            // Then both groups close
-public int lastField;           // In inner AND outer (last field)
+[WGroupEnd("inner")]
+[WGroupEnd("outer")]
+public int lastField;           // Last field inside Inner. Both groups close here.
 ```
 
 #### 3. Close All Active Groups
@@ -417,10 +428,15 @@ All grouping attributes respect project-wide settings defined in `UnityHelpersSe
 
 **Settings:**
 
-- `WGroupAutoIncludeRowCount` (default: 4) - Default fields to auto-include
-- `WGroupStartCollapsed` (default: true) - Whether collapsible groups start collapsed
+- **Include Mode** defaults to **Infinite**. Choose **None** to group only marked fields or **Finite** to limit the number of extra fields.
+- **Include Count** defaults to 4 extra fields in **Finite** mode.
+- **Start Collapsed** is on by default for collapsible groups.
 - `WGroupFoldoutTweenEnabled` (default: true) - Enable expand/collapse animations
 - `WGroupFoldoutSpeed` (default: 2.0, range: 2-12) - Animation speed
+
+When you change the [WGroup defaults](./inspector-settings.md#wgroup-settings), the Inspector
+updates on its next repaint. Explicit attribute settings still apply. Any foldouts you opened
+or closed in that Inspector keep their state for the selected object.
 
 ![UnityHelpersSettings asset showing WGroup configuration section](../../images/inspector/wgroup-settings.png)
 
@@ -653,14 +669,14 @@ public class AIController : MonoBehaviour
     public float sightRange = 10f;         // In detection (nested in outer)
 
     [WGroupEnd("detection")]               // hearingRange IS included, then detection closes
-    public float hearingRange = 5f;        // In detection (last) AND outer (auto-included)
+    public float hearingRange = 5f;        // Last field inside Detection
 
     [WGroup("behavior", "Behavior", parentGroup: "outer")]
     public float aggressionLevel = 0.5f;   // In behavior (nested in outer)
 
-    [WGroupEnd("behavior")]                // retreatThreshold IS included in both
-    [WGroupEnd("outer")]                   // Then both groups close
-    public float retreatThreshold = 0.2f;  // In behavior (last) AND outer (last)
+    [WGroupEnd("behavior")]
+    [WGroupEnd("outer")]
+    public float retreatThreshold = 0.2f;  // Last field inside Behavior. Both groups close here.
 }
 ```
 
