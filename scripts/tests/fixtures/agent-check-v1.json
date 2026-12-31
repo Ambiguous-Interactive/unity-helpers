@@ -390,7 +390,10 @@
             "reason": "ordinary C#"
           }
         ],
-        "commands": [["npm", "run", "typecheck:iterate", "--", "runtime"]],
+        "commands": [
+          ["npm", "run", "typecheck:iterate", "--", "runtime"],
+          ["node", "scripts/run-contract-tests.js", "--only", "create-unitypackage"]
+        ],
         "nativeExecution": "not performed by this runner; use the real Unity fixture runner or CI",
         "omitted": [
           "unaffected checks",
@@ -472,7 +475,10 @@
             "reason": "compatibility-sensitive or unknown input"
           }
         ],
-        "commands": [["npm", "run", "typecheck:iterate", "--", "runtime"]],
+        "commands": [
+          ["npm", "run", "typecheck:iterate", "--", "runtime"],
+          ["node", "scripts/run-contract-tests.js", "--only", "create-unitypackage"]
+        ],
         "nativeExecution": "not performed by this runner; use the real Unity fixture runner or CI",
         "omitted": [
           "unaffected checks",
@@ -561,7 +567,10 @@
             "reason": "compatibility-sensitive or unknown input"
           }
         ],
-        "commands": [["npm", "run", "typecheck:iterate", "--", "integrations"]],
+        "commands": [
+          ["npm", "run", "typecheck:iterate", "--", "integrations"],
+          ["node", "scripts/run-contract-tests.js", "--only", "create-unitypackage"]
+        ],
         "nativeExecution": "not performed by this runner; use the real Unity fixture runner or CI",
         "omitted": [
           "unaffected checks",
@@ -892,7 +901,10 @@
             "reason": "compatibility-sensitive or unknown input"
           }
         ],
-        "commands": [["npm", "run", "typecheck:unity"]],
+        "commands": [
+          ["npm", "run", "typecheck:unity"],
+          ["node", "scripts/run-contract-tests.js", "--only", "create-unitypackage"]
+        ],
         "nativeExecution": "not performed by this runner; use the real Unity fixture runner or CI",
         "omitted": [
           "unaffected checks",
