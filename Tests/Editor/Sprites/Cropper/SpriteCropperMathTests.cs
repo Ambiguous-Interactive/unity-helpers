@@ -329,6 +329,168 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.That(crop.NewPivot.y, Is.EqualTo(8f / 13f).Within(1e-3f), "pivot y");
         }
 
+        [TestCase(1, 4, 4)]
+        [TestCase(3, 4, 4)]
+        [TestCase(4, 4, 4)]
+        [TestCase(5, 8, 8)]
+        [TestCase(255, 256, 256)]
+        [TestCase(256, 256, 256)]
+        [TestCase(257, 260, 512)]
+        public void CanvasSizingRoundsEachSideAfterPadding(int side, int blockSize, int powerSize)
+        {
+            Color32[] pixels = OpaqueRect(side, side, 0, 0, side, side);
+            Vector2 pivot = new(-2.5f, 1.5f);
+            foreach (bool mipmaps in new[] { false, true })
+            {
+                Assert.AreEqual(
+                    side,
+                    SpriteCanvasAPI.RoundSide(side, SpriteCanvasSize.Exact, mipmaps)
+                );
+                Assert.AreEqual(
+                    blockSize,
+                    SpriteCanvasAPI.RoundSide(side, SpriteCanvasSize.BlockAligned, mipmaps)
+                );
+                Assert.AreEqual(
+                    powerSize,
+                    SpriteCanvasAPI.RoundSide(side, SpriteCanvasSize.PowerOfTwo, mipmaps)
+                );
+                SpriteCropper.CropComputation crop = SpriteCropper.ComputeCrop(
+                    pixels,
+                    side,
+                    side,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0f,
+                    pivot,
+                    true,
+                    SpriteCanvasSize.Automatic,
+                    mipmaps
+                );
+                int expected = mipmaps ? powerSize : blockSize;
+                Assert.AreEqual(expected, crop.CropWidth);
+                Assert.AreEqual(expected, crop.CropHeight);
+                Assert.AreEqual(side == expected, crop.ShouldSkipNoChange);
+                Assert.AreEqual(pivot.x * side, crop.NewPivot.x * expected, 0.0001f);
+                Assert.AreEqual(pivot.y * side, crop.NewPivot.y * expected, 0.0001f);
+            }
+        }
+
+        [Test]
+        public void AutomaticCanvasAddsOnlyClearTexelsAboveAndToTheRight()
+        {
+            Color32[] source = OpaqueRect(15, 15, 3, 4, 7, 6);
+            source[8 * 15 + 11] = new Color32(1, 2, 3, 1);
+            source[12 * 15 + 6] = new Color32(1, 2, 3, 2);
+            SpriteCropper.CropComputation crop = SpriteCropper.ComputeCrop(
+                source,
+                15,
+                15,
+                2,
+                1,
+                1,
+                2,
+                SpriteCropper.AlphaThreshold,
+                new Vector2(0.5f, 0.5f),
+                true,
+                SpriteCanvasSize.Automatic,
+                false
+            );
+            Assert.AreEqual(12, crop.CropWidth);
+            Assert.AreEqual(12, crop.CropHeight);
+            Assert.AreEqual(1, crop.VisibleMinX);
+            Assert.AreEqual(2, crop.VisibleMinY);
+            Assert.AreEqual(6.5f, crop.NewPivot.x * 12f, 0.0001f);
+            Assert.AreEqual(5.5f, crop.NewPivot.y * 12f, 0.0001f);
+            Color32[] pixels = OpaqueRect(12, 12, 0, 0, 12, 12);
+            SpriteCropper.CopyCropPixels(
+                source,
+                15,
+                15,
+                crop.VisibleMinX,
+                crop.VisibleMinY,
+                crop.VisibleMaxX,
+                crop.VisibleMaxY,
+                crop.CropWidth,
+                crop.CropHeight,
+                pixels
+            );
+            CollectionAssert.AreEqual(OpaqueRect(12, 12, 2, 2, 7, 6), pixels);
+        }
+
+        [Test]
+        public void AutomaticCanvasHonorsEmptyAndAlreadyAlignedSprites()
+        {
+            Color32[] empty = new Color32[6 * 9];
+            foreach (bool onlyNecessary in new[] { false, true })
+            {
+                SpriteCropper.CropComputation crop = SpriteCropper.ComputeCrop(
+                    empty,
+                    6,
+                    9,
+                    1,
+                    2,
+                    3,
+                    4,
+                    0f,
+                    Vector2.zero,
+                    onlyNecessary,
+                    SpriteCanvasSize.Automatic,
+                    true
+                );
+                Assert.IsFalse(crop.HasVisible);
+                Assert.AreEqual(onlyNecessary, crop.ShouldSkipNoChange);
+                Assert.AreEqual(4, crop.CropWidth);
+                Assert.AreEqual(4, crop.CropHeight);
+                Assert.AreEqual(new Vector2(0.5f, 0.5f), crop.NewPivot);
+            }
+
+            Color32[] padded = OpaqueRect(12, 8, 0, 0, 10, 7);
+            SpriteCropper.CropComputation repeated = SpriteCropper.ComputeCrop(
+                padded,
+                12,
+                8,
+                0,
+                0,
+                0,
+                0,
+                0f,
+                Vector2.zero,
+                true,
+                SpriteCanvasSize.Automatic,
+                false
+            );
+            Assert.IsTrue(repeated.ShouldSkipNoChange);
+            SpriteCropper.CropComputation mipmaps = SpriteCropper.ComputeCrop(
+                padded,
+                12,
+                8,
+                0,
+                0,
+                0,
+                0,
+                0f,
+                Vector2.zero,
+                true,
+                SpriteCanvasSize.Automatic,
+                true
+            );
+            Assert.IsFalse(mipmaps.ShouldSkipNoChange);
+            Assert.AreEqual(16, mipmaps.CropWidth);
+            Assert.AreEqual(8, mipmaps.CropHeight);
+        }
+
+        [TestCase(0)]
+        [TestCase(-1)]
+        [TestCase(16_385)]
+        [TestCase(int.MaxValue)]
+        public void InvalidSidesCannotWrapToValidCanvasSizes(int side)
+        {
+            Assert.AreEqual(0, SpriteCanvasAPI.RoundSide(side, SpriteCanvasSize.Automatic, false));
+            Assert.AreEqual(0, SpriteCanvasAPI.RoundSide(side, SpriteCanvasSize.Automatic, true));
+        }
+
         [Test]
         public void FullyTransparentImageProducesOneByOneCenterPivot()
         {
