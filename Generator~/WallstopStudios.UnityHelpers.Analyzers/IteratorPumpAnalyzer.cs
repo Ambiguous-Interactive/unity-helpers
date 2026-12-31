@@ -306,8 +306,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
             // Record the current object at each assignment so a later write cannot move an alias.
             Dictionary<object, Dictionary<ISymbol, object>> values = new();
-            Stack<(IOperation Write, object Owner, ISymbol Symbol, bool Advances)> pendingWrites =
-                null;
+            Dictionary<IArrayInitializerOperation, int> positions = null;
+            Stack<(
+                IOperation Boundary,
+                IOperation Value,
+                object Owner,
+                ISymbol Symbol,
+                bool Advances
+            )> pendingWrites = null;
             // A step on a reference assignment uses the object produced when that write completes.
             IOperation receiver = Receiver(step.Instance);
             IFieldSymbol stepField = (receiver as IFieldReferenceOperation)?.Field;
@@ -358,14 +364,20 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     context.CancellationToken.ThrowIfCancellationRequested();
                     if (
                         scope.Syntax.Span.End <= candidate.Syntax.SpanStart
-                        || candidate
-                            is not (
-                                IVariableDeclaratorOperation
-                                or ISimpleAssignmentOperation
-                                or IArgumentOperation { Parameter: { RefKind: RefKind.Out } }
-                                or IPropertyReferenceOperation
-                                or IInvocationOperation
-                            )
+                        || (
+                            candidate.Parent is not IArrayInitializerOperation
+                            && candidate
+                                is not (
+                                    IVariableDeclaratorOperation
+                                    or ISimpleAssignmentOperation
+                                    or IArgumentOperation
+                                    {
+                                        Parameter: { RefKind: RefKind.Out or RefKind.Ref }
+                                    }
+                                    or IPropertyReferenceOperation
+                                    or IInvocationOperation
+                                )
+                        )
                         || IsExcluded(candidate, body, excluded)
                     )
                     {
@@ -380,6 +392,33 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         stepField,
                         context.CancellationToken
                     );
+                    // Snapshot each initializer value after its own side effects and before the
+                    // next element can reassign it. Nested arrays have separate positions.
+                    if (
+                        candidate.Parent is IArrayInitializerOperation initializer
+                        && initializer.Parent
+                            is IArrayCreationOperation
+                            {
+                                Type: IArrayTypeSymbol { Rank: 1, BaseType: { } arrayType }
+                            } array
+                    )
+                    {
+                        positions ??= new();
+                        int index = positions.TryGetValue(initializer, out int nextIndex)
+                            ? nextIndex
+                            : 0;
+                        if (index + 1 == initializer.ElementValues.Length)
+                        {
+                            positions.Remove(initializer);
+                        }
+                        else
+                        {
+                            positions[initializer] = index + 1;
+                        }
+                        object slot = ArraySlot(array, arrayType, index, values);
+                        pendingWrites ??= new();
+                        pendingWrites.Push((candidate, candidate, slot, arrayType, false));
+                    }
                     if (
                         candidate
                         is IVariableDeclaratorOperation
@@ -392,10 +431,18 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         if (writeOwner != null || advances)
                         {
                             pendingWrites ??= new();
-                            // An out argument is written by the callee after all arguments are evaluated.
+                            // A callee can replace a ref or out argument after evaluating all arguments.
                             IOperation boundary =
                                 candidate is IArgumentOperation ? candidate.Parent : candidate;
-                            pendingWrites.Push((boundary, writeOwner, symbol, advances));
+                            IOperation value = candidate switch
+                            {
+                                ISimpleAssignmentOperation simple => simple.Value,
+                                IVariableDeclaratorOperation declaration => declaration
+                                    .Initializer
+                                    .Value,
+                                _ => null,
+                            };
+                            pendingWrites.Push((boundary, value, writeOwner, symbol, advances));
                         }
                         continue;
                     }
@@ -429,9 +476,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         continue;
                     }
 
-                    IPropertyReferenceOperation read = (IPropertyReferenceOperation)candidate;
                     if (
-                        string.Equals(
+                        candidate is IPropertyReferenceOperation read
+                        && string.Equals(
                             read.Property.Name,
                             nameof(IEnumerator.Current),
                             StringComparison.Ordinal
@@ -457,7 +504,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
         private static void CompleteWrites(
             IOperation next,
-            Stack<(IOperation Write, object Owner, ISymbol Symbol, bool Advances)> pending,
+            Stack<(
+                IOperation Boundary,
+                IOperation Value,
+                object Owner,
+                ISymbol Symbol,
+                bool Advances
+            )> pending,
             Dictionary<object, Dictionary<ISymbol, object>> values,
             HashSet<object> current,
             IFieldSymbol stepField,
@@ -467,13 +520,20 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             while (pending != null && 0 < pending.Count)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                (IOperation write, object owner, ISymbol symbol, bool advances) = pending.Peek();
-                // A constructor has assigned its out arguments before the initializer runs.
+                (
+                    IOperation boundary,
+                    IOperation value,
+                    object owner,
+                    ISymbol symbol,
+                    bool advances
+                ) = pending.Peek();
+                // A constructor has finished writing its arguments before the initializer runs.
                 if (
                     next != null
-                    && write.Syntax.Span.Contains(next.Syntax.Span)
+                    && boundary.Syntax.Span.Contains(next.Syntax.Span)
                     && !(
-                        write
+                        value == null
+                        && boundary
                             is IObjectCreationOperation
                             {
                                 Initializer: IObjectOrCollectionInitializerOperation initializer
@@ -485,7 +545,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     break;
                 }
                 pending.Pop();
-                object assigned = Copy(write, values, current, stepField);
+                object assigned = Copy(value, values, current, stepField);
                 if (symbol != null)
                 {
                     Slot(owner, symbol, values, assigned);
@@ -785,18 +845,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         }
 
         private static object Copy(
-            IOperation completed,
+            IOperation value,
             Dictionary<object, Dictionary<ISymbol, object>> values,
             HashSet<object> current,
             IFieldSymbol stepField
         )
         {
-            IOperation value = completed switch
-            {
-                ISimpleAssignmentOperation assignment => assignment.Value,
-                IVariableDeclaratorOperation declaration => declaration.Initializer.Value,
-                _ => null,
-            };
             IOperation source = CurrentSource(value, assignmentCompleted: true);
             if (source?.Type?.IsReferenceType != true)
             {
@@ -842,7 +896,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
             }
             // A repeated call or construction can give the next iteration a different iterator.
-            if (source is IInvocationOperation or IObjectCreationOperation)
+            if (
+                source
+                is IInvocationOperation
+                    or IObjectCreationOperation
+                    or IArrayCreationOperation
+            )
             {
                 object instance = new();
                 if (values.TryGetValue(source, out Dictionary<ISymbol, object> initialized))
@@ -961,9 +1020,18 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 return (owner, null);
             }
+            return (ArraySlot(owner, arrayType, index, values), arrayType);
+        }
+
+        private static object ArraySlot(
+            object owner,
+            INamedTypeSymbol arrayType,
+            int index,
+            Dictionary<object, Dictionary<ISymbol, object>> values
+        )
+        {
             // Array aliases share their element slots, including through a covariant conversion.
-            object storage = Slot(owner, arrayType, values);
-            return ((storage, index), arrayType);
+            return (Slot(owner, arrayType, values), index);
         }
 
         private static bool CreatesFreshInstance(IPropertySymbol property)

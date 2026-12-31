@@ -1641,10 +1641,13 @@ in a local first. Do the same for a struct enumerator returned by value. Otherwi
 the loop can advance a temporary copy and repeat the first step forever.
 
 Storing `Current` in a local can silence the warning even if you never run the child.
-Review branches that can skip it. The analyzer can miss replacements inside
-helpers or through `ref`. It can also warn about a valid read through a variable
-index, a custom indexer or an alias selected with `??`. A single writable local
-makes the intent clear.
+Review branches that can skip it. The analyzer tracks simple aliases, including
+constant indices in one-dimensional array initializers. It treats a `ref` or `out`
+argument as a possible replacement when the call returns, even if the helper
+leaves a `ref` argument alone. It can miss changes to captured variables or fields
+inside helpers. It can also warn about a valid read through a variable index, a
+custom indexer or an alias selected with `??`. A single writable local makes the
+intent clear.
 
 If a test deliberately steps through a routine without running its waits, suppress
 just that step and explain which yields are safe to ignore.

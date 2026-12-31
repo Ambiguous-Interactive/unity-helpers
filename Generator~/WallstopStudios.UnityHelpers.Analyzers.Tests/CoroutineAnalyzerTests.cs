@@ -1148,6 +1148,79 @@ private class TypedRead : Typed<int> { public override int Current => 0; }
             Expect(cursors + PumpMethod(body), warn ? new[] { Pump } : Array.Empty<string>());
         }
 
+        [TestCase("Replace(ref e); yield return e.Current;", true)]
+        [TestCase("var alias = e; Replace(ref e); yield return alias.Current;", false)]
+        [TestCase("Replace(ref e, e.Current); yield return e;", false)]
+        [TestCase("Inspect(in e); yield return e.Current;", false)]
+        [TestCase("saved = e; Replace(ref saved); yield return saved.Current;", true)]
+        [TestCase("var a = new[] { e }; Replace(ref a[0]); yield return a[0].Current;", true)]
+        [TestCase("var a = new[] { e }; Replace(ref e); yield return a[0].Current;", false)]
+        public void ReferenceArgumentsTakeEffectAfterArgumentEvaluation(string body, bool warn)
+        {
+            const string methods =
+                @"
+private void Replace(ref IEnumerator cursor, object item = null) { cursor = saved; }
+private void Inspect(in IEnumerator cursor) { }";
+            Expect(
+                methods + PumpMethod($"while (e.MoveNext()) {{ {body} }}"),
+                warn ? new[] { Pump } : Array.Empty<string>()
+            );
+        }
+
+        [TestCase("var a = new[] { e }; while (e.MoveNext()) yield return a[0].Current;", false)]
+        [TestCase(
+            "IEnumerator[] a = { saved, e }; while (a[1].MoveNext()) yield return e.Current;",
+            false
+        )]
+        [TestCase(
+            "IEnumerator[] a; a = new[] { e, e }; while (a[0].MoveNext()) yield return a[1].Current;",
+            false
+        )]
+        [TestCase(
+            "var a = new[] { e, saved }; while (a[0].MoveNext()) yield return a[1].Current;",
+            true
+        )]
+        [TestCase(
+            "var a = new[] { e }; var b = new[] { saved }; while (a[0].MoveNext()) yield return b[0].Current;",
+            true
+        )]
+        [TestCase(
+            "var a = new[] { e }; var b = new[] { e }; a[0] = saved; while (e.MoveNext()) yield return b[0].Current;",
+            false
+        )]
+        [TestCase(
+            "var a = new[] { e }; a[0] = saved; while (e.MoveNext()) yield return a[0].Current;",
+            true
+        )]
+        [TestCase(
+            "var a = new[] { e }; int index = 0; a[index] = saved; while (e.MoveNext()) yield return a[0].Current;",
+            true
+        )]
+        [TestCase(
+            "var a = new[] { e, e = Begin() }; while (a[0].MoveNext()) yield return e.Current;",
+            true
+        )]
+        [TestCase(
+            "var a = new[] { e, e = Begin() }; while (a[1].MoveNext()) yield return e.Current;",
+            false
+        )]
+        [TestCase(
+            "var a = new[] { new[] { saved }, new[] { e } }; while (e.MoveNext()) yield return a[1][0].Current;",
+            false
+        )]
+        [TestCase(
+            "ValueCursor cursor = new(); var a = new[] { cursor }; while (cursor.MoveNext()) yield return a[0].Current;",
+            true
+        )]
+        [TestCase(
+            "ValueCursor cursor = new(); while (cursor.MoveNext()) { var a = new[] { cursor }; yield return a[0].Current; }",
+            false
+        )]
+        public void ArrayInitializersCaptureEachElementInOrder(string body, bool warn)
+        {
+            Expect(PumpMethod(body), warn ? new[] { Pump } : Array.Empty<string>());
+        }
+
         [TestCase("new Holder(out e) { Item = e.Current }", true)]
         [TestCase("new Holder(out e, e.Current)", false)]
         public void ConstructorOutputsPrecedeObjectInitializers(string expression, bool warn)
