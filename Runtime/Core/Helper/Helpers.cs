@@ -1125,12 +1125,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return null;
         }
 
-        //https://answers.unity.com/questions/722748/refreshing-the-polygon-collider-2d-upon-sprite-cha.html
         /// <summary>
         /// Updates a PolygonCollider2D's shape to match the current SpriteRenderer sprite.
         /// </summary>
         /// <remarks>
-        /// Useful when changing sprites at runtime and needing the collider to match the new shape.
+        /// Copies all physics paths without changing the collider's enabled state.
         /// </remarks>
         public static void UpdateShapeToSprite(this Component component)
         {
@@ -1146,8 +1145,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
         /// <summary>
-        /// Updates a PolygonCollider2D to match a given Sprite's physics shape.
+        /// Copies a sprite's physics paths without changing the collider's enabled state.
         /// </summary>
+        /// <remarks>Unity 6.6 and later can copy all paths at once. A sprite with no paths clears the collider.</remarks>
         public static void UpdateShapeToSprite(Sprite sprite, PolygonCollider2D collider)
         {
             if (sprite == null || collider == null)
@@ -1155,8 +1155,33 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return;
             }
 
-            int pathCount = collider.pathCount = sprite.GetPhysicsShapeCount();
+            int pathCount = sprite.GetPhysicsShapeCount();
+            if (pathCount == 0)
+            {
+                // CreateFromSprite would generate an outline from the artwork.
+                collider.pathCount = 0;
+                return;
+            }
 
+#if UNITY_6000_6_OR_NEWER
+            const float detail = 0.25f;
+            const byte alphaTolerance = 200;
+            const bool detectHoles = true;
+            const bool usePhysicsShapes = true;
+            if (
+                collider.CreateFromSprite(
+                    sprite,
+                    detail,
+                    alphaTolerance,
+                    detectHoles,
+                    usePhysicsShapes
+                )
+            )
+            {
+                return;
+            }
+#endif
+            collider.pathCount = pathCount;
             using PooledResource<List<Vector2>> pathResource = Buffers<Vector2>.List.Get(
                 out List<Vector2> path
             );

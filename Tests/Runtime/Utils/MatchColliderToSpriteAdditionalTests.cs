@@ -4,10 +4,14 @@
 namespace WallstopStudios.UnityHelpers.Tests.Utils
 {
     using System.Collections;
+    using System.Collections.Generic;
     using NUnit.Framework;
     using UnityEngine;
+    using UnityEngine.SceneManagement;
     using UnityEngine.TestTools;
     using UnityEngine.UI;
+    using WallstopStudios.UnityHelpers.Core.Extension;
+    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 
@@ -240,6 +244,161 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             yield return null;
 
             Assert.AreEqual(0, go.GetComponent<PolygonCollider2D>().pathCount);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void PhysicsPathsRetainOrderAndOffsetUntilCleared(bool enabled)
+        {
+            Sprite sprite = MakePhysicsSprite(8, new Vector2(0.25f, 0.75f), 12);
+            GameObject host = NewGameObject();
+            host.transform.localScale = new Vector3(-2, 3, 1);
+            host.transform.rotation = Quaternion.Euler(0, 0, 30);
+            PolygonCollider2D polygon = host.AddComponent<PolygonCollider2D>();
+            Vector2 offset = new(0.75f, -0.25f);
+            polygon.offset = offset;
+            polygon.enabled = enabled;
+            SpriteRenderer renderer = host.AddComponent<SpriteRenderer>();
+            renderer.sprite = _spriteWithNoShapes;
+            MatchColliderToSprite matcher = host.AddComponent<MatchColliderToSprite>();
+            matcher.spriteOverrideProducer = () => sprite;
+            int updates = 0;
+            matcher.colliderUpdated += () =>
+            {
+                ++updates;
+                Assert.AreEqual(enabled, polygon.enabled);
+                Assert.AreEqual(sprite.GetPhysicsShapeCount(), polygon.pathCount);
+            };
+
+            matcher.RebuildCollider();
+            Assert.AreEqual(1, updates);
+            AssertPaths();
+            renderer.UpdateShapeToSprite();
+            Assert.AreEqual(0, polygon.pathCount);
+            Helpers.UpdateShapeToSprite(sprite, polygon);
+            AssertPaths();
+            Helpers.UpdateShapeToSprite(null, polygon);
+            AssertPaths();
+            sprite = _spriteWithNoShapes;
+            matcher.RebuildCollider();
+            Assert.AreEqual(2, updates);
+            Assert.AreEqual(0, polygon.pathCount);
+            Assert.AreEqual(enabled, polygon.enabled);
+            Assert.AreEqual(offset, polygon.offset);
+
+            void AssertPaths()
+            {
+                Assert.AreEqual(enabled, polygon.enabled);
+                Assert.AreEqual(offset, polygon.offset);
+                int pathCount = sprite.GetPhysicsShapeCount();
+                Assert.AreEqual(3, pathCount);
+                Assert.AreEqual(pathCount, polygon.pathCount);
+                List<Vector2> expected = new();
+                for (int path = 0; path < pathCount; ++path)
+                {
+                    expected.Clear();
+                    _ = sprite.GetPhysicsShape(path, expected);
+                    CollectionAssert.AreEqual(expected, polygon.GetPath(path));
+                }
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LivePathChangesKeepContactsAndIgnoredPairs(bool trigger)
+        {
+            CreateSceneParameters parameters = new(LocalPhysicsMode.Physics2D);
+            Scene scene = SceneManager.CreateScene(
+                nameof(LivePathChangesKeepContactsAndIgnoredPairs),
+                parameters
+            );
+            TrackAsyncDisposal(() => SceneManager.UnloadSceneAsync(scene).AsValueTask());
+            PhysicsScene2D world = scene.GetPhysicsScene2D();
+            GameObject host = NewGameObject();
+            GameObject visitor = NewGameObject();
+            SceneManager.MoveGameObjectToScene(host, scene);
+            SceneManager.MoveGameObjectToScene(visitor, scene);
+            PolygonCollider2D polygon = host.AddComponent<PolygonCollider2D>();
+            polygon.isTrigger = trigger;
+            SpriteRenderer renderer = host.AddComponent<SpriteRenderer>();
+            Sprite first = MakePhysicsSprite(8, Vector2.zero, 1);
+            Sprite second = MakePhysicsSprite(12, Vector2.zero, 1);
+            renderer.sprite = first;
+            MatchColliderToSprite matcher = host.AddComponent<MatchColliderToSprite>();
+            matcher.enabled = false;
+            matcher.RebuildCollider();
+
+            CollisionProxy proxy = host.AddComponent<CollisionProxy>();
+            int entries = 0;
+            int stays = 0;
+            int exits = 0;
+            if (trigger)
+            {
+                proxy.OnTriggerEnter += _ => ++entries;
+                proxy.OnTriggerStay += _ => ++stays;
+                proxy.OnTriggerExit += _ => ++exits;
+            }
+            else
+            {
+                proxy.OnCollisionEnter += _ => ++entries;
+                proxy.OnCollisionStay += _ => ++stays;
+                proxy.OnCollisionExit += _ => ++exits;
+            }
+            Rigidbody2D body = visitor.AddComponent<Rigidbody2D>();
+            body.constraints = RigidbodyConstraints2D.FreezeAll;
+            body.sleepMode = RigidbodySleepMode2D.NeverSleep;
+            body.position = Vector2.one;
+            BoxCollider2D box = visitor.AddComponent<BoxCollider2D>();
+            Step(true, 1, 0);
+            Assert.IsFalse(polygon.OverlapPoint(new Vector2(4, 4)));
+
+            renderer.sprite = second;
+            matcher.RebuildCollider();
+            Assert.IsTrue(polygon.IsTouching(box));
+            Step(true, 1, 0);
+            Assert.Less(0, stays);
+
+            body.position = new Vector2(9, 1);
+            Step(false, 1, 1);
+            Helpers.UpdateShapeToSprite(first, polygon);
+            Assert.IsFalse(polygon.IsTouching(box));
+            Step(true, 2, 1);
+            renderer.UpdateShapeToSprite();
+            Assert.IsTrue(polygon.IsTouching(box));
+            Step(false, 2, 2);
+
+            body.position = new Vector2(100, 100);
+            Step(false, 2, 2);
+            Physics2D.IgnoreCollision(polygon, box);
+            Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
+            renderer.sprite = first;
+            matcher.RebuildCollider();
+            Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
+            body.position = Vector2.one;
+            Step(false, 2, 2);
+            Physics2D.IgnoreCollision(polygon, box, false);
+            Step(true, 3, 2);
+
+            void Step(bool touching, int entered, int exited)
+            {
+                Assert.IsTrue(world.Simulate(1f / 60f));
+                Assert.AreEqual(touching, polygon.IsTouching(box));
+                Assert.AreEqual(entered, entries);
+                Assert.AreEqual(exited, exits);
+            }
+        }
+
+        private Sprite MakePhysicsSprite(float left, Vector2 pivot, float pixelsPerUnit)
+        {
+            Texture2D texture = Track(new Texture2D(16, 8));
+            Sprite sprite = Track(
+                Sprite.Create(texture, new Rect(0, 0, 16, 8), pivot, pixelsPerUnit)
+            );
+            Vector2[] outline = { new(0, 0), new(6, 0), new(6, 6), new(0, 6) };
+            Vector2[] hole = { new(3, 3), new(3, 5), new(5, 5), new(5, 3) };
+            Vector2[] island = { new(left, 0), new(left + 2, 0), new(left + 2, 3), new(left, 3) };
+            sprite.OverridePhysicsShape(new[] { outline, hole, island });
+            return sprite;
         }
     }
 }
