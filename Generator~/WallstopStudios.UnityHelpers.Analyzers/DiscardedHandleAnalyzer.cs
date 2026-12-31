@@ -9,7 +9,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     using Microsoft.CodeAnalysis.Diagnostics;
     using Microsoft.CodeAnalysis.Operations;
 
-    /// <summary>Reports direct drops of effect handles, coroutine handles and pool leases.</summary>
+    /// <summary>Reports discarded handles, pool leases and iterators.</summary>
     /// <remarks>
     /// Any starter returning <c>UnityEngine.Coroutine</c> can lose the handle needed to stop it.
     /// For effects, the rule checks <c>ApplyEffect</c> by name because methods such as
@@ -33,11 +33,36 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             ImmutableArray.Create(
                 UnityHelpersDiagnostics.DiscardedEffectHandle,
                 UnityHelpersDiagnostics.DiscardedCoroutineHandle,
-                UnityHelpersDiagnostics.DiscardedPoolLease
+                UnityHelpersDiagnostics.DiscardedPoolLease,
+                UnityHelpersDiagnostics.DiscardedIterator
             );
 
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
+
+        /// <summary>Follows the result because a discard assignment can still yield a value.</summary>
+        internal static bool IsDiscarded(IOperation operation)
+        {
+            while (operation.Parent is IOperation parent)
+            {
+                switch (parent)
+                {
+                    case IParenthesizedOperation:
+                    case IConversionOperation conversion when !conversion.Conversion.IsUserDefined:
+                    case IConditionalAccessOperation access when access.WhenNotNull == operation:
+                    case ISimpleAssignmentOperation assignment
+                        when assignment.Target is IDiscardOperation
+                            && assignment.Value == operation:
+                        operation = parent;
+                        break;
+                    default:
+                        return parent is IExpressionStatementOperation
+                            || parent is IIsPatternOperation { Pattern: IDiscardPatternOperation };
+                }
+            }
+
+            return false;
+        }
 
         private static void OnCompilationStart(CompilationStartAnalysisContext context)
         {
@@ -47,10 +72,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 EffectHandleMetadataName
             );
             ImmutableHashSet<IMethodSymbol> rentals = FindPoolRentals(compilation);
-            if (coroutine == null && effectHandle == null && rentals.IsEmpty)
-            {
-                return;
-            }
 
             context.RegisterOperationAction(
                 operationContext =>
@@ -131,7 +152,18 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
             DiagnosticDescriptor rule;
             ITypeSymbol returnType = target.ReturnType;
-            if (coroutine != null && SymbolEqualityComparer.Default.Equals(returnType, coroutine))
+            if (
+                returnType.OriginalDefinition.SpecialType
+                is SpecialType.System_Collections_IEnumerator
+                    or SpecialType.System_Collections_Generic_IEnumerator_T
+            )
+            {
+                rule = UnityHelpersDiagnostics.DiscardedIterator;
+            }
+            else if (
+                coroutine != null
+                && SymbolEqualityComparer.Default.Equals(returnType, coroutine)
+            )
             {
                 rule = UnityHelpersDiagnostics.DiscardedCoroutineHandle;
             }
@@ -160,32 +192,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             }
 
             Location location = invocation.Syntax.GetLocation();
-            Diagnostic diagnostic = Diagnostic.Create(rule, location, target.Name);
+            string name =
+                rule == UnityHelpersDiagnostics.DiscardedIterator
+                    ? target.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat)
+                    : target.Name;
+            Diagnostic diagnostic = Diagnostic.Create(rule, location, name);
             context.ReportDiagnostic(diagnostic);
-        }
-
-        /// <summary>Follows the result because a discard assignment can still yield a value.</summary>
-        private static bool IsDiscarded(IOperation operation)
-        {
-            while (operation.Parent is IOperation parent)
-            {
-                switch (parent)
-                {
-                    case IParenthesizedOperation:
-                    case IConversionOperation conversion when !conversion.Conversion.IsUserDefined:
-                    case IConditionalAccessOperation access when access.WhenNotNull == operation:
-                    case ISimpleAssignmentOperation assignment
-                        when assignment.Target is IDiscardOperation
-                            && assignment.Value == operation:
-                        operation = parent;
-                        break;
-                    default:
-                        return parent is IExpressionStatementOperation
-                            || parent is IIsPatternOperation { Pattern: IDiscardPatternOperation };
-                }
-            }
-
-            return false;
         }
 
         private static ITypeSymbol UnwrapNullable(ITypeSymbol type)

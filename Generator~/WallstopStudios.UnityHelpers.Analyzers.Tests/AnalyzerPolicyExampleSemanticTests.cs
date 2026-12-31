@@ -62,6 +62,8 @@ namespace UnityEngine {
     }
     public class SpriteRenderer : Component { }
     public class Coroutine { }
+    public sealed class WaitForEndOfFrame { }
+    public sealed class WaitForSeconds { public WaitForSeconds(float seconds) { } }
     public sealed class SerializeField : Attribute { }
     public static class Random { public static float Range(float min, float max) { return min; } }
 }
@@ -89,7 +91,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
 
         private static IEnumerable<TestCaseData> Cases()
         {
-            for (int number = 1; number <= 34; ++number)
+            for (int number = 1; number <= 38; ++number)
             {
                 string id = $"WUH{number:000}";
                 yield return new TestCaseData(id).SetName(id + "ExamplesMatchTheActualDiagnostic");
@@ -112,7 +114,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
                 case "WUH006":
                 case "WUH007":
                 case "WUH034":
+                case "WUH035":
                     return new DiscardedHandleAnalyzer();
+                case "WUH036":
+                    return new IteratorPumpAnalyzer();
+                case "WUH037":
+                case "WUH038":
+                    return new IteratorWaitAnalyzer();
                 case "WUH008":
                     return new UntestedTryOutAnalyzer();
                 case "WUH009":
@@ -264,8 +272,16 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
                         "private GameObject player; private Item immobilize; private EffectHandle? immobilizeHandle;";
                     break;
                 case "WUH007":
+                case "WUH035":
                     fields =
                         "private Coroutine refreshRoutine; private IEnumerator RefreshRoutine() { yield break; }";
+                    break;
+                case "WUH036":
+                case "WUH037":
+                case "WUH038":
+                    members =
+                        "private IEnumerator RunRoutine(IEnumerator routine) { " + code + " }";
+                    body = string.Empty;
                     break;
                 case "WUH008":
                     fields = "private Dictionary<string, Item> map = new(); private string key;";

@@ -22,6 +22,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         private const string EffectDiagnosticId = "WUH006";
         private const string CoroutineDiagnosticId = "WUH007";
         private const string LeaseDiagnosticId = "WUH034";
+        private const string IteratorDiagnosticId = "WUH035";
 
         /// <summary>
         /// Enough of <c>UnityEngine</c> for the fixtures to be hermetic.
@@ -566,15 +567,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         /// <summary>
-        /// A compilation with no matching handle or rental types has nothing to report.
+        /// Discarding unrelated types named <c>Coroutine</c> or <c>EffectHandle</c> is allowed.
         /// </summary>
-        /// <remarks>
-        /// The fixture discards calls returning types that are spelled <c>Coroutine</c> and
-        /// <c>EffectHandle</c> in somebody else's namespace, so this also proves neither half of
-        /// the rule ever matches on a name alone.
-        /// </remarks>
         [Test]
-        public void NothingIsReportedWhenTheCompilationHasNeitherHandleType()
+        public void UnrelatedHandleNamesAreSilent()
         {
             Assert.IsEmpty(
                 AnalyzeSource(
@@ -601,9 +597,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         /// <summary>
-        /// The consumer contract for the whole <c>WUH</c> family: on by default, so a project that
-        /// has taken on this package gets the safety without discovering it, and never able to fail
-        /// their build.
+        /// All direct drop diagnostics are suppressible warnings by default.
         /// </summary>
         [Test]
         public void DiagnosticsAreOnByDefaultAndNeverAboveAWarning()
@@ -612,7 +606,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 new DiscardedHandleAnalyzer().SupportedDiagnostics;
 
             CollectionAssert.AreEquivalent(
-                new[] { EffectDiagnosticId, CoroutineDiagnosticId, LeaseDiagnosticId },
+                new[]
+                {
+                    EffectDiagnosticId,
+                    CoroutineDiagnosticId,
+                    LeaseDiagnosticId,
+                    IteratorDiagnosticId,
+                },
                 supported.Select(descriptor => descriptor.Id).ToArray()
             );
             foreach (DiagnosticDescriptor descriptor in supported)

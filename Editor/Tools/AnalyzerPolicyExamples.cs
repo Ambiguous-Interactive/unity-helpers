@@ -237,6 +237,33 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                     selectedExplanation =
                         "Dispose the lease after the last use. If a caller needs the list, pass the lease with it or return an independent copy.";
                     break;
+                case "WUH035":
+                    selectedBadCode = "RefreshRoutine();";
+                    selectedGoodCode = "refreshRoutine = StartCoroutine(RefreshRoutine());";
+                    selectedExplanation =
+                        "An iterator body runs only when driven. Choose a host that stays alive for the operation, or yield the iterator to Unity.";
+                    break;
+                case "WUH036":
+                    selectedBadCode = "while (routine.MoveNext())\n{\n    yield return null;\n}";
+                    selectedGoodCode =
+                        "while (routine.MoveNext())\n{\n    yield return routine.Current;\n}";
+                    selectedExplanation =
+                        "Yield Current so Unity can run a child iterator or honor a wait instruction. This rule is opt-in.";
+                    break;
+                case "WUH037":
+                    selectedBadCode = "yield return new WaitForEndOfFrame();";
+                    selectedGoodCode = "yield return null;";
+                    selectedExplanation =
+                        "A next-frame delay can resume without rendering. Keep the rendering wait for frame buffer capture or readback. This rule is opt-in.";
+                    break;
+                case "WUH038":
+                    selectedBadCode =
+                        "for (int tick = 0; tick < 3; ++tick)\n{\n    yield return new WaitForSeconds(1f);\n}";
+                    selectedGoodCode =
+                        "WaitForSeconds delay = new WaitForSeconds(1f);\nfor (int tick = 0; tick < 3; ++tick)\n{\n    yield return delay;\n}";
+                    selectedExplanation =
+                        "Reuse a fixed delay when it is safe. Keep separate instructions for changing durations or independent state. This rule is opt-in.";
+                    break;
                 case "WUH028":
                     selectedBadCode =
                         "using var lease = Buffers<int>.List.Get(out List<int> items);\nitems.Clear();";

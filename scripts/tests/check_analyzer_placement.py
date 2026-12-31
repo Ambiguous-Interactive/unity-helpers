@@ -28,6 +28,9 @@ CONSUMER_OPT_INS = {
     "WUH030": "string method policy stays an explicit consumer opt-in",
     "WUH032": "System.Linq import ban stays an explicit per-project opt-in",
     "WUH033": "manual copy loop advice stays an explicit per-project opt-in",
+    "WUH036": "manual iterator steps stay an explicit per-project opt-in",
+    "WUH037": "rendering waits stay an explicit per-project opt-in",
+    "WUH038": "yield allocations stay an explicit per-project opt-in",
 }
 
 
