@@ -2988,6 +2988,55 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
         }
 
+        /// <summary>Reads a JSON file and keeps the exact bytes used to decode it.</summary>
+        /// <remarks>
+        /// Reads once with the same encoding checks as
+        /// <see cref="TryReadFromJsonFile{T}(string, out T, out Exception)"/>.
+        /// The snapshot includes any byte order mark. Keep it unchanged to compare against
+        /// the current file with
+        /// <see cref="DurableFile.TryCompareExchangeBytes(string, byte[], byte[], out bool, out Exception)"/>.
+        /// A null snapshot means the read failed. It does not establish that the file is absent.
+        /// </remarks>
+        /// <typeparam name="T">Type to deserialize.</typeparam>
+        /// <param name="path">File to read.</param>
+        /// <param name="value">The decoded value on success, or the type's default on failure.</param>
+        /// <param name="snapshot">The caller's own bytes after a complete read, even if decoding fails, or null on a file error.</param>
+        /// <param name="error">The original failure, or null on success.</param>
+        /// <returns>True if the file was read and decoded, including a valid null result.</returns>
+        public static bool TryReadFromJsonFile<T>(
+            string path,
+            out T value,
+            out byte[] snapshot,
+            out Exception error
+        )
+        {
+            if (
+                !DurableFile.TryReadAllBytesOwned(path, out byte[] bytes, out Exception readFailure)
+            )
+            {
+                value = default;
+                snapshot = null;
+                error = readFailure;
+                return false;
+            }
+
+            try
+            {
+                string json = DecodeFileText(bytes);
+                value = JsonDeserialize<T>(json);
+                snapshot = bytes;
+                error = null;
+                return true;
+            }
+            catch (Exception failure)
+            {
+                value = default;
+                snapshot = bytes;
+                error = failure;
+                return false;
+            }
+        }
+
         /// <summary>
         /// Attempts to write JSON to a file, returns false on failure.
         /// </summary>

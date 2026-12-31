@@ -11,8 +11,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.Runtime.Serialization;
     using WallstopStudios.UnityHelpers.Tests.TestUtils;
     using ThreadAllocationCounter = WallstopStudios.UnityHelpers.Tests.Core.ThreadAllocationCounter;
 
@@ -42,6 +44,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             {
                 Directory.Delete(owned, recursive: true);
             }
+        }
+
+        private static void AssertNoSnapshot(string path, Exception cause)
+        {
+            Assert.IsFalse(
+                Serializer.TryReadFromJsonFile(
+                    path,
+                    out int value,
+                    out byte[] snapshot,
+                    out Exception error
+                )
+            );
+            Assert.AreEqual(0, value);
+            Assert.IsTrue(snapshot == null);
+            Assert.AreEqual(cause.GetType(), error?.GetType());
         }
 
         [SetUp]
@@ -142,6 +159,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(0, value);
             Assert.IsInstanceOf<ArgumentException>(error);
             Assert.AreEqual(nameof(path), ((ArgumentException)error).ParamName);
+            AssertNoSnapshot(path, error);
         }
 
         [TestCase(false, TestName = "JsonFile.MissingFile")]
@@ -158,6 +176,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 error is FileNotFoundException or DirectoryNotFoundException,
                 error?.ToString()
             );
+            AssertNoSnapshot(path, error);
             Assert.IsFalse(File.Exists(path));
             Assert.AreEqual(!missingParent, Directory.Exists(parent));
         }
@@ -172,6 +191,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
             Assert.AreEqual(0, value);
             Assert.IsTrue(error is IOException or UnauthorizedAccessException, error?.ToString());
+            AssertNoSnapshot(_dir, error);
             Assert.AreEqual("123", File.ReadAllText(file));
         }
 
@@ -201,12 +221,116 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     error?.ToString()
                 );
                 Assert.IsFalse(error is FileNotFoundException or DirectoryNotFoundException);
+                AssertNoSnapshot(path, error);
             }
 
             Assert.IsTrue(Serializer.TryReadFromJsonFile(path, out value, out error));
             Assert.AreEqual(42, value);
             Assert.IsTrue(error == null);
             Assert.AreEqual("42", File.ReadAllText(path));
+        }
+
+        [TestCase(false, TestName = "JsonFile.Snapshot.SetterReplacesSave")]
+        [TestCase(true, TestName = "JsonFile.Snapshot.SetterReplacesSaveAndThrows")]
+        public void TryReadKeepsTheBytesDecodedBeforeAReplacement(bool reject)
+        {
+            string path = Path.Combine(_dir, "save.json");
+            byte[] original = Encoding.UTF8.GetBytes("{\"Value\":\"first\"}");
+            File.WriteAllBytes(path, original);
+            byte[] snapshot;
+            Exception error;
+            int calls = 0;
+            string received = null;
+            Action<string> previous = WJsonContractProbe.Setter;
+            try
+            {
+                WJsonContractProbe.Setter = text =>
+                {
+                    ++calls;
+                    received = text;
+                    snapshot = Array.Empty<byte>();
+                    error = new InvalidOperationException();
+                    File.WriteAllText(path, "17");
+                    if (reject)
+                    {
+                        throw error;
+                    }
+                };
+                bool read = Serializer.TryReadFromJsonFile(
+                    path,
+                    out WJsonContractProbe item,
+                    out snapshot,
+                    out error
+                );
+                Assert.AreEqual(!reject, read, error?.ToString());
+                Assert.AreEqual(reject, item == null);
+                Assert.AreEqual(1, calls);
+                Assert.AreEqual("first", received);
+                if (reject)
+                {
+                    Assert.IsInstanceOf<SerializationCorruptDataException>(error);
+                }
+                else
+                {
+                    Assert.IsTrue(error == null);
+                }
+            }
+            finally
+            {
+                WJsonContractProbe.Setter = previous;
+            }
+
+            CollectionAssert.AreEqual(original, snapshot);
+            byte[] replacement = Encoding.UTF8.GetBytes("11");
+            Assert.IsTrue(
+                DurableFile.TryCompareExchangeBytes(
+                    path,
+                    snapshot,
+                    replacement,
+                    out bool exchanged,
+                    out error
+                ),
+                error?.ToString()
+            );
+            Assert.IsFalse(exchanged);
+            Assert.AreEqual("17", File.ReadAllText(path));
+        }
+
+        [Test]
+        public void TryReadReturnsOwnedBytesForAnUnchangedSave()
+        {
+            string path = Path.Combine(_dir, "save.json");
+            byte[] original = { 0xEF, 0xBB, 0xBF, (byte)'7', (byte)'\n' };
+            File.WriteAllBytes(path, original);
+            Assert.IsTrue(
+                Serializer.TryReadFromJsonFile(
+                    path,
+                    out int value,
+                    out byte[] snapshot,
+                    out Exception error
+                ),
+                error?.ToString()
+            );
+            Assert.AreEqual(7, value);
+            Assert.IsTrue(error == null);
+            Assert.IsTrue(
+                Serializer.TryReadFromJsonFile(path, out value, out byte[] copy, out error)
+            );
+            copy[0] = 0;
+            CollectionAssert.AreEqual(original, snapshot);
+            byte[] replacement = Encoding.UTF8.GetBytes("8");
+            Assert.IsTrue(
+                DurableFile.TryCompareExchangeBytes(
+                    path,
+                    snapshot,
+                    replacement,
+                    out bool exchanged,
+                    out error
+                ),
+                error?.ToString()
+            );
+            Assert.IsTrue(exchanged);
+            CollectionAssert.AreEqual(replacement, File.ReadAllBytes(path));
         }
 
         [Test]

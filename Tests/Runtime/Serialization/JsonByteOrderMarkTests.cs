@@ -148,6 +148,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     Assert.IsTrue(failure.InnerException != null);
                 }
             }
+            bool captured = Serializer.TryReadFromJsonFile(
+                _path,
+                out value,
+                out byte[] snapshot,
+                out error
+            );
+            Assert.AreEqual(read, captured);
+            Assert.AreEqual(expected, value);
+            Assert.AreEqual(expectedError, error?.GetType());
+            CollectionAssert.AreEqual(bytes, snapshot);
             CollectionAssert.AreEqual(bytes, File.ReadAllBytes(_path));
         }
 
@@ -182,6 +192,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.IsFalse(Serializer.TryReadFromJsonFile(_path, out control, out Exception error));
             Assert.IsTrue(control == null);
             Assert.IsInstanceOf<DecoderFallbackException>(error);
+            Assert.IsFalse(
+                Serializer.TryReadFromJsonFile(_path, out value, out byte[] snapshot, out error)
+            );
+            Assert.IsTrue(value == null);
+            Assert.IsInstanceOf<DecoderFallbackException>(error);
+            CollectionAssert.AreEqual(bytes, snapshot);
             CollectionAssert.AreEqual(bytes, File.ReadAllBytes(_path));
         }
 
