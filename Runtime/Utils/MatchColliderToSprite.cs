@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Utils
     using UnityEngine;
     using UnityEngine.Serialization;
     using UnityEngine.UI;
+    using WallstopStudios.UnityHelpers.Core.Helper;
 
     [DisallowMultipleComponent]
     public sealed class MatchColliderToSprite : MonoBehaviour
@@ -70,7 +71,10 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>Synchronously rebuilds the collider from the current sprite and settings.</summary>
-        /// <remarks>Editor callers must record Undo for the component and collider before invoking this command.</remarks>
+        /// <remarks>
+        /// Preserves the collider's enabled state when copying physics paths or tracing the sprite.
+        /// Editor callers must record Undo for the component and collider before invoking this command.
+        /// </remarks>
         public void RebuildCollider()
         {
             if (polygonCollider == null && !TryGetComponent(out polygonCollider))
@@ -129,18 +133,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                     return;
                 }
 
-                polygonCollider.points = Array.Empty<Vector2>();
-                int physicsShapes = _lastHandled.GetPhysicsShapeCount();
-                polygonCollider.pathCount = physicsShapes;
-                using PooledResource<List<Vector2>> bufferResource = Buffers<Vector2>.List.Get(
-                    out List<Vector2> buffer
-                );
-                for (int i = 0; i < physicsShapes; ++i)
-                {
-                    buffer.Clear();
-                    _ = _lastHandled.GetPhysicsShape(i, buffer);
-                    polygonCollider.SetPath(i, buffer);
-                }
+                Helpers.UpdateShapeToSprite(_lastHandled, polygonCollider);
             }
             finally
             {

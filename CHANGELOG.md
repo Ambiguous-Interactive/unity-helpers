@@ -219,6 +219,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Speed up [sprite collider updates](./docs/features/inspector/utility-components.md#matchcollidertosprite) in `MatchColliderToSprite` and `Helpers.UpdateShapeToSprite` on Unity 6.3 and later ([#1711](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1711)).
 - Reduce allocations when [tracking delayed callbacks](./docs/features/utilities/helper-utilities.md#delayed-execution). Invalid requests no longer allocate callback state.
 - Speed up loading and saving Animation Creator settings. **Save to All Sources** now looks up sprite identities and encodes a complete configuration once per save ([guide](./docs/features/editor-tools/editor-tools-guide.md#animation-creator), [#1784](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1784)).
 - Reduce the time and memory needed to copy sprite profiles, read and write sprite sheet settings, and produce JSON validation reports. Existing files need no conversion ([guide](./docs/features/editor-tools/editor-tools-guide.md#editor-json-files), [#1760](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1760)).

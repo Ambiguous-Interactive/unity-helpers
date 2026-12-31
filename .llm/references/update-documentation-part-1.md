@@ -30,6 +30,16 @@ sentence exists to answer **why** or **how**, and the shortest true sentence
 wins. When touching a page, cut the filler you find around your change; do not
 rewrite the whole page in the same pass.
 
+Before adding a sentence to a guide or API comment, ask what the reader would
+do differently without it. Keep the action, visible result, limit or recovery
+step. Mention a Unity version only when it changes the reader's choices.
+Leave internal calls, fallback branches and benchmark setup in the code or
+review. A performance change can need only a changelog entry when the steps
+and the result stay the same.
+
+For example, tell readers to leave a collider enabled to avoid extra contact
+events. Omit how many calls Unity makes to copy its paths.
+
 ---
 
 ## Documentation Types

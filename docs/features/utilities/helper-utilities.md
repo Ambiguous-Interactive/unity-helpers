@@ -686,17 +686,28 @@ string[] labels = Helpers.GetAllSpriteLabelNames();
 
 ### Collider Syncing
 
-**Update PolygonCollider2D to match sprite:**
+Call `UpdateShapeToSprite` on a component to copy the physics paths from the `SpriteRenderer` on
+the same game object to its `PolygonCollider2D`. To select a sprite and collider directly, pass
+both to `Helpers.UpdateShapeToSprite`.
+
+<!-- doc-sample: compiles -->
 
 ```csharp
+using UnityEngine;
 using WallstopStudios.UnityHelpers.Core.Helper;
 
-SpriteRenderer renderer = GetComponent<SpriteRenderer>();
-PolygonCollider2D collider = GetComponent<PolygonCollider2D>();
-
-Helpers.UpdateShapeToSprite(renderer, collider);
-// Collider now matches sprite's physics shape
+public static class SpriteCollision
+{
+    public static void UpdateCollider(SpriteRenderer renderer, PolygonCollider2D target)
+    {
+        Helpers.UpdateShapeToSprite(renderer.sprite, target);
+    }
+}
 ```
+
+A missing sprite or collider leaves the target unchanged. A sprite with no physics paths clears
+the collider. For automatic updates when the sprite changes, use
+[MatchColliderToSprite](../inspector/utility-components.md#matchcollidertosprite).
 
 ---
 
