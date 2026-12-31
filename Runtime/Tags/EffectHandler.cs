@@ -404,16 +404,13 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <para>
         /// If a callback throws, the remaining phases still run and every pooled buffer, behaviour
         /// clone and cosmetic instance is still released; the first exception is rethrown once the
-        /// handler's state is consistent, and any later one is logged.
+        /// handler's state is consistent. The handler tries to log later failures when the build
+        /// and logging filters allow errors.
         /// </para>
         /// </remarks>
         public void RemoveEffect(EffectHandle handle)
         {
-            Exception teardownFailure = RemoveEffectCore(handle);
-            if (teardownFailure != null)
-            {
-                ExceptionDispatchInfo.Capture(teardownFailure).Throw();
-            }
+            RemoveEffectCore(handle)?.Throw();
         }
 
         /// <summary>
@@ -430,11 +427,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </remarks>
         public void RemoveAllEffects()
         {
-            Exception teardownFailure = RemoveAllEffectsCore();
-            if (teardownFailure != null)
-            {
-                ExceptionDispatchInfo.Capture(teardownFailure).Throw();
-            }
+            RemoveSelectedEffects(_appliedEffects);
         }
 
         /// <summary>
@@ -570,6 +563,23 @@ namespace WallstopStudios.UnityHelpers.Tags
         public bool RefreshEffect(EffectHandle handle, bool ignoreReapplicationPolicy)
         {
             return RefreshEffect(handle, ignoreReapplicationPolicy, Time.time);
+        }
+
+        internal void RemoveSelectedEffects(List<EffectHandle> selection)
+        {
+            RemoveEffectsCore(selection)?.Throw();
+        }
+
+        internal void RemoveAndRecordFailure(EffectHandle handle, ref TeardownFailures failures)
+        {
+            try
+            {
+                RemoveEffectCore(handle, ref failures);
+            }
+            catch (Exception removalFailure)
+            {
+                failures.Record(this, removalFailure);
+            }
         }
 
         /// <summary>
@@ -932,7 +942,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                         {
                             teardownFailure = RecordFailure(
                                 teardownFailure,
-                                RemoveEffectCore(expired.handle)
+                                RemoveEffectCore(expired.handle)?.SourceException
                             );
                         }
                     }
@@ -967,7 +977,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 Exception teardownFailure;
                 try
                 {
-                    teardownFailure = RemoveAllEffectsCore();
+                    teardownFailure = RemoveEffectsCore(_appliedEffects)?.SourceException;
                 }
                 catch (Exception removalFailure)
                 {
@@ -981,7 +991,8 @@ namespace WallstopStudios.UnityHelpers.Tags
 
                 if (teardownFailure != null)
                 {
-                    this.LogError(
+                    TeardownFailures.Report(
+                        this,
                         $"Effect teardown during destruction raised an exception.",
                         teardownFailure
                     );
@@ -1218,10 +1229,11 @@ namespace WallstopStudios.UnityHelpers.Tags
             catch
             {
                 // Unwind failed applications because no caller receives the handle; preserve the original exception.
-                Exception rollbackFailure = RemoveEffectCore(newHandle);
+                Exception rollbackFailure = RemoveEffectCore(newHandle)?.SourceException;
                 if (rollbackFailure != null)
                 {
-                    this.LogError(
+                    TeardownFailures.Report(
+                        this,
                         $"Rolling back a failed application of effect {newHandle.id} raised a second exception.",
                         rollbackFailure
                     );
@@ -1330,27 +1342,29 @@ namespace WallstopStudios.UnityHelpers.Tags
             return true;
         }
 
-        private Exception RemoveAllEffectsCore()
+        private ExceptionDispatchInfo RemoveEffectsCore(List<EffectHandle> selection)
         {
-            using PooledResource<List<EffectHandle>> handleBufferResource =
-                Buffers<EffectHandle>.List.Get(out List<EffectHandle> handleBuffer);
-            handleBuffer.AddRange(_appliedEffects);
-            Exception teardownFailure = null;
-            foreach (EffectHandle handle in handleBuffer)
+            if (selection.Count == 0)
             {
-                Exception failure;
-                try
-                {
-                    failure = RemoveEffectCore(handle);
-                }
-                catch (Exception removalFailure)
-                {
-                    failure = removalFailure;
-                }
-                teardownFailure = RecordFailure(teardownFailure, failure);
+                return null;
+            }
+            TeardownFailures failures = new(deferReports: true);
+            if (selection.Count == 1)
+            {
+                RemoveAndRecordFailure(selection[0], ref failures);
+                return failures.Finish();
             }
 
-            return teardownFailure;
+            // Renting a pooled list can invoke OnPurge and change the selection before the copy.
+            using PooledArray<EffectHandle> pending = SystemArrayPool<EffectHandle>.Get(
+                selection.Count
+            );
+            selection.CopyTo(pending.array);
+            foreach (EffectHandle handle in pending.array.AsSpan(0, pending.length))
+            {
+                RemoveAndRecordFailure(handle, ref failures);
+            }
+            return failures.Finish();
         }
 
         private void OnDestroy()
@@ -1358,7 +1372,10 @@ namespace WallstopStudios.UnityHelpers.Tags
             ReleaseDestroyedOwner();
         }
 
-        private void DetachStackHandle(EffectStackKey stackKey, EffectHandle handle)
+        private PooledResource<List<EffectHandle>> DetachStackHandle(
+            EffectStackKey stackKey,
+            EffectHandle handle
+        )
         {
             if (
                 !_handlesByStackKey.TryGetValue(
@@ -1367,20 +1384,29 @@ namespace WallstopStudios.UnityHelpers.Tags
                 )
             )
             {
-                return;
+                return default;
             }
 
             List<EffectHandle> handles = handlesLease.resource;
             _ = handles.Remove(handle);
-            if (handles.Count == 0)
+            if (handles.Count != 0)
             {
-                _ = _handlesByStackKey.Remove(stackKey);
-                ReleaseHandleList(handlesLease);
+                return default;
             }
+
+            _ = _handlesByStackKey.Remove(stackKey);
+            return handlesLease;
         }
 
         // Complete teardown before reporting the first callback failure; callers decide whether to propagate it.
-        private Exception RemoveEffectCore(EffectHandle handle)
+        private ExceptionDispatchInfo RemoveEffectCore(EffectHandle handle)
+        {
+            TeardownFailures failures = default;
+            RemoveEffectCore(handle, ref failures);
+            return failures.Finish();
+        }
+
+        private void RemoveEffectCore(EffectHandle handle, ref TeardownFailures failures)
         {
             long handleId = handle.id;
             if (
@@ -1393,7 +1419,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             )
             {
                 // Unknown, or already detached by an outer frame of this same transition.
-                return null;
+                return;
             }
 
             removed.handle.effect.transientOwner?.Forget(handle);
@@ -1403,25 +1429,34 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 _lifetime.StopWatching();
             }
-            DetachStackHandle(removed.stackKey, handle);
-            if (
-                _periodicEffectStates != null
-                && _periodicEffectStates.Remove(
-                    handleId,
-                    out PooledResource<List<PeriodicEffectRuntimeState>> periodicLease
-                )
-            )
+            // Return both lists after cleanup because a purge callback can destroy this handler.
+            PooledResource<List<EffectHandle>> stackLease = DetachStackHandle(
+                removed.stackKey,
+                handle
+            );
+            PooledResource<List<PeriodicEffectRuntimeState>> periodicLease = default;
+            _ = _periodicEffectStates?.Remove(handleId, out periodicLease);
+            try
             {
-                ReleasePeriodicStateList(periodicLease);
+                ReleaseContributions(handle, default, ref failures);
             }
-
-            return ReleaseContributions(handle, default, null);
+            finally
+            {
+                if (stackLease.resource != null)
+                {
+                    ReleaseHandleList(stackLease);
+                }
+                if (periodicLease.resource != null)
+                {
+                    ReleasePeriodicStateList(periodicLease);
+                }
+            }
         }
 
-        private Exception ReleaseContributions(
+        private void ReleaseContributions(
             EffectHandle handle,
             in RefreshChanges changes,
-            Exception firstFailure
+            ref TeardownFailures failures
         )
         {
             long handleId = handle.id;
@@ -1444,8 +1479,8 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 if (removing)
                 {
-                    firstFailure = RecordFailure(firstFailure, RunAttributeRemoval(handle));
-                    firstFailure = RecordFailure(firstFailure, RunTagRemoval(handle));
+                    RunAttributeRemoval(handle, ref failures);
+                    RunTagRemoval(handle, ref failures);
                 }
                 else
                 {
@@ -1456,47 +1491,50 @@ namespace WallstopStudios.UnityHelpers.Tags
                         _attributes,
                         handle,
                         changes.version,
-                        firstFailure
+                        ref failures
                     );
                     if (addedTags.resource != null)
                     {
                         try
                         {
-                            tags.RemoveTrackedTags(addedTags);
+                            tags.RemoveTrackedTags(addedTags, ref failures);
                         }
                         catch (Exception tagFailure)
                         {
-                            _ = RecordFailure(firstFailure, tagFailure);
+                            failures.Record(this, tagFailure);
                         }
                     }
                 }
                 if (cosmeticLease.resource != null)
                 {
-                    Exception failure = RemoveCosmeticEffects(
+                    RemoveCosmeticEffects(
                         cosmeticLease.resource,
-                        destroyInstances: true
+                        destroyInstances: true,
+                        ref failures
                     );
-                    firstFailure = RecordFailure(firstFailure, failure);
                 }
-
                 if (sharedLease.resource != null)
                 {
-                    Exception failure = RemoveCosmeticEffects(
+                    RemoveCosmeticEffects(
                         sharedLease.resource,
-                        destroyInstances: false
+                        destroyInstances: false,
+                        ref failures
                     );
-                    firstFailure = RecordFailure(firstFailure, failure);
                 }
                 if (removing && !MissingTarget)
                 {
-                    firstFailure = RecordFailure(firstFailure, RunEffectRemovedEvent(handle));
+                    try
+                    {
+                        OnEffectRemoved?.Invoke(handle);
+                    }
+                    catch (Exception eventFailure)
+                    {
+                        failures.Record(this, eventFailure);
+                    }
                 }
                 if (hasBehaviors)
                 {
-                    firstFailure = RecordFailure(
-                        firstFailure,
-                        RunBehaviorRemoval(handle, behaviorLease.resource)
-                    );
+                    RunBehaviorRemoval(handle, behaviorLease.resource, ref failures);
                 }
             }
             finally
@@ -1518,18 +1556,15 @@ namespace WallstopStudios.UnityHelpers.Tags
 
                 EndTraversal();
             }
-
-            return firstFailure;
         }
 
-        private Exception RunAttributeRemoval(EffectHandle handle)
+        private void RunAttributeRemoval(EffectHandle handle, ref TeardownFailures failures)
         {
             if (_attributes == null)
             {
-                return null;
+                return;
             }
 
-            Exception firstFailure = null;
             using PooledResource<List<AttributesComponent>> lease = SnapshotAttributes(
                 out List<AttributesComponent> attributes
             );
@@ -1547,15 +1582,13 @@ namespace WallstopStudios.UnityHelpers.Tags
 
                 try
                 {
-                    attributesComponent.ForceRemoveAttributeModifications(handle);
+                    attributesComponent.RemoveTrackedAttributeModifications(handle, ref failures);
                 }
                 catch (Exception attributeFailure)
                 {
-                    firstFailure = RecordFailure(firstFailure, attributeFailure);
+                    failures.Record(this, attributeFailure);
                 }
             }
-
-            return firstFailure;
         }
 
         // Snapshot before callbacks can mutate registration; callers must also skip destroyed snapshot entries.
@@ -1583,7 +1616,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         }
 
         // Remove attributes before tags so cosmetic callbacks can inspect the remaining tags.
-        private Exception RunTagRemoval(EffectHandle handle)
+        private void RunTagRemoval(EffectHandle handle, ref TeardownFailures failures)
         {
             if (!_initialized && _tagHandler == null && this != null)
             {
@@ -1596,38 +1629,25 @@ namespace WallstopStudios.UnityHelpers.Tags
                 {
                     _tagHandler.ReleaseDestroyedTags();
                 }
-                return null;
+                return;
             }
 
             try
             {
-                _ = _tagHandler.ForceRemoveTags(handle);
+                _ = _tagHandler.RemoveHandleTags(handle, ref failures);
             }
             catch (Exception tagFailure)
             {
-                return tagFailure;
+                failures.Record(this, tagFailure);
             }
-
-            return null;
         }
 
-        private Exception RunEffectRemovedEvent(EffectHandle handle)
+        private void RunBehaviorRemoval(
+            EffectHandle handle,
+            List<EffectBehavior> behaviors,
+            ref TeardownFailures failures
+        )
         {
-            try
-            {
-                OnEffectRemoved?.Invoke(handle);
-            }
-            catch (Exception eventFailure)
-            {
-                return eventFailure;
-            }
-
-            return null;
-        }
-
-        private Exception RunBehaviorRemoval(EffectHandle handle, List<EffectBehavior> behaviors)
-        {
-            Exception firstFailure = null;
             EffectBehaviorContext context = new(this, handle, 0f);
             foreach (EffectBehavior behavior in behaviors)
             {
@@ -1645,7 +1665,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 }
                 catch (Exception behaviorFailure)
                 {
-                    firstFailure = RecordFailure(firstFailure, behaviorFailure);
+                    failures.Record(this, behaviorFailure);
                 }
 
                 // A pending handler can be retired by an editor update outside play mode.
@@ -1655,11 +1675,9 @@ namespace WallstopStudios.UnityHelpers.Tags
                 }
                 catch (Exception cleanupFailure)
                 {
-                    firstFailure = RecordFailure(firstFailure, cleanupFailure);
+                    failures.Record(this, cleanupFailure);
                 }
             }
-
-            return firstFailure;
         }
 
         private Exception RecordFailure(Exception firstFailure, Exception failure)
@@ -1815,7 +1833,9 @@ namespace WallstopStudios.UnityHelpers.Tags
                         }
                     }
 
-                    _ = ReleaseContributions(handle, changes, failure);
+                    TeardownFailures rollback = default;
+                    rollback.Record(this, failure);
+                    ReleaseContributions(handle, changes, ref rollback);
                 }
 
                 throw;
@@ -2332,9 +2352,12 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
         }
 
-        private Exception RemoveCosmeticEffects(List<CosmeticGrant> grants, bool destroyInstances)
+        private void RemoveCosmeticEffects(
+            List<CosmeticGrant> grants,
+            bool destroyInstances,
+            ref TeardownFailures failures
+        )
         {
-            Exception firstFailure = null;
             foreach (CosmeticGrant grant in grants)
             {
                 CosmeticEffectComponent component = grant.Component;
@@ -2355,13 +2378,13 @@ namespace WallstopStudios.UnityHelpers.Tags
                 }
                 catch (Exception cosmeticFailure)
                 {
-                    firstFailure = RecordFailure(firstFailure, cosmeticFailure);
+                    failures.Record(this, cosmeticFailure);
                 }
             }
 
             if (!destroyInstances)
             {
-                return firstFailure;
+                return;
             }
 
             for (int index = 0; index < grants.Count; ++index)
@@ -2372,19 +2395,22 @@ namespace WallstopStudios.UnityHelpers.Tags
                     continue;
                 }
 
-                firstFailure = MissingTarget
-                    ? DestroyCosmeticObject(instance, firstFailure)
-                    : DestroyCosmeticInstance(instance, grants, index + 1, firstFailure);
+                if (MissingTarget)
+                {
+                    DestroyCosmeticObject(instance, ref failures);
+                }
+                else
+                {
+                    DestroyCosmeticInstance(instance, grants, index + 1, ref failures);
+                }
             }
-
-            return firstFailure;
         }
 
-        private Exception DestroyCosmeticInstance(
+        private void DestroyCosmeticInstance(
             GameObject instance,
             List<CosmeticGrant> grants,
             int firstComponent,
-            Exception firstFailure
+            ref TeardownFailures failures
         )
         {
             bool shouldDestroyGameObject = true;
@@ -2413,18 +2439,19 @@ namespace WallstopStudios.UnityHelpers.Tags
                 catch (Exception cleanupFailure)
                 {
                     // Only a successful claim can transfer responsibility for the clone.
-                    firstFailure = RecordFailure(firstFailure, cleanupFailure);
+                    failures.Record(this, cleanupFailure);
                 }
 
-                firstFailure = DestroyCosmeticObject(component, firstFailure);
+                DestroyCosmeticObject(component, ref failures);
             }
 
-            return shouldDestroyGameObject
-                ? DestroyCosmeticObject(instance, firstFailure)
-                : firstFailure;
+            if (shouldDestroyGameObject)
+            {
+                DestroyCosmeticObject(instance, ref failures);
+            }
         }
 
-        private Exception DestroyCosmeticObject(UnityEngine.Object target, Exception firstFailure)
+        private void DestroyCosmeticObject(UnityEngine.Object target, ref TeardownFailures failures)
         {
             try
             {
@@ -2432,10 +2459,8 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
             catch (Exception destroyFailure)
             {
-                return RecordFailure(firstFailure, destroyFailure);
+                failures.Record(this, destroyFailure);
             }
-
-            return firstFailure;
         }
 
         private void ReleaseBehaviorList(PooledResource<List<EffectBehavior>> lease)

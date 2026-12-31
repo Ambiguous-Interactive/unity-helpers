@@ -4,9 +4,12 @@
 namespace WallstopStudios.UnityHelpers.Tags
 {
     using System;
+    using System.Collections.Generic;
+    using System.Runtime.InteropServices;
     using System.Text.Json.Serialization;
     using System.Threading;
     using Core.Extension;
+    using Utils;
 
     /// <summary>
     /// Opaque identifier for a specific effect application instance.
@@ -110,6 +113,66 @@ namespace WallstopStudios.UnityHelpers.Tags
             return CreateInstance(effect, null);
         }
 
+        /// <summary>
+        /// Clears a list of owned handles and removes each application from its original target.
+        /// </summary>
+        /// <param name="handles">Handles to release. A null or empty list does nothing.</param>
+        /// <remarks>
+        /// Call on the main thread. The list is empty before the first removal callback, so handles
+        /// added by callbacks survive this call. Repeated, expired and unowned handles are harmless.
+        /// The batch also releases pending grants if Unity removed the handler before Awake.
+        /// If a callback throws, removal continues before the first failure is rethrown.
+        /// The handler tries to log later failures when the build and logging filters allow errors.
+        /// </remarks>
+        public static void RemoveAllAndClear(List<EffectHandle> handles)
+        {
+            if (handles is not { Count: > 0 })
+            {
+                return;
+            }
+            if (handles.Count == 1)
+            {
+                EffectHandle handle = handles[0];
+                handles.Clear();
+                RemoveSnapshot(MemoryMarshal.CreateReadOnlySpan(ref handle, 1));
+                return;
+            }
+
+            using PooledArray<EffectHandle> pending = SystemArrayPool<EffectHandle>.Get(
+                handles.Count
+            );
+            handles.CopyTo(pending.array);
+            handles.Clear();
+            RemoveSnapshot(pending.array.AsSpan(0, pending.length));
+        }
+
+        /// <summary>
+        /// Clears a dictionary of owned handles and removes each application from its original target.
+        /// </summary>
+        /// <typeparam name="TKey">The key used to track each application. Keys do not select targets.</typeparam>
+        /// <param name="handles">Handles to release. A null or empty dictionary does nothing.</param>
+        /// <remarks>
+        /// Call on the main thread. The dictionary is empty before the first removal callback, so
+        /// callbacks can reuse the same keys. Repeated, expired and unowned handles are harmless.
+        /// The batch also releases pending grants if Unity removed the handler before Awake.
+        /// If a callback throws, removal continues before the first failure is rethrown.
+        /// The handler tries to log later failures when the build and logging filters allow errors.
+        /// </remarks>
+        public static void RemoveAllAndClear<TKey>(Dictionary<TKey, EffectHandle> handles)
+        {
+            if (handles is not { Count: > 0 })
+            {
+                return;
+            }
+
+            using PooledArray<EffectHandle> pending = SystemArrayPool<EffectHandle>.Get(
+                handles.Count
+            );
+            handles.Values.CopyTo(pending.array, 0);
+            handles.Clear();
+            RemoveSnapshot(pending.array.AsSpan(0, pending.length));
+        }
+
         internal static EffectHandle CreateInstance(
             AttributeEffect effect,
             EffectLifetime issuer,
@@ -123,6 +186,21 @@ namespace WallstopStudios.UnityHelpers.Tags
         internal static EffectHandle CreateInstanceInternal()
         {
             return CreateInstance(null, null);
+        }
+
+        private static void RemoveSnapshot(ReadOnlySpan<EffectHandle> pending)
+        {
+            TeardownFailures failures = new(deferReports: true);
+            foreach (EffectHandle handle in pending)
+            {
+                EffectHandler handler = handle.Issuer?.Handler;
+                // A handler destroyed before Awake can still own grants on its surviving target.
+                if (!ReferenceEquals(handler, null))
+                {
+                    handler.RemoveAndRecordFailure(handle, ref failures);
+                }
+            }
+            failures.Finish()?.Throw();
         }
 
         /// <summary>Removes this application from its handler once, even if another copy also calls Remove.</summary>
