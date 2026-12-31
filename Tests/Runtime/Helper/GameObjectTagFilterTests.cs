@@ -152,6 +152,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void MatchesWhitespaceOnlyTagExactlyWhenRegistered()
+        {
+            const string name = "   ";
+            // Exercise both tag tables without modifying the project that runs the tests.
+            bool registered = true;
+            try
+            {
+                _ = GameObject.FindWithTag(name);
+            }
+            catch (UnityException)
+            {
+                registered = false;
+            }
+
+            GameObject target = Track(new GameObject(nameof(GameObjectTagFilterTests)));
+            GameObjectTagFilter filter = new(new[] { name });
+            if (registered)
+            {
+                target.tag = name;
+                Assert.AreEqual(name, target.tag);
+            }
+
+            Assert.AreEqual(registered ? 0 : 1, filter.InvalidTagCount);
+            Assert.AreEqual(registered, filter.Matches(target));
+            Assert.AreEqual(registered, filter.Matches(target.transform));
+        }
+
+        [Test]
         public void DoesNotTrimOrFoldNames()
         {
             GameObject target = Track(new GameObject(nameof(GameObjectTagFilterTests)));
