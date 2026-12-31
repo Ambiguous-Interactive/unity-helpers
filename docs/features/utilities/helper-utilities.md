@@ -528,6 +528,11 @@ handles before cancellation, so callbacks that schedule more work during cancell
 new handles. A destroyed owner still clears the list. These APIs run on Unity's main thread;
 stopping a coroutine through another API does not remove its tracked handle.
 
+Each scheduled delay allocates an iterator and a coroutine handle. The iterator stores the
+callback directly. Passing invalid arguments to `TryExecuteTrackedAfterDelay` creates no callback
+state. For frequent delays, reuse the delegate when possible and reserve space in the list for
+the number of callbacks you expect to have pending at once.
+
 ---
 
 ### Repeating Execution with Jitter
