@@ -888,11 +888,8 @@ Automatically syncs a `PolygonCollider2D` to the current sprite. By default it c
 physics shape, including any authored outline and any padding introduced by Unity's shape generator.
 Enable **Trace Exactly** (`traceExactly`) to trace opaque art instead.
 
-On Unity 6.6 and later, the default mode and
-[`Helpers.UpdateShapeToSprite`](../utilities/helper-utilities.md#collider-syncing) copy all physics
-paths in one call. Earlier Unity versions copy one path at a time. Both keep the collider's
-enabled state, offset and path order. A sprite with no physics paths clears the collider.
-Leave the collider enabled during updates to preserve contacts and ignored collision pairs.
+Leave the collider enabled when changing sprites. Disabling it can cause extra exit and enter
+events for objects that stay in contact.
 
 | Generated shape (default)                                                               | Exact art selected                                                       |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |

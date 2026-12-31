@@ -1147,7 +1147,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>
         /// Copies a sprite's physics paths without changing the collider's enabled state.
         /// </summary>
-        /// <remarks>Unity 6.6 and later can copy all paths at once. A sprite with no paths clears the collider.</remarks>
+        /// <remarks>A sprite with no physics paths clears the collider. A missing sprite leaves it unchanged.</remarks>
         public static void UpdateShapeToSprite(Sprite sprite, PolygonCollider2D collider)
         {
             if (sprite == null || collider == null)
@@ -1163,7 +1163,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return;
             }
 
-#if UNITY_6000_6_OR_NEWER
+#if UNITY_6000_3_OR_NEWER
             const float detail = 0.25f;
             const byte alphaTolerance = 200;
             const bool detectHoles = true;
