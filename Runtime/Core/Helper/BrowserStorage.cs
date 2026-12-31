@@ -54,7 +54,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private static extern int WUHBrowserStorageDeleteKey(string key);
 #endif
 
-        private static bool IsSupportedText(string value)
+        internal static bool IsSupportedKey(string key)
+        {
+            return !string.IsNullOrEmpty(key) && IsSupportedText(key);
+        }
+
+        internal static bool IsSupportedText(string value)
         {
             if (value == null)
             {
@@ -226,7 +231,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private bool TryGetStorageKey(string key, out string storageKey)
         {
-            if (_keyPrefix == null || string.IsNullOrEmpty(key) || !IsSupportedText(key))
+            if (_keyPrefix == null || !IsSupportedKey(key))
             {
                 storageKey = null;
                 return false;

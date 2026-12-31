@@ -22,6 +22,7 @@ Static helper classes and utilities that solve common programming problems witho
 - [Stopwatch Timestamps](#stopwatch-timestamps): Elapsed time and exact duration-to-counter conversions
 - [Elapsed Time Checks](#elapsed-time-checks): Exact inclusive wait checks over caller-supplied clock samples
 - [Wall Time Provider](#wall-time-provider): UTC and monotonic time that tests can control
+- [Browser String Storage](#browser-string-storage) and [grouped browser saves](#save-related-browser-values-together)
 - [Environment Detection](#environment-detection): CI, batch mode, and runtime environment
 
 ---
@@ -3206,6 +3207,51 @@ failure. Scoped operations construct a prefixed key; raw operations reuse the su
 See Unity's [browser scripting guide](https://docs.unity3d.com/2021.3/Documentation/Manual/webgl-interactingwithbrowserscripting.html)
 and [PlayerPrefs documentation](https://docs.unity3d.com/2021.3/Documentation/ScriptReference/PlayerPrefs.html)
 for native string marshalling and platform storage limits.
+
+### Save related browser values together
+
+Use `BrowserStorageDocument` when a small record and its index must appear together on reload.
+Give the document a dedicated key. It leaves separate keys alone and does no migration.
+For one value that already contains the whole save, `BrowserStorage.TrySetString` is enough.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public static class CheckpointSave
+{
+    public static bool TrySave(BrowserStorage storage, out BrowserStorageDocument profile)
+    {
+        return BrowserStorageDocument.TryOpen(storage, "profile", out profile)
+            && profile.TrySetString("slot-2", "cave")
+            && profile.TrySetString("active", "slot-2")
+            && profile.TryCommit();
+    }
+}
+```
+
+If the call fails with a null `profile`, keep the saved text intact. Only a confirmed missing key
+opens an empty document. A present empty string, invalid JSON, a duplicate key, an unsupported
+version or a detected read failure prevents opening. The format is a two-item JSON array with
+version `1` and an object of string pairs. Keys and values follow the same text rules as
+`BrowserStorage`, including case-sensitive keys and support for empty values.
+
+If `profile.HasPendingChanges` is true, keep **that instance** until the player retries or cancels.
+Calling `TrySave` again would open a fresh copy without those changes.
+
+- `profile.TryGetString("active", out string saved)` reads the last committed view.
+  Pass `includePending: true` to see the latest edits, including a staged `TryDeleteKey`.
+- `profile.TryCommit(out bool conflict)` retries all edits in one write. On WebGL, a refused write
+  leaves the previous document intact. A clean commit does no storage I/O.
+- If `conflict` is true, the stored text changed or the key appeared or disappeared.
+  Reopen and decide how to reconcile the edits. `profile.Discard()` forgets all pending edits
+  and keeps the original view.
+
+Use one writer on the main thread. The comparison checks the exact saved text just before writing.
+Another tab can still write between the check and the update. Each dirty commit encodes the entire
+document and reads the stored value, so keep groups small and allow space for JSON escaping.
+Pending edits disappear when the page closes. The PlayerPrefs limits above also apply here.
 
 ### WebGL startup class 115 diagnostics
 

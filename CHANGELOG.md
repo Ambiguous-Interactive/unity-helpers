@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add [`BrowserStorageDocument`](./docs/features/utilities/helper-utilities.md#save-related-browser-values-together) to save related values in one write, retry pending edits and detect conflicting changes ([#1736](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1736)).
 - Add [`GameObjectTagFilter`](./docs/features/utilities/helper-utilities.md#match-unity-tags) to check a component or game object against a list of Unity tags without reading a new tag string on each check ([#1919](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1919)).
 - Add [`WUH034`](./docs/features/analyzers.md#wuh034-a-discarded-pool-lease) to warn when a call to `WallstopGenericPool<T>.Get` discards the lease needed to return the item ([#1883](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1883)).
 - Add `AttributesComponent.ApplyMissingAttributeModifications` to [apply bonuses to stats initialized later](./docs/features/effects/effects-system.md#stats-initialized-after-application). The original bonuses and deadline stay in place ([#1819](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1819)).
