@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Tests.TestDoubles;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     [TestFixture]
     public sealed class SpanOrderingTests
@@ -111,6 +112,72 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void PairedDescendingShuffleMatchesSingleSpanDrawsAndKeepsPairs()
+        {
+            int[] positions = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
+            string[] labels =
+            {
+                "before",
+                "red",
+                "blue",
+                "red",
+                "green",
+                "blue",
+                "red",
+                "green",
+                "after",
+            };
+            int[] expected = (int[])positions.Clone();
+            string[] original = (string[])labels.Clone();
+            IRandom oracle = new PcgRandom(0L);
+            IRandom tested = new PcgRandom(0L);
+            List<int> bounds = new();
+            EdgeCaseRandom recorded = new(boundedIntSampler: bound =>
+            {
+                bounds.Add(bound);
+                return tested.Next(bound);
+            });
+
+            expected.AsSpan(1, 7).ShuffleDescending(oracle);
+            Assert.IsTrue(positions.AsSpan(1, 7).ShuffleDescending(labels.AsSpan(1, 7), recorded));
+
+            CollectionAssert.AreEqual(new[] { 7, 6, 5, 4, 3, 2 }, bounds);
+            CollectionAssert.AreEqual(expected, positions);
+            for (int index = 0; index < positions.Length; ++index)
+            {
+                Assert.AreEqual(original[positions[index]], labels[index]);
+            }
+            Assert.AreEqual(oracle.InternalState, tested.InternalState);
+            Assert.AreEqual(oracle.NextUint(), tested.NextUint());
+        }
+
+        [Test]
+        public void PairedDescendingShuffleUsesDefaultGeneratorOnDisjointSlices()
+        {
+            int[] values = { 0, 1, 10, 11 };
+            int[] expected = { 0, 1 };
+            IRandom oracle = PRNG.Instance.Copy();
+            expected.AsSpan().ShuffleDescending(oracle);
+            Assert.IsTrue(values.AsSpan(0, 2).ShuffleDescending(values.AsSpan(2, 2)));
+            Assert.AreEqual(oracle.InternalState, PRNG.Instance.InternalState);
+            CollectionAssert.AreEqual(
+                new[] { expected[0], expected[1], expected[0] + 10, expected[1] + 10 },
+                values
+            );
+        }
+
+        [Test]
+        public void PairedDescendingShuffleDoesNotAllocateAfterSetup()
+        {
+            int[] positions = { 0, 1, 2, 3 };
+            string[] labels = { "a", "b", "c", "d" };
+            IRandom random = new PcgRandom(42L);
+            GCAssert.DoesNotAllocate(() =>
+                positions.AsSpan().ShuffleDescending(labels.AsSpan(), random)
+            );
+        }
+
+        [Test]
         public void PairedShuffleMatchesExistingAscendingDrawsAndKeepsPairs()
         {
             int[] first = { 0, 1, 2, 3, 4, 5 };
@@ -153,6 +220,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             int[] values = { 0, 1, 2, 3 };
             Assert.IsFalse(values.AsSpan().Shuffle(new int[3].AsSpan(), random));
             Assert.IsFalse(values.AsSpan().Shuffle(new string[3].AsSpan(), random));
+            string[] labels = { "a", "b", "c" };
+            Assert.IsFalse(values.AsSpan().ShuffleDescending(labels.AsSpan(), random));
+            Assert.IsFalse(labels.AsSpan().ShuffleDescending(values.AsSpan(), random));
+            Assert.IsFalse(Span<int>.Empty.ShuffleDescending(labels.AsSpan(0, 1), random));
+            Assert.IsFalse(values.AsSpan(0, 1).ShuffleDescending(Span<string>.Empty, random));
+            CollectionAssert.AreEqual(new[] { "a", "b", "c" }, labels);
             CollectionAssert.AreEqual(new[] { 0, 1, 2, 3 }, values);
         }
 
@@ -162,10 +235,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             EdgeCaseRandom random = new();
             Span<int>.Empty.ShuffleDescending(random);
             Assert.IsTrue(Span<int>.Empty.Shuffle(Span<string>.Empty, random));
+            Assert.IsTrue(Span<int>.Empty.ShuffleDescending(Span<string>.Empty, random));
             int[] values = { 99, 1, 98 };
             string[] pairs = { "before", "one", "after" };
             values.AsSpan(1, 1).ShuffleDescending(random);
             Assert.IsTrue(values.AsSpan(1, 1).Shuffle(pairs.AsSpan(1, 1), random));
+            Assert.IsTrue(values.AsSpan(1, 1).ShuffleDescending(pairs.AsSpan(1, 1), random));
             CollectionAssert.AreEqual(new[] { 99, 1, 98 }, values);
             CollectionAssert.AreEqual(new[] { "before", "one", "after" }, pairs);
         }

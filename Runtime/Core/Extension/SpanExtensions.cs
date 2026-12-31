@@ -78,6 +78,43 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
         }
 
+        /// <summary>Shuffles two aligned spans together in descending index order.</summary>
+        /// <typeparam name="TFirst">The element type of the first span.</typeparam>
+        /// <typeparam name="TSecond">The element type of the second span.</typeparam>
+        /// <param name="first">The first span to shuffle in place.</param>
+        /// <param name="second">The matching entries to move with the first span.</param>
+        /// <param name="random">The generator to use, or null to use <see cref="PRNG.Instance"/>.</param>
+        /// <returns>False for unequal lengths, without drawing or writing. Otherwise true.</returns>
+        /// <remarks>
+        /// The spans must occupy disjoint storage. Each index from the last down to one uses
+        /// one <c>Next(index + 1)</c> draw for both spans, matching the single-span descending
+        /// shuffle. Empty and single-element pairs draw nothing.
+        /// </remarks>
+        public static bool ShuffleDescending<TFirst, TSecond>(
+            this Span<TFirst> first,
+            Span<TSecond> second,
+            IRandom random = null
+        )
+        {
+            int count = first.Length;
+            if (second.Length != count)
+            {
+                return false;
+            }
+            if (count < 2)
+            {
+                return true;
+            }
+            random ??= PRNG.Instance;
+            for (int index = count - 1; 0 < index; --index)
+            {
+                int selected = random.Next(index + 1);
+                (first[index], first[selected]) = (first[selected], first[index]);
+                (second[index], second[selected]) = (second[selected], second[index]);
+            }
+            return true;
+        }
+
         /// <summary>
         /// Copies <paramref name="source"/> into <paramref name="destination"/> and shuffles the
         /// copy, leaving <paramref name="source"/> untouched.

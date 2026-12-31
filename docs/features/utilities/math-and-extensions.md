@@ -2383,13 +2383,20 @@ the search value; upper bound selects the first strictly greater value. Both
 return the span length when no such element exists, and zero for an empty span.
 They run in O(log n), do not write the input and do not box the comparer.
 
-The existing `Shuffle` uses ascending `Next(i, count)` draws.
-`ShuffleDescending` uses descending `Next(i + 1)` draws, from the last index to one.
-Both draw exactly `count - 1` times for nontrivial spans. This choice matters for
-retained seeds: changing direction changes the generated sequence.
+To replay a seeded shuffle, keep the direction of the original loop. For two or more
+entries, both directions make `count - 1` draws. They can produce different
+permutations from the same seed.
 
-`first.Shuffle(second, random)` applies one ascending permutation to two aligned
-spans. It returns false before writes or draws when lengths differ. Both spans must have disjoint storage, including when their element types match;
-overlapping views are unsupported.
-Empty and single-element spans consume no draws. A null generator uses
+| Single span                       | Paired spans                                           | Draw order                                      |
+| --------------------------------- | ------------------------------------------------------ | ----------------------------------------------- |
+| `first.Shuffle(random)`           | `first.Shuffle(second, random)`                        | `Next(i, count)` from index zero to `count - 2` |
+| `first.ShuffleDescending(random)` | `first.ShuffleDescending(second, random)` (unreleased) | `Next(i + 1)` from the last index down to one   |
+
+Each paired overload moves the entries at the same index together. For example,
+shuffling four items and their labels in descending order calls `Next(4)`, `Next(3)`
+and `Next(2)` once each across both spans.
+
+The spans must occupy disjoint storage, even when their element types match.
+Unequal lengths return `false` before any writes or draws. Equal lengths return
+`true`, with no draws for empty or single-element spans. A null generator uses
 `PRNG.Instance`. The operations allocate no managed storage after generator setup.
