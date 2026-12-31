@@ -327,6 +327,7 @@ def check_compatibility_import(
     for asset in assets:
         if asset.source_path is None or not asset.pathname.startswith(f"{ASSET_ROOT}/Runtime/"):
             continue
+        assert entries[f"{asset.guid}/pathname"].decode("utf-8") == asset.pathname
         relative = Path(asset.pathname).relative_to(ASSET_ROOT)
         target = installed / relative
         assert target.resolve().is_relative_to(installed)
@@ -368,10 +369,18 @@ def check_compatibility_import(
     )
     assert result.returncode == 0, result.stdout + result.stderr
     payload = cast("dict[str, dict[str, list[dict[str, str]]]]", json.loads(result.stdout))
-    paths = [Path(item["FullPath"]).resolve() for item in payload["Items"]["Compile"]]
+    items = payload["Items"]["Compile"]
+    paths = [Path(item["FullPath"]).resolve() for item in items]
     assert len(paths) == len(set(paths))
     assert all(path.is_relative_to(installed) for path in paths)
     assert installed / "Runtime/Core/DataStructure/Deque.cs" in paths
+    # An import relative to the host can accidentally work at this directory depth.
+    runtime = installed / "Runtime"
+    for item in items:
+        if Path(item["DefiningProjectFullPath"]).resolve().is_relative_to(runtime):
+            source_path = Path(item["Identity"])
+            assert source_path.is_absolute(), source_path
+            assert source_path.resolve().is_relative_to(runtime), source_path
     replay = subprocess.run(
         [dotnet, "run", "--project", "Replay.csproj", "--configuration", "Release"],
         cwd=tooling / fixture,
