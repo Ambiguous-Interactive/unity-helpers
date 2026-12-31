@@ -69,14 +69,19 @@ namespace WallstopStudios.UnityHelpers.Tags
         {
             try
             {
-                context.LogError(message, failure);
+                WallstopStudiosLogger.LogErrorCore(context, message, failure, pretty: true);
             }
             catch (Exception)
             {
                 // Formatting the exception can itself throw. Retry without reading its details.
                 try
                 {
-                    context.LogError($"{message} Its details could not be logged.", pretty: false);
+                    WallstopStudiosLogger.LogErrorCore(
+                        context,
+                        $"{message} Its details could not be logged.",
+                        e: null,
+                        pretty: false
+                    );
                 }
                 catch (Exception)
                 {
