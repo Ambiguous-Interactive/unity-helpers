@@ -467,6 +467,50 @@ if (!Serializer.TryWriteToJsonFile(data, "save.json"))
 - Handling corrupted save files gracefully
 - Writing to paths that may not be writable
 
+#### Save only if the file still matches
+
+If another writer can change the save, ask `TryReadFromJsonFile` for the original bytes
+(unreleased). A second read could give you a newer file than the one you decoded. Pass the
+unchanged bytes to [`DurableFile.TryCompareExchangeBytes`](../utilities/helper-utilities.md#compare-and-exchange-saved-bytes)
+when saving.
+
+This example toggles a setting stored as a single JSON Boolean. It writes UTF-8. If the method
+returns `true` with `changed` set to `false`, reload the setting before deciding how to proceed.
+A `false` result reports a read or write error.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Helper;
+using WallstopStudios.UnityHelpers.Core.Serialization;
+
+public static class SettingFile
+{
+    public static bool TryToggle(string path, out bool changed, out Exception error)
+    {
+        if (!Serializer.TryReadFromJsonFile(path, out bool enabled, out byte[] snapshot, out error))
+        {
+            changed = false;
+            return false;
+        }
+
+        bool next = !enabled;
+        byte[] replacement = Serializer.JsonSerialize(next);
+        return DurableFile.TryCompareExchangeBytes(path, snapshot, replacement, out changed, out error);
+    }
+}
+```
+
+The snapshot is your own byte array, including any byte order mark. A complete read returns
+these bytes even if the encoding or JSON is invalid. Preserve rejected data for recovery.
+An empty file gives you an empty array. If the file read fails, the snapshot is `null`.
+That alone does not mean the file is missing.
+
+The comparison checks bytes. An identical replacement still matches. Writers must cooperate
+as described in [Durable File Guarantees](../utilities/durable-file-guarantees.md).
+Use the overloads without a snapshot when you do not need to keep the file bytes.
+
 ### Failure diagnostics
 
 New `SerializationFailureException` instances and their derived exceptions use `operation failed`
