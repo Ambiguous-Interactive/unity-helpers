@@ -9,6 +9,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
     public static partial class Helpers
     {
+        /// <summary>Collects matching components from the nearest parent up to the root, including inactive objects.</summary>
+        /// <typeparam name="T">The component type or interface to find.</typeparam>
+        /// <param name="component">The starting component. A null or destroyed component yields no matches.</param>
+        /// <param name="buffer">The list to clear and fill in hierarchy order.</param>
+        /// <param name="includeSelf">Search the starting object first.</param>
+        /// <returns>The supplied list, including disabled components.</returns>
         public static List<T> IterateOverAllParentComponentsRecursively<T>(
             this Component component,
             List<T> buffer,
@@ -21,21 +27,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return buffer;
             }
 
-            using PooledResource<List<T>> bufferResource = Buffers<T>.List.Get(
-                out List<T> internalBuffer
-            );
-            if (includeSelf)
+            Component start = includeSelf ? component : component.transform.parent;
+            if (start != null)
             {
-                component.GetComponents(internalBuffer);
-                buffer.AddRange(internalBuffer);
-            }
-
-            Transform parent = component.transform.parent;
-            while (parent != null)
-            {
-                parent.GetComponents(internalBuffer);
-                buffer.AddRange(internalBuffer);
-                parent = parent.parent;
+                start.GetComponentsInParent(includeInactive: true, buffer);
             }
 
             return buffer;

@@ -666,6 +666,11 @@ PoolPurgeSettings.PurgeOnAppBackground = true; // Application loses focus
 PoolPurgeSettings.PurgeOnSceneUnload = true;   // Scene unloaded
 ```
 
+When Unity signals low memory, each generic pool keeps `MinRetainCount` idle items if available.
+It skips the temporary list when no items can leave or no purge or disposal callbacks are set.
+Otherwise, the pool removes the whole batch before it calls your callbacks, newest item first.
+Active leases remain valid.
+
 ### Mobile Considerations
 
 On mobile platforms:

@@ -953,30 +953,33 @@ Helpers.IterateOverAllChildrenRecursivelyBreadthFirst(
 
 ### Parent Traversal
 
-**Walk up the hierarchy:**
+Pass a reusable list to `IterateOverAllParentComponentsRecursively` for repeated searches.
+Each call replaces its contents and returns the same list. The search starts at the immediate
+parent and moves up to the root, including inactive objects and disabled components.
+Set `includeSelf` to search the starting object first.
+
+<!-- doc-sample: compiles -->
 
 ```csharp
+using System.Collections.Generic;
+using UnityEngine;
 using WallstopStudios.UnityHelpers.Core.Helper;
 
-// Find component in parents
-Helpers.IterateOverAllParentComponentsRecursively<Canvas>(transform, canvas =>
+public sealed class ParentCanvases : MonoBehaviour
 {
-    Debug.Log($"Found canvas: {canvas.name}");
-});
+    private readonly List<Canvas> _canvases = new();
 
-// Get all parents (no component filter)
-using (var buffer = Buffers<Transform>.List.Get())
-{
-    Helpers.IterateOverAllParents(transform, buffer.Value);
-    // buffer contains all parent transforms up to root
+    public IReadOnlyList<Canvas> FindCanvases()
+    {
+        return this.IterateOverAllParentComponentsRecursively(_canvases, includeSelf: true);
+    }
 }
 ```
 
-**Use for:**
-
-- Finding UI Canvas parents
-- Inheritance checking (is this under X?)
-- Walking to root of hierarchy
+Read the results before the next call to `FindCanvases`. A null or destroyed source clears
+the list. For a lazy search, omit the list and specify the component type explicitly with
+`transform.IterateOverAllParentComponentsRecursively<Canvas>()`. To walk parent transforms
+without filtering by component, use `transform.IterateOverAllParents()`.
 
 ---
 

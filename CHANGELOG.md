@@ -135,7 +135,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Prevent a non-finite custom pool clock from hanging a purge or corrupting rent timestamps ([#1751](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1751)).
 - Fix the global pool budget evicting items from a newer pool before an older one when their item types differ ([#1746](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1746)).
 - Fix incorrect spatial tree and hash results at zero, tiny and rounded radius boundaries ([#1748](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1748)).
-- Fix pool maintenance, budget checks and purge-all calls allocating on the main thread after new pools were registered ([#1607](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1607)).
+- Reduce main-thread allocations from pool maintenance, budget checks and purge-all calls after new pools register. [Low-memory cleanup](./docs/features/utilities/pooling-guide.md#application-lifecycle-hooks) copies removed items only when a callback needs them ([#1607](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1607), [#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Fix sprite atlas generation, automatic settings and cache updates, and sprite and animation tools saving unrelated unsaved assets. Failed atlas saves are now reported, and the animation copier now includes unsaved edits to the source clip ([#1658](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1658)).
 - Fix folder usage counts growing on every editor load when an old `PersistentDirectorySettings` file could not be deleted. An old file that stays is now added once, and later loads add only its new uses ([#1670](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1670)).
 - Fix sets and dictionaries losing random generator keys with different cached draws, PCG streams or generator types ([#1616](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1616)).
@@ -221,6 +221,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Speed up [parent component searches](./docs/features/utilities/helper-utilities.md#parent-traversal) that reuse a list.
 - Speed up [sprite collider updates](./docs/features/inspector/utility-components.md#matchcollidertosprite) in `MatchColliderToSprite` and `Helpers.UpdateShapeToSprite` on Unity 6.3 and later ([#1711](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1711)).
 - Reduce allocations when [tracking delayed callbacks](./docs/features/utilities/helper-utilities.md#delayed-execution). Invalid requests no longer allocate callback state.
 - Speed up loading and saving Animation Creator settings. **Save to All Sources** now looks up sprite identities and encodes a complete configuration once per save ([guide](./docs/features/editor-tools/editor-tools-guide.md#animation-creator), [#1784](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1784)).

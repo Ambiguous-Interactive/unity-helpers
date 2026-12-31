@@ -1142,7 +1142,7 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// ]]></code>
     /// </example>
     /// </remarks>
-    public sealed class WallstopGenericPool<T>
+    public sealed partial class WallstopGenericPool<T>
         : IDisposable,
             GlobalPoolRegistry.IPoolStatistics,
             IAutomaticPoolMaintenance
@@ -1527,33 +1527,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            using PurgeBufferLease<PooledEntry> toPurgeLease = PurgeBuffer<PooledEntry>.Get(
-                out List<PooledEntry> toPurge
-            );
-            int purged = 0;
-
-            for (int i = _pool.Count - 1; 0 <= i && effectiveMinRetain < _pool.Count; i--)
-            {
-                PooledEntry entry = _pool[i];
-                _pool.RemoveAt(i);
-                ++purged;
-                ++_purgeCount;
-
-                toPurge.Add(entry);
-            }
-
-            if (0 < purged)
-            {
-                ++_fullPurgeOperations;
-            }
-
-            foreach (PooledEntry entry in toPurge)
-            {
-                InvokeOnPurge(entry.Value, reason);
-                InvokeOnDispose(entry.Value);
-            }
-
-            return purged;
+            return PurgeNewest(reason, clearPending: false);
         }
 
         /// <summary>
@@ -1568,8 +1542,8 @@ namespace WallstopStudios.UnityHelpers.Utils
         ///   <item><description>Responding to memory pressure warnings</description></item>
         ///   <item><description>Testing and debugging pool behavior</description></item>
         /// </list>
-        /// Unlike emergency purges (<see cref="PurgeReason.MemoryPressure"/>), this still respects
-        /// <see cref="MinRetainCount"/> and intelligent purging hysteresis.
+        /// Both this method and low-memory cleanup keep <see cref="MinRetainCount"/> idle items
+        /// when available. Normal cleanup also takes intelligent purging hysteresis into account.
         /// </remarks>
         public int ForceFullPurge()
         {
@@ -1603,37 +1577,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            int effectiveMinRetain = MinRetainCount;
-
-            using PurgeBufferLease<PooledEntry> toPurgeLease = PurgeBuffer<PooledEntry>.Get(
-                out List<PooledEntry> toPurge
-            );
-            int purged = 0;
-
-            for (int i = _pool.Count - 1; 0 <= i && effectiveMinRetain < _pool.Count; i--)
-            {
-                PooledEntry entry = _pool[i];
-                _pool.RemoveAt(i);
-                ++purged;
-                ++_purgeCount;
-
-                toPurge.Add(entry);
-            }
-
-            _hasPendingPurges = false;
-
-            if (0 < purged)
-            {
-                ++_fullPurgeOperations;
-            }
-
-            foreach (PooledEntry entry in toPurge)
-            {
-                InvokeOnPurge(entry.Value, reason);
-                InvokeOnDispose(entry.Value);
-            }
-
-            return purged;
+            return PurgeNewest(reason, clearPending: true);
         }
 
         /// <inheritdoc />
@@ -1644,29 +1588,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            int minRetain = MinRetainCount;
-            using PurgeBufferLease<PooledEntry> toPurgeLease = PurgeBuffer<PooledEntry>.Get(
-                out List<PooledEntry> toPurge
-            );
-            int purged = 0;
-
-            for (int i = _pool.Count - 1; 0 <= i && purged < count && minRetain < _pool.Count; i--)
-            {
-                PooledEntry entry = _pool[i];
-                _pool.RemoveAt(i);
-                ++purged;
-                ++_purgeCount;
-
-                toPurge.Add(entry);
-            }
-
-            foreach (PooledEntry entry in toPurge)
-            {
-                InvokeOnPurge(entry.Value, PurgeReason.BudgetExceeded);
-                InvokeOnDispose(entry.Value);
-            }
-
-            return purged;
+            return PurgeNewest(PurgeReason.BudgetExceeded, clearPending: false, budget: count);
         }
 
         /// <summary>
@@ -1726,35 +1648,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         internal int PurgeCritical(float currentTime)
         {
-            int minRetain = MinRetainCount;
-            using PurgeBufferLease<PooledEntry> toPurgeLease = PurgeBuffer<PooledEntry>.Get(
-                out List<PooledEntry> toPurge
-            );
-            int purged = 0;
-
-            for (int i = _pool.Count - 1; 0 <= i && minRetain < _pool.Count; i--)
-            {
-                PooledEntry entry = _pool[i];
-                _pool.RemoveAt(i);
-                ++purged;
-                ++_purgeCount;
-
-                toPurge.Add(entry);
-            }
-
-            _hasPendingPurges = false;
-            if (0 < purged)
-            {
-                ++_fullPurgeOperations;
-            }
-
-            foreach (PooledEntry entry in toPurge)
-            {
-                InvokeOnPurge(entry.Value, PurgeReason.MemoryPressure);
-                InvokeOnDispose(entry.Value);
-            }
-
-            return purged;
+            return PurgeNewest(PurgeReason.MemoryPressure, clearPending: true);
         }
 
         private void ReturnToPool(T value)
@@ -2159,12 +2053,6 @@ namespace WallstopStudios.UnityHelpers.Utils
                 TryPeriodicPurge(ReadClock());
             }
         }
-
-        private struct PooledEntry
-        {
-            public T Value;
-            public float ReturnTime;
-        }
     }
 #else
     /// <summary>
@@ -2216,7 +2104,7 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// ]]></code>
     /// </example>
     /// </remarks>
-    public sealed class WallstopGenericPool<T>
+    public sealed partial class WallstopGenericPool<T>
         : IDisposable,
             GlobalPoolRegistry.IPoolStatistics,
             IAutomaticPoolMaintenance
@@ -2655,34 +2543,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            // Renting a pooled list here can recursively trigger this purge and overflow the stack.
-            using PurgeBufferLease<PooledEntry> toPurgeLease = PurgeBuffer<PooledEntry>.Get(
-                out List<PooledEntry> toPurge
-            );
-            lock (_lock)
-            {
-                for (int i = _pool.Count - 1; 0 <= i && effectiveMinRetain < _pool.Count; i--)
-                {
-                    toPurge.Add(_pool[i]);
-                    _pool.RemoveAt(i);
-                }
-            }
-
-            int purged = toPurge.Count;
-            if (0 < purged)
-            {
-                Interlocked.Add(ref _purgeCount, purged);
-
-                Interlocked.Increment(ref _fullPurgeOperations);
-            }
-
-            foreach (PooledEntry entry in toPurge)
-            {
-                InvokeOnPurge(entry.Value, reason);
-                InvokeOnDispose(entry.Value);
-            }
-
-            return purged;
+            return PurgeNewest(reason, clearPending: false);
         }
 
         /// <summary>
@@ -2697,8 +2558,8 @@ namespace WallstopStudios.UnityHelpers.Utils
         ///   <item><description>Responding to memory pressure warnings</description></item>
         ///   <item><description>Testing and debugging pool behavior</description></item>
         /// </list>
-        /// Unlike emergency purges (<see cref="PurgeReason.MemoryPressure"/>), this still respects
-        /// <see cref="MinRetainCount"/> and intelligent purging hysteresis.
+        /// Both this method and low-memory cleanup keep <see cref="MinRetainCount"/> idle items
+        /// when available. Normal cleanup also takes intelligent purging hysteresis into account.
         /// </remarks>
         public int ForceFullPurge()
         {
@@ -2732,37 +2593,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            int effectiveMinRetain = MinRetainCount;
-
-            // Renting a pooled list here can recursively trigger this purge.
-            using PurgeBufferLease<PooledEntry> toPurgeLease = PurgeBuffer<PooledEntry>.Get(
-                out List<PooledEntry> toPurge
-            );
-            lock (_lock)
-            {
-                for (int i = _pool.Count - 1; 0 <= i && effectiveMinRetain < _pool.Count; i--)
-                {
-                    toPurge.Add(_pool[i]);
-                    _pool.RemoveAt(i);
-                }
-            }
-
-            Volatile.Write(ref _hasPendingPurges, 0);
-
-            int purged = toPurge.Count;
-            if (0 < purged)
-            {
-                Interlocked.Add(ref _purgeCount, purged);
-                Interlocked.Increment(ref _fullPurgeOperations);
-            }
-
-            foreach (PooledEntry entry in toPurge)
-            {
-                InvokeOnPurge(entry.Value, reason);
-                InvokeOnDispose(entry.Value);
-            }
-
-            return purged;
+            return PurgeNewest(reason, clearPending: true);
         }
 
         /// <inheritdoc />
@@ -2773,38 +2604,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            int minRetain = MinRetainCount;
-
-            // Renting a pooled list here can recursively trigger this purge.
-            using PurgeBufferLease<PooledEntry> toPurgeLease = PurgeBuffer<PooledEntry>.Get(
-                out List<PooledEntry> toPurge
-            );
-            lock (_lock)
-            {
-                for (
-                    int i = _pool.Count - 1;
-                    0 <= i && toPurge.Count < count && minRetain < _pool.Count;
-                    i--
-                )
-                {
-                    toPurge.Add(_pool[i]);
-                    _pool.RemoveAt(i);
-                }
-            }
-
-            int purged = toPurge.Count;
-            if (0 < purged)
-            {
-                Interlocked.Add(ref _purgeCount, purged);
-            }
-
-            foreach (PooledEntry entry in toPurge)
-            {
-                InvokeOnPurge(entry.Value, PurgeReason.BudgetExceeded);
-                InvokeOnDispose(entry.Value);
-            }
-
-            return purged;
+            return PurgeNewest(PurgeReason.BudgetExceeded, clearPending: false, budget: count);
         }
 
         /// <summary>
@@ -2877,36 +2677,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         internal int PurgeCritical(float currentTime)
         {
-            int minRetain = MinRetainCount;
-
-            using PurgeBufferLease<PooledEntry> toPurgeLease = PurgeBuffer<PooledEntry>.Get(
-                out List<PooledEntry> toPurge
-            );
-            lock (_lock)
-            {
-                for (int i = _pool.Count - 1; 0 <= i && minRetain < _pool.Count; i--)
-                {
-                    toPurge.Add(_pool[i]);
-                    _pool.RemoveAt(i);
-                }
-            }
-
-            Volatile.Write(ref _hasPendingPurges, 0);
-
-            int purged = toPurge.Count;
-            if (0 < purged)
-            {
-                Interlocked.Add(ref _purgeCount, purged);
-                Interlocked.Increment(ref _fullPurgeOperations);
-            }
-
-            foreach (PooledEntry entry in toPurge)
-            {
-                InvokeOnPurge(entry.Value, PurgeReason.MemoryPressure);
-                InvokeOnDispose(entry.Value);
-            }
-
-            return purged;
+            return PurgeNewest(PurgeReason.MemoryPressure, clearPending: true);
         }
 
         private void ReturnToPool(T value)
@@ -3391,12 +3162,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 TryPeriodicPurge(ReadClock());
             }
-        }
-
-        private struct PooledEntry
-        {
-            public T Value;
-            public float ReturnTime;
         }
     }
 #endif

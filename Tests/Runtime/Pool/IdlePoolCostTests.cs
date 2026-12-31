@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.TestUtils;
+    using WallstopStudios.UnityHelpers.TestSupport;
     using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>Holds pools nobody rents from to a small cost, and their first rent to a correct start.</summary>
@@ -176,6 +177,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                 }
             }
             return count;
+        }
+
+        /*
+         * A returned local slot is the next one a scratch lease would reuse. Its generation
+         * catches even a balanced lease on a warm pool, independently of the GC recorder.
+         */
+        private static (int Removed, long Advances) ObservePurge(Func<int> purge)
+        {
+            DisposalLease probe = DisposalLeases.Acquire();
+            try
+            {
+                int slot = probe._slot;
+                bool released = probe.TryClaim();
+                long before = DisposalLeases.CurrentGeneration(slot);
+                int removed = purge();
+                long after = DisposalLeases.CurrentGeneration(slot);
+                Assert.IsTrue(released);
+                return (removed, after - before);
+            }
+            finally
+            {
+                probe.TryClaim();
+            }
         }
 
 #if !SINGLE_THREADED
@@ -357,6 +381,125 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             Assert.GreaterOrEqual(firstRent, HistoryBytes);
             Assert.AreEqual(1, pool.GetStatistics().RentCount);
             Assert.AreEqual(1, pool.GetStatistics().ReturnCount);
+        }
+
+        [TestCase(0, TestName = "EmergencyCleanup.Empty")]
+        [TestCase(1, TestName = "EmergencyCleanup.BelowMinimum")]
+        [TestCase(2, TestName = "EmergencyCleanup.AtMinimum")]
+        public void EmergencyCleanupSkipsSnapshotsWhenNothingCanLeave(int items)
+        {
+            int notifications = 0;
+            using WallstopGenericPool<object> pool = CreatePool(() => 1f, items);
+            pool.MinRetainCount = 2;
+            pool.OnPurge = (_, _) => ++notifications;
+
+            Assert.AreEqual(
+                (0, 0L),
+                ObservePurge(() => pool.ForceFullPurge(PurgeReason.MemoryPressure, true))
+            );
+            Assert.AreEqual((0, 0L), ObservePurge(() => pool.PurgeCritical(1f)));
+            Assert.AreEqual((0, 0L), ObservePurge(() => pool.PurgeForBudget(int.MaxValue)));
+            Assert.AreEqual(items, pool.CurrentPooledCount);
+            Assert.AreEqual(0, notifications);
+            Assert.AreEqual(0, pool.GetStatistics().FullPurgeOperations);
+        }
+
+        [Test]
+        public void UnobservedPurgesKeepTheOldestItemsWithoutTakingASnapshot()
+        {
+            int next = 0;
+            using WallstopGenericPool<int> pool = new(
+                () => ++next,
+                preWarmCount: 10,
+                options: new PoolOptions<int>
+                {
+                    MinRetainCount = 2,
+                    Triggers = PurgeTrigger.Explicit,
+                }
+            );
+
+            Assert.AreEqual((2, 0L), ObservePurge(() => pool.PurgeForBudget(2)));
+            pool.MinRetainCount = 6;
+            Assert.AreEqual(
+                (2, 0L),
+                ObservePurge(() => pool.Purge(PurgeReason.SceneUnloaded, true))
+            );
+            pool.MinRetainCount = 4;
+            Assert.AreEqual(
+                (2, 0L),
+                ObservePurge(() => pool.ForceFullPurge(PurgeReason.MemoryPressure, true))
+            );
+            pool.MinRetainCount = 2;
+            Assert.AreEqual((2, 0L), ObservePurge(() => pool.PurgeCritical(1f)));
+            PoolStatistics statistics = pool.GetStatistics();
+            Assert.AreEqual(8, statistics.PurgeCount);
+            Assert.AreEqual(3, statistics.FullPurgeOperations);
+            Assert.AreEqual(2, pool.CurrentPooledCount);
+            using PooledResource<int> second = pool.Get(out int newest);
+            using PooledResource<int> first = pool.Get(out int oldest);
+            Assert.AreEqual(2, newest);
+            Assert.AreEqual(1, oldest);
+        }
+
+        [TestCase(false, TestName = "EmergencyCleanup.PurgeObserver")]
+        [TestCase(true, TestName = "EmergencyCleanup.DisposalObserver")]
+        public void ASingleObserverStillReceivesTheDetachedBatchNewestFirst(bool disposal)
+        {
+            int next = 0;
+            List<int> notifications = new();
+            using WallstopGenericPool<int> pool = new(
+                () => ++next,
+                preWarmCount: 5,
+                onDisposal: disposal ? notifications.Add : null,
+                options: new PoolOptions<int> { MinRetainCount = 2 }
+            );
+            if (!disposal)
+            {
+                pool.OnPurge = (item, _) => notifications.Add(item);
+            }
+
+            (int removed, long advances) = ObservePurge(() =>
+                pool.ForceFullPurge(PurgeReason.MemoryPressure, true)
+            );
+            Assert.AreEqual(3, removed);
+            Assert.AreEqual(
+                2L,
+                advances,
+                "The observation must see a lease even after its return."
+            );
+            CollectionAssert.AreEqual(new[] { 5, 4, 3 }, notifications);
+            Assert.AreEqual(2, pool.CurrentPooledCount);
+        }
+
+        [Test]
+        public void LargeUnobservedEmergencyCleanupDoesNotAllocateAnotherCopy()
+        {
+            const int count = PurgeBuffer<object>.MaximumRetainedCapacity + 1;
+            using WallstopGenericPool<object> warm = CreatePool(() => 1f, count);
+            using WallstopGenericPool<object> pool = CreatePool(() => 1f, count);
+            warm.MinRetainCount = 0;
+            pool.MinRetainCount = 0;
+            int removed = 0;
+            WallstopGenericPool<object> target = warm;
+            Action purge = () => removed = target.ForceFullPurge(PurgeReason.MemoryPressure, true);
+            purge();
+            Assert.AreEqual(count, removed);
+
+            target = pool;
+            removed = 0;
+            AllocationMeasurement measured = AllocationMeasurement.Of(
+                purge,
+                BlindCounterPolicy.Report
+            );
+
+            Assert.AreEqual(count, removed);
+            Assert.AreEqual(0, pool.CurrentPooledCount);
+            if (!measured.CanSee)
+            {
+                Assert.Ignore(measured.Describe());
+            }
+            Assert.AreEqual(0, measured.Bytes, measured.Describe());
+            Assert.AreEqual(0, measured.Events, measured.Describe());
         }
 
         [Test]
