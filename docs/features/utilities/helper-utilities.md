@@ -738,21 +738,21 @@ using WallstopStudios.UnityHelpers.Core.Helper;
 
 public sealed class ContactGate : MonoBehaviour
 {
-    [SerializeField] private string[] allowedTags = { "Player", "Respawn" };
+    [SerializeField] private string[] _allowedTags = { "Player", "Respawn" };
     private GameObjectTagFilter _filter;
-
-    private void OnEnable()
-    {
-        _filter = new GameObjectTagFilter(allowedTags);
-        if (0 < _filter.InvalidTagCount)
-        {
-            this.LogWarn($"Skipped {_filter.InvalidTagCount} invalid tag entries.");
-        }
-    }
 
     public bool Accepts(Collider2D contact)
     {
         return _filter != null && _filter.Matches(contact);
+    }
+
+    private void OnEnable()
+    {
+        _filter = new GameObjectTagFilter(_allowedTags);
+        if (0 < _filter.InvalidTagCount)
+        {
+            this.LogWarn($"Skipped {_filter.InvalidTagCount} invalid tag entries.");
+        }
     }
 }
 ```
