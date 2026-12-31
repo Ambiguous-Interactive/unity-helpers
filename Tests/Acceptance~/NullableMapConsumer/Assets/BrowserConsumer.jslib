@@ -1,5 +1,5 @@
 mergeInto(LibraryManager.library, {
-  $BrowserConsumerStorageState: { descriptor: null, overridden: false },
+  $BrowserConsumerStorageState: { descriptor: null, overridden: false, refusedWrites: 0 },
   BrowserConsumerStorageSeedRaw__deps: ["$UTF8ToString"],
   BrowserConsumerStorageSeedRaw: function (key, value) {
     try {
@@ -16,6 +16,23 @@ mergeInto(LibraryManager.library, {
         if (BrowserConsumerStorageState.overridden) {
           return 0;
         }
+        var limitedStorage = null;
+        if (blocked === 2) {
+          var storage = window.localStorage;
+          BrowserConsumerStorageState.refusedWrites = 0;
+          limitedStorage = {
+            getItem: function (key) {
+              return storage.getItem(key);
+            },
+            removeItem: function (key) {
+              storage.removeItem(key);
+            },
+            setItem: function () {
+              ++BrowserConsumerStorageState.refusedWrites;
+              throw new DOMException("Consumer storage full", "QuotaExceededError");
+            }
+          };
+        }
         BrowserConsumerStorageState.descriptor = Object.getOwnPropertyDescriptor(
           window,
           "localStorage"
@@ -23,6 +40,9 @@ mergeInto(LibraryManager.library, {
         Object.defineProperty(window, "localStorage", {
           configurable: true,
           get: function () {
+            if (limitedStorage) {
+              return limitedStorage;
+            }
             throw new Error("Consumer storage access denied");
           }
         });
@@ -40,6 +60,10 @@ mergeInto(LibraryManager.library, {
     } catch (error) {
       return 0;
     }
+  },
+  BrowserConsumerStorageRefusedWrites__deps: ["$BrowserConsumerStorageState"],
+  BrowserConsumerStorageRefusedWrites: function () {
+    return BrowserConsumerStorageState.refusedWrites;
   },
   BrowserConsumerReport: function (result) {
     if (window.browserConsumerResult !== undefined) {

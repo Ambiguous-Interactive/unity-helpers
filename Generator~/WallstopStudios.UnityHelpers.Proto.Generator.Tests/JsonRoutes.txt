@@ -137,6 +137,9 @@ Runtime/Core/Random/Xoshiro128StarStar.cs | Json JsonConstructor JsonIgnore Json
 Runtime/Core/Random/Xoshiro256StarStar.cs | Json JsonConstructor JsonIgnore JsonIgnoreCondition ToJson
 Runtime/Core/Serialization/JsonConverters/PresetJsonTypeInfoResolver.Saves.cs | FinishJsonRestore Json*3 JsonCollectionInfoValues<IReadOnlyList<byte>> JsonConverter*3 JsonConverters JsonMetadataServices*12 JsonParameterInfoValues*3 JsonSerializer*2 JsonSerializerOptions*11 JsonTypeInfo*4 JsonTypeInfo<Attribute> JsonTypeInfo<AttributeModification> JsonTypeInfo<DotNetRandom>*2 JsonTypeInfo<IReadOnlyList<byte>>*2 JsonTypeInfo<ModificationAction> JsonTypeInfo<RandomState> JsonTypeInfo<T>*4 JsonTypeInfo<double> JsonTypeInfo<double?> PresetJsonTypeInfoResolver
 
+## Browser saves
+Runtime/Core/Helper/BrowserStorageDocument.cs | Json JsonDocument*2 JsonDocumentOptions JsonElement JsonProperty JsonValueKind*4 JsonWriterOptions UnsafeRelaxedJsonEscaping Utf8JsonWriter stream.Flush stream.WriteEndArray stream.WriteEndObject stream.WriteNumberValue stream.WriteStartArray stream.WriteStartObject stream.WriteString*2
+
 ## Diagnostics and effects
 Runtime/Core/Extension/Partials/General.cs | ToJsonString*2
 Runtime/Core/Extension/WallstopStudiosLogger.cs | ToJson

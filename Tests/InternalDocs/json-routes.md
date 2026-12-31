@@ -63,6 +63,12 @@ For `DotNetRandom`, `InternalState` takes precedence over the separate base64 `S
 
 `UnityRandom.StateConverter` writes and parses the engine's state fields with UTF-8 tokens. It checks the field names and structure on restore. Retain this engine-specific format. Compare the next generated values after reload, including partially consumed buffers.
 
+## Browser saves
+
+`BrowserStorageDocument.TryOpen` reads one dedicated key. Only a missing key starts an empty document. For a present key, `JsonDocument` parses one array at a maximum depth of two. The first element must be version 1. The second must be an object with unique, ordinal string keys and string values. Reject malformed text, duplicate names after decoding and unsupported versions without writing.
+
+A clean `TryCommit` does no I/O. Otherwise `Utf8JsonWriter` writes this array once into a pooled buffer. It keeps untouched entries, adds the latest pending values and omits deletions. Compact output uses `UnsafeRelaxedJsonEscaping` for storage only. Before one write, compare the current text with the original, including whitespace and key order. A mismatch signals a conflict. Failed commits keep pending edits. Use one writer because the comparison cannot lock other tabs. Existing individual keys keep their original format.
+
 ## Diagnostics and effects
 
 | Caller                                                                                                 | Shape and frequency                                                                                                             | Current route and risk                                                                                                                                                                                                           |
