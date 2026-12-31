@@ -15,6 +15,33 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     [Category("Fast")]
     public sealed class GameObjectTagFilterTests : CommonTestBase
     {
+        private static string FindMissingTag()
+        {
+            const string prefix = nameof(GameObjectTagFilterTests) + "Removed";
+            string candidate = prefix;
+            int suffix = 0;
+            while (IsRegistered(candidate))
+            {
+                ++suffix;
+                candidate = prefix + suffix.ToString(CultureInfo.InvariantCulture);
+            }
+            return candidate;
+        }
+
+        private static bool IsRegistered(string name)
+        {
+            // Unity throws for an undefined name. A null result means no active object uses it.
+            try
+            {
+                _ = GameObject.FindWithTag(name);
+                return true;
+            }
+            catch (UnityException)
+            {
+                return false;
+            }
+        }
+
         [TestCase("Player", true, TestName = "Tag.FirstMatch")]
         [TestCase("MainCamera", true, TestName = "Tag.LastMatch")]
         [TestCase("Respawn", true, TestName = "Tag.Duplicate")]
@@ -226,32 +253,5 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.That(measured, Is.Zero);
         }
 #endif
-
-        private static string FindMissingTag()
-        {
-            const string prefix = nameof(GameObjectTagFilterTests) + "Removed";
-            string candidate = prefix;
-            int suffix = 0;
-            while (IsRegistered(candidate))
-            {
-                ++suffix;
-                candidate = prefix + suffix.ToString(CultureInfo.InvariantCulture);
-            }
-            return candidate;
-        }
-
-        private static bool IsRegistered(string name)
-        {
-            // Unity throws for an undefined name. A null result means no active object uses it.
-            try
-            {
-                _ = GameObject.FindWithTag(name);
-                return true;
-            }
-            catch (UnityException)
-            {
-                return false;
-            }
-        }
     }
 }
