@@ -303,9 +303,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             }
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LivePathChangesKeepContactsAndIgnoredPairs(bool trigger)
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        [TestCase(true, false)]
+#if UNITY_6000_3_OR_NEWER
+        [TestCase(false, false)]
+#endif
+        public void LivePathChangesKeepContactsAndIgnoredPairs(bool trigger, bool moveToIsland)
         {
             CreateSceneParameters parameters = new(LocalPhysicsMode.Physics2D);
             Scene scene = SceneManager.CreateScene(
@@ -375,8 +379,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             matcher.RebuildCollider();
             Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
             body.position = Vector2.one;
+            Assert.IsTrue(polygon.OverlapPoint(body.position));
             Step(false, 2, 2);
             Physics2D.IgnoreCollision(polygon, box, false);
+            Assert.IsFalse(Physics2D.GetIgnoreCollision(polygon, box));
+            if (moveToIsland)
+            {
+                // A fresh pair avoids relying on stationary contact refresh in Unity 2021.
+                body.position = new Vector2(9, 1);
+            }
+
             Step(true, 3, 2);
 
             void Step(bool touching, int entered, int exited)
