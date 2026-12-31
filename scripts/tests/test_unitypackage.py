@@ -319,6 +319,31 @@ def check_hull_grid(documents: dict[int, dict[str, dict[str, object]]], guid: st
     assert {"component": {"fileID": demo_id}} in components
 
 
+def evaluated_sources(dotnet: str, project: Path) -> set[Path]:
+    result = subprocess.run(
+        [
+            dotnet,
+            "msbuild",
+            project.name,
+            "-nologo",
+            "-property:Configuration=Release",
+            "-getItem:Compile",
+        ],
+        cwd=project.parent,
+        env={**os.environ, "DOTNET_NOLOGO": "1"},
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    payload = cast("dict[str, dict[str, list[dict[str, str]]]]", json.loads(result.stdout))
+    items = payload["Items"]["Compile"]
+    paths = [Path(item["FullPath"]).resolve() for item in items]
+    assert len(paths) == len(set(paths))
+    return set(paths)
+
+
 def check_compatibility_import(
     installed: Path, assets: list[Asset], entries: dict[str, bytes]
 ) -> None:
@@ -351,36 +376,26 @@ def check_compatibility_import(
 
     dotnet = shutil.which("dotnet")
     assert dotnet is not None
-    result = subprocess.run(
-        [
-            dotnet,
-            "msbuild",
-            "Consumer.csproj",
-            "-nologo",
-            "-property:Configuration=Release",
-            "-getItem:Compile",
-        ],
-        cwd=tooling / consumer,
-        env={**os.environ, "DOTNET_NOLOGO": "1"},
-        capture_output=True,
+    # Evaluate the import without the host properties or its extra Compile items.
+    probe = installed / "Import.proj"
+    probe.write_text(
+        '<Project><Import Project="Runtime/UnityHelpers.Compatibility.props" /></Project>',
         encoding="utf-8",
-        check=False,
-        timeout=60,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
-    payload = cast("dict[str, dict[str, list[dict[str, str]]]]", json.loads(result.stdout))
-    items = payload["Items"]["Compile"]
-    paths = [Path(item["FullPath"]).resolve() for item in items]
-    assert len(paths) == len(set(paths))
-    assert all(path.is_relative_to(installed) for path in paths)
-    assert installed / "Runtime/Core/DataStructure/Deque.cs" in paths
-    # An import relative to the host can accidentally work at this directory depth.
     runtime = installed / "Runtime"
-    for item in items:
-        if Path(item["DefiningProjectFullPath"]).resolve().is_relative_to(runtime):
-            source_path = Path(item["Identity"])
-            assert source_path.is_absolute(), source_path
-            assert source_path.resolve().is_relative_to(runtime), source_path
+    imported = evaluated_sources(dotnet, probe)
+    for path in imported:
+        assert path.is_relative_to(runtime), path
+    for required in (
+        "Core/DataStructure/Deque.cs",
+        "Core/Serialization/SerializationScratchFrame.cs",
+        "Core/Serialization/SerializationScratchScope.cs",
+    ):
+        assert runtime / required in imported, required
+
+    host = evaluated_sources(dotnet, tooling / consumer / "Consumer.csproj")
+    assert all(path.is_relative_to(installed) for path in host)
+    assert imported <= host
     replay = subprocess.run(
         [dotnet, "run", "--project", "Replay.csproj", "--configuration", "Release"],
         cwd=tooling / fixture,
