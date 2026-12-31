@@ -67,7 +67,7 @@ Window layout, selection, previews, prompts, and persisted UI state remain windo
 | `TextureSettingsApplierWindow`       | `TextureSettingsApplierAPI` previews and applies importer settings.                                                                                                                         |
 | `PrefabChecker`                      | `ScanFolders` scans; `TryRemoveMissingScripts` previews or repairs prefabs.                                                                                                                 |
 | `TextureResizerWizard`               | `TextureResizerAPI.TryResizeTextures` previews or writes resized textures.                                                                                                                  |
-| `SpriteCropper`                      | `SpriteCropperAPI` discovers, crops, and replaces references.                                                                                                                               |
+| `SpriteCropper`                      | `SpriteCropperAPI` discovers, crops, and replaces references. `SpriteCanvasAPI` previews or grows existing PNGs.                                                                            |
 | `AnimationViewerWindow`              | `AnimationClipFrameSaveAPI.TrySaveFrames` writes frame edits.                                                                                                                               |
 | `AnimationCreatorWindow`             | `AnimationCreatorAPI.TryCreateClip` and `TryCreateAsset` create clips.                                                                                                                      |
 | `SpriteSheetExtractor`               | `SpriteSheetExtractionAPI` extracts; `SpriteSheetReferenceReplacementAPI` replaces references.                                                                                              |
@@ -213,9 +213,9 @@ Unity Undo cannot remove that output file.
 Art tools export the whole canvas, so a 40-pixel-tall character often ships inside a 256x256 texture
 that is mostly transparency. Sprite Cropper trims each texture to its alpha bounds, moves the pivot
 so the sprite does not shift in the scene, and shrinks the 9-slice border by the same amount.
-Padding a sprite that has no 9-slice border keeps that border at zero. When padding grows the
-output beyond the source import size limit, the output limit grows to fit the new image. A source file
-that is already larger than its limit keeps that limit.
+Padding a sprite that has no 9-slice border keeps that border at zero. In **Exact** mode, when
+padding grows the output beyond the source import size limit, the output limit grows to fit the
+new image. A source file that is already larger than its limit keeps that limit.
 
 PNG and JPEG sources are cropped from the file itself, and padding counts file pixels. A sprite that
 imports at a smaller **Max Size** or compressed therefore keeps its full resolution. The result has 8
@@ -232,8 +232,9 @@ would not line up with a crop. A separate file is therefore written without them
 2. Leave **Sprite Name Regex** at `.*`, or narrow it (`^player_`) to crop one character.
 3. Set **Left/Right/Top/Bottom Padding** to `2` if a shader samples outside the sprite (outlines,
    glow); otherwise leave them at `0`.
-4. Tick **Only Necessary** so already-tight sprites are skipped.
-5. Click **Find Sprites To Process**, then **Process N Sprites**.
+4. For BC7 or DXT, choose **Automatic** under [**Canvas Size**](#keep-sprites-eligible-for-compression).
+5. Tick **Only Necessary** to skip sprites whose dimensions would stay the same.
+6. Click **Find Sprites To Process**, then **Process N Sprites**.
 
 Results are written beside the source, or into **Output Directory** if you set one:
 
@@ -275,14 +276,18 @@ pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combinat
   are read through their importer. **Overwrite Originals** leaves such a file alone and reports an error
   when the import shrinks it, compresses it or replaces its alpha. A separate `Cropped_*` file is still
   written, with a warning.
-- **Overwrite Originals** never replaces a PSD, GIF or TIFF file, because a PNG cannot keep its layers
-  or frames, or a 16-bit PNG, because the result has 8 bits per channel. Turn the setting off to write a
+- **Overwrite Originals** refuses PSD, GIF and TIFF files to preserve layers and frames. It also
+  refuses 16-bit PNGs because the result has 8 bits per channel. Turn the setting off to write a
   separate file.
+- The tool never replaces an animated PNG, even at a separate output path. Cropping one to a new
+  file produces a still image. The original keeps its animation.
 - A sprite that is refused or cannot be read is logged as an error and counted as failed, not skipped.
   Its file and import settings stay as they were.
 - Only `Sprite Import Mode: Single` textures are cropped. Multi-sprite sheets are reported and
   skipped — run [Sprite Sheet Extractor](#sprite-sheet-extractor) first if you need them split.
-- There is no undo, so commit before you run it.
+- Commit or back up each image and its `.meta` file before starting. **Import Settings Only**
+  in Unity Undo can restore a previous pivot or outline while leaving the new PNG in place.
+  This can move the drawing. Restore the image and its matching `.meta` file together.
 - The collapsed **Danger Zone** at the bottom rewrites `.prefab`, `.asset`, `.mat`, `.anim` and
   `.overrideController` files to point at the `Cropped_*` sprites. A sprite with secondary textures is left
   out until its crop has secondary textures with the same names. Scenes are not rewritten; the
@@ -300,6 +305,53 @@ Cropping first also makes [Sprite Atlas Generator](#sprite-atlas-generator) pack
 Crop output reuses dynamically sized pixel buffers, so repeated work does not retain one permanent
 pool bucket for every texture size. Folder and file-extension filtering scans directly without
 building temporary iterator chains during large asset searches.
+
+#### Keep sprites eligible for compression
+
+BC7 and DXT use 4x4 blocks. If a crop measures 65x71 pixels, Unity can import it as RGBA32 even
+when you asked for BC7. Set **Canvas Size** in the window or
+`SpriteCropperAPI.CropOptions.CanvasSize` in an editor script.
+
+| `SpriteCanvasSize` | Size after cropping and padding                               | Example |
+| ------------------ | ------------------------------------------------------------- | ------- |
+| `Exact` (default)  | Keep both dimensions                                          | 65x71   |
+| `BlockAligned`     | Round each side up to a multiple of four                      | 68x72   |
+| `PowerOfTwo`       | Round each side up to a power of two, at least four pixels    | 128x128 |
+| `Automatic`        | Use `PowerOfTwo` with mipmaps and `BlockAligned` without them | Either  |
+
+The extra pixels are clear and go above and to the right of the drawing. **Only Necessary** compares
+sizes after rounding, so even a sprite that fills the source can grow. With **Full Rect**, the larger
+rectangle affects bounds and draws extra transparent pixels. Check your layout and overdraw, especially
+with mipmaps. Canvas size alone does not select compression. Check the format on your target platform
+and any atlas that packs the sprite. A separate crop does not copy platform overrides.
+If an existing output has secondary textures or sprite slices, choose another output folder.
+Rounded crops leave those files alone to preserve the texture alignment and slice references.
+
+To grow existing sprites without trimming them, back up the PNGs and their `.meta` files. Select the
+PNGs in the Project window, choose **Automatic** and click **Preview Growth of Selected PNGs**.
+Review the list before choosing **Grow Originals**. This edits each PNG in place, keeps its GUID,
+and moves the pivot, border, outline and physics shape with the drawing. A sheet keeps its slice
+rectangles. Sheets with mipmaps and sprites with secondary textures cannot grow in place.
+Growth rewrites the PNG. It preserves the source gamma and the tool’s source stamp when present.
+Other metadata, such as embedded color profiles, physical resolution and comments, can be lost.
+
+In the `WallstopStudios.UnityHelpers.Editor.Sprites` namespace, call
+`SpriteCanvasAPI.Grow(assetPaths, SpriteCanvasSize.Automatic, applyChanges: false)`.
+Check `Changes` for the planned size by path, `Unchanged` for the count already at size, and `Errors`
+for refused files. To apply, repeat the call with `applyChanges: true` and check the result again.
+Finish any asset editing batch first so Unity can reimport each PNG immediately. Files are independent.
+If a growth import fails, the tool tries to restore both originals and verify them after reimport.
+If a later edit prevents restoration, inspect both files before retrying. Check the error for the
+location of the recovery copies under `Library/SpriteCanvasRecovery` or for a failed backup.
+Keep your own backups in case the editor stops between writes.
+
+Growth accepts still PNGs with at most 8 bits per channel. Growth and rounded crops require
+**Alpha Source** set to **Input Texture Alpha** and enough **Max Size** for both dimensions.
+In Unity 2022.1 and later, set the alpha channel under **Swizzle** to **A** on the source and
+any existing output. A different mapping can replace the alpha even when the format supports it.
+Check the default format and known platform overrides. A forced RGB24 import can turn the clear
+strips opaque, so the tool refuses it. Choose **Automatic** or a supported format with alpha such
+as RGBA32, DXT5 or BC7. The tool leaves these choices to you.
 
 ---
 

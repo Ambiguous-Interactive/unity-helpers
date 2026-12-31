@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 {
 #if UNITY_EDITOR
     using System;
+    using System.Buffers.Binary;
     using System.IO;
     using UnityEditor;
     using UnityEngine;
@@ -17,6 +18,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     {
         internal const string SixteenBitLoss =
             "the file stores 16 bits per channel, and the result has 8";
+
+        internal const string AnimationLoss = "an animated PNG would lose its other frames";
 
         internal const string LossyImport =
             "its imported pixels differ from the file, because the import limits its size, compresses it or replaces its alpha";
@@ -123,6 +126,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 return $"a {Path.GetExtension(assetPath)} file can hold layers, frames or color data that a PNG cannot keep";
             }
+            if (IsAnimatedPng(encoded))
+            {
+                return AnimationLoss;
+            }
             return HasSixteenBitChannels(encoded) ? SixteenBitLoss : null;
         }
 
@@ -135,19 +142,32 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <summary>Reads only the start of an image file, enough for <see cref="HasSixteenBitChannels"/>.</summary>
         internal static byte[] ReadHeader(string assetPath)
         {
-            byte[] header = new byte[PngHeaderEnd];
             using FileStream stream = File.OpenRead(ToPhysicalPath(assetPath));
-            int offset = 0;
-            while (offset < PngHeaderEnd)
-            {
-                int read = stream.Read(header, offset, PngHeaderEnd - offset);
-                if (read <= 0)
-                {
-                    break;
-                }
-                offset += read;
-            }
+            byte[] header = new byte[PngHeaderEnd];
+            _ = TryFill(stream, header);
             return header;
+        }
+
+        /// <summary>Checks a PNG for animation without reading the compressed pixels into memory.</summary>
+        internal static byte[] ReadHeader(string assetPath, out bool animated)
+        {
+            using FileStream stream = File.OpenRead(ToPhysicalPath(assetPath));
+            byte[] header = new byte[PngHeaderEnd];
+            animated =
+                TryFill(stream, header) && HasPngHeader(header) && HasAnimationControl(stream);
+            return header;
+        }
+
+        /// <summary>Checks the exact bytes decoded for an overwrite, even if a preview already ran.</summary>
+        internal static bool IsAnimatedPng(byte[] encoded)
+        {
+            if (!HasPngHeader(encoded))
+            {
+                return false;
+            }
+            using MemoryStream stream = new(encoded, writable: false);
+            stream.Position = PngHeaderEnd;
+            return HasAnimationControl(stream);
         }
 
         /// <summary>Whether an imported texture still holds every pixel and channel of its source file.</summary>
@@ -214,11 +234,54 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             );
         }
 
-        private static bool HasPngHeader(byte[] bytes)
+        internal static bool HasPngHeader(byte[] bytes)
         {
             return bytes != null
                 && PngHeaderEnd <= bytes.Length
                 && bytes.AsSpan(0, PngSignatureLength).SequenceEqual(PngSignature);
+        }
+
+        // acTL precedes the image data. Skip payloads so text cannot masquerade as a chunk.
+        private static bool HasAnimationControl(Stream stream)
+        {
+            const int ChunkHeaderSize = 8;
+            byte[] chunk = new byte[ChunkHeaderSize];
+            long end = stream.Length;
+            while (stream.Position <= end - PngChunkOverhead && TryFill(stream, chunk))
+            {
+                if (IsChunk(chunk, 0, 'a', 'c', 'T', 'L'))
+                {
+                    return true;
+                }
+                if (IsChunk(chunk, 0, 'I', 'D', 'A', 'T'))
+                {
+                    return false;
+                }
+                const int ChecksumSize = PngChunkOverhead - ChunkHeaderSize;
+                int size = BinaryPrimitives.ReadInt32BigEndian(chunk);
+                if (size < 0 || end - stream.Position - ChecksumSize < size)
+                {
+                    break;
+                }
+                stream.Position += (long)size + ChecksumSize;
+            }
+            return false;
+        }
+
+        private static bool TryFill(Stream stream, byte[] buffer)
+        {
+            int offset = 0;
+            int length = buffer.Length;
+            while (offset < length)
+            {
+                int read = stream.Read(buffer, offset, length - offset);
+                if (read <= 0)
+                {
+                    return false;
+                }
+                offset += read;
+            }
+            return true;
         }
 
         private static bool TryFindGammaChunk(byte[] png, out int start, out int length)

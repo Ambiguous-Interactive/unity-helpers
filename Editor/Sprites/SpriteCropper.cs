@@ -83,6 +83,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         internal int _bottomPadding;
 
         [SerializeField]
+        internal SpriteCanvasSize _canvasSize = SpriteCanvasSize.Exact;
+
+        [SerializeField]
         internal bool _overwriteOriginals;
 
         [SerializeField]
@@ -102,6 +105,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private SerializedProperty _rightPaddingProperty;
         private SerializedProperty _topPaddingProperty;
         private SerializedProperty _bottomPaddingProperty;
+        private SerializedProperty _canvasSizeProperty;
         private SerializedProperty _spriteNameRegexProperty;
         private SerializedProperty _overwriteOriginalsProperty;
         private SerializedProperty _outputDirectoryProperty;
@@ -190,65 +194,73 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int bottomPadding,
             float alphaThreshold,
             Vector2 origPivot,
-            bool onlyNecessary
+            bool onlyNecessary,
+            SpriteCanvasSize canvasSize = SpriteCanvasSize.Exact,
+            bool mipmaps = false
         )
         {
             byte alphaByteThreshold = ColorQuantization.ToThresholdByte(alphaThreshold);
             VisibleBounds bounds = ShouldScanPixelsInParallel(width, height)
                 ? FindVisibleBoundsInParallel(pixels, width, height, alphaByteThreshold)
                 : FindVisibleBoundsSequentially(pixels, width, height, alphaByteThreshold);
-            int minX = bounds.MinX;
-            int minY = bounds.MinY;
-            int maxX = bounds.MaxX;
-            int maxY = bounds.MaxY;
-            bool hasVisible = bounds.HasVisible;
-
-            int visibleMinX = minX;
-            int visibleMinY = minY;
-            int visibleMaxX = maxX;
-            int visibleMaxY = maxY;
-
-            if (hasVisible)
+            long requestedWidth = bounds.HasVisible
+                ? (long)bounds.MaxX - bounds.MinX + 1 + leftPadding + rightPadding
+                : 1;
+            long requestedHeight = bounds.HasVisible
+                ? (long)bounds.MaxY - bounds.MinY + 1 + bottomPadding + topPadding
+                : 1;
+            int cropWidth = SpriteCanvasAPI.RoundSide(requestedWidth, canvasSize, mipmaps);
+            int cropHeight = SpriteCanvasAPI.RoundSide(requestedHeight, canvasSize, mipmaps);
+            if (cropWidth == 0 || cropHeight == 0)
             {
-                visibleMinX -= leftPadding;
-                visibleMinY -= bottomPadding;
-                visibleMaxX += rightPadding;
-                visibleMaxY += topPadding;
-            }
-            else
-            {
-                visibleMinX = visibleMinY = 0;
-                visibleMaxX = visibleMaxY = 0;
+                return default;
             }
 
-            int cropWidth = visibleMaxX - visibleMinX + 1;
-            int cropHeight = visibleMaxY - visibleMinY + 1;
-
-            bool shouldSkip =
-                onlyNecessary && (!hasVisible || (cropWidth == width && cropHeight == height));
-
-            Vector2 origCenter = new(width * origPivot.x, height * origPivot.y);
-            Vector2 newPivotPixels = origCenter - new Vector2(visibleMinX, visibleMinY);
-            Vector2 newPivotNorm = new(
-                0 < cropWidth ? newPivotPixels.x / cropWidth : 0.5f,
-                0 < cropHeight ? newPivotPixels.y / cropHeight : 0.5f
+            int originX = bounds.HasVisible ? bounds.MinX - leftPadding : 0;
+            int originY = bounds.HasVisible ? bounds.MinY - bottomPadding : 0;
+            RectInt source = new(originX, originY, (int)requestedWidth, (int)requestedHeight);
+            Vector2Int canvas = new(cropWidth, cropHeight);
+            return PlaceOnCanvas(
+                width,
+                height,
+                origPivot,
+                source,
+                canvas,
+                bounds.HasVisible,
+                onlyNecessary
             );
+        }
 
-            if (!hasVisible)
-            {
-                newPivotNorm = new Vector2(0.5f, 0.5f);
-            }
+        internal static CropComputation PlaceOnCanvas(
+            int width,
+            int height,
+            Vector2 origPivot,
+            RectInt source,
+            Vector2Int canvas,
+            bool hasVisible,
+            bool onlyNecessary
+        )
+        {
+            bool shouldSkip =
+                onlyNecessary && (!hasVisible || (canvas.x == width && canvas.y == height));
+            Vector2 newPivot = hasVisible
+                ? new Vector2(
+                    (width * origPivot.x - source.x) / canvas.x,
+                    (height * origPivot.y - source.y) / canvas.y
+                )
+                : new Vector2(0.5f, 0.5f);
 
+            // Keep the copy inside the requested rectangle, even when faint pixels surround it.
             return new CropComputation(
                 hasVisible,
                 shouldSkip,
-                visibleMinX,
-                visibleMinY,
-                visibleMaxX,
-                visibleMaxY,
-                cropWidth,
-                cropHeight,
-                newPivotNorm
+                source.x,
+                source.y,
+                source.xMax - 1,
+                source.yMax - 1,
+                canvas.x,
+                canvas.y,
+                newPivot
             );
         }
 
@@ -554,6 +566,65 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
+        internal void PreviewGrowth(IReadOnlyList<string> paths)
+        {
+            SpriteCanvasResult preview = SpriteCanvasAPI.Grow(paths, _canvasSize);
+            if (0 < preview.Errors.Count || preview.Changes.Count == 0)
+            {
+                string message =
+                    0 < preview.Errors.Count
+                        ? $"No files changed. {preview.Errors.Count} errors.\n{preview.Errors[0]}"
+                        : "The selected sprites already fit.";
+                EditorUi.Info(Name, message);
+                return;
+            }
+
+            const int PreviewLimit = 8;
+            using PooledResource<List<string>> lease = Buffers<string>.List.Get(
+                out List<string> changes
+            );
+            foreach (
+                KeyValuePair<
+                    string,
+                    Vector2Int
+                > change in preview.Changes.AsValueDictionaryEnumerableRequired()
+            )
+            {
+                if (changes.Count == PreviewLimit)
+                {
+                    changes.Add($"... and {preview.Changes.Count - PreviewLimit} more.");
+                    break;
+                }
+                changes.Add($"{change.Key} → {change.Value.x}x{change.Value.y}");
+            }
+            string summary = string.Join("\n", changes);
+            if (
+                !EditorUi.Confirm(
+                    Name,
+                    $"Grow {preview.Changes.Count} selected PNGs in place without cropping? Undo changes only import settings and can move the drawing. Back up each PNG and its .meta file first and restore both together.\n\n{summary}",
+                    "Grow Originals",
+                    "Cancel",
+                    defaultWhenSuppressed: false
+                )
+            )
+            {
+                return;
+            }
+
+            SpriteCanvasResult result = SpriteCanvasAPI.Grow(
+                paths,
+                _canvasSize,
+                applyChanges: true
+            );
+            foreach (string error in result.Errors.AsValueEnumerableRequired())
+            {
+                this.LogError($"{error}");
+            }
+            this.Log(
+                $"Grew {result.Changes.Count} sprites. Unchanged: {result.Unchanged}. Failed: {result.Errors.Count}."
+            );
+        }
+
         // An overwritten source got its own readability, so it needs no restore once its settings are saved.
         private void SaveOutputs(
             List<TextureImporter> outputs,
@@ -614,6 +685,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             _rightPaddingProperty = _serializedObject.FindProperty(nameof(_rightPadding));
             _topPaddingProperty = _serializedObject.FindProperty(nameof(_topPadding));
             _bottomPaddingProperty = _serializedObject.FindProperty(nameof(_bottomPadding));
+            _canvasSizeProperty = _serializedObject.FindProperty(nameof(_canvasSize));
             _spriteNameRegexProperty = _serializedObject.FindProperty(nameof(_spriteNameRegex));
             _overwriteOriginalsProperty = _serializedObject.FindProperty(
                 nameof(_overwriteOriginals)
@@ -633,6 +705,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             _rightPaddingProperty = null;
             _topPaddingProperty = null;
             _bottomPaddingProperty = null;
+            _canvasSizeProperty = null;
             _spriteNameRegexProperty = null;
             _overwriteOriginalsProperty = null;
             _outputDirectoryProperty = null;
@@ -671,6 +744,25 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             EditorGUILayout.PropertyField(_rightPaddingProperty, true);
             EditorGUILayout.PropertyField(_topPaddingProperty, true);
             EditorGUILayout.PropertyField(_bottomPaddingProperty, true);
+            EditorGUILayout.PropertyField(_canvasSizeProperty, true);
+            SpriteCanvasSize canvasSize = (SpriteCanvasSize)_canvasSizeProperty.intValue;
+            bool exact = canvasSize == SpriteCanvasSize.Exact;
+            string sizeHint = canvasSize switch
+            {
+                SpriteCanvasSize.Automatic =>
+                    "Round each side up to a multiple of four, or a power of two with mipmaps.",
+                SpriteCanvasSize.BlockAligned =>
+                    "Round each side up to a multiple of four. With mipmaps, consider Automatic for BC7 or DXT.",
+                SpriteCanvasSize.PowerOfTwo =>
+                    "Round each side up to a power of two, with at least four pixels per side.",
+                _ =>
+                    "Exact crops can prevent BC7 or DXT compression. Choose Automatic to add clear pixels above and to the right.",
+            };
+            EditorGUILayout.HelpBox(sizeHint, exact ? MessageType.Warning : MessageType.Info);
+            EditorGUILayout.HelpBox(
+                "Undo changes only import settings and can move the drawing. Back up each image and its .meta file and restore both together.",
+                MessageType.Warning
+            );
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Output", EditorStyles.boldLabel);
             EditorGUILayout.PropertyField(
@@ -698,6 +790,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             _rightPadding = Mathf.Max(0, _rightPadding);
             _topPadding = Mathf.Max(0, _topPadding);
             _bottomPadding = Mathf.Max(0, _bottomPadding);
+
+            using (new EditorGUI.DisabledScope(exact))
+            {
+                if (GUILayout.Button("Preview Growth of Selected PNGs"))
+                {
+                    using PooledResource<List<string>> pathsLease = Buffers<string>.List.Get(
+                        out List<string> paths
+                    );
+                    foreach (string guid in Selection.assetGUIDs)
+                    {
+                        paths.Add(AssetDatabase.GUIDToAssetPath(guid));
+                    }
+                    PreviewGrowth(paths);
+                }
+            }
 
             if (GUILayout.Button("Find Sprites To Process"))
             {
@@ -858,6 +965,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 TopPadding = _topPadding,
                 BottomPadding = _bottomPadding,
                 OnlyNecessary = _onlyNecessary,
+                CanvasSize = _canvasSize,
                 OverwriteOriginals = _overwriteOriginals,
                 OutputFolder = outputFolder,
                 OutputReadability = (SpriteCropperAPI.OutputReadability)_outputReadability,

@@ -175,6 +175,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// PNG and JPEG sources are cropped from the file, so import size limits and compression do not reduce
         /// the result. Other formats are read through their importer. A source is not overwritten when its import
         /// loses data, or when it can hold more than one 8-bit image: 16-bit PNG, PSD, GIF, TIFF and similar files.
+        /// The default canvas fits the requested crop exactly. Set <see cref="CropOptions.CanvasSize"/> to
+        /// add clear pixels for block compression. This does not select a compression format.
         /// An existing output is replaced, but a separate output that already holds another sprite's crop from
         /// this editor session is kept and reported as <see cref="CropStatus.FatalError"/>.
         /// </remarks>
@@ -380,6 +382,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 options == null
                 || string.IsNullOrWhiteSpace(assetPath)
                 || !assetPath.StartsWith("Assets/", StringComparison.Ordinal)
+                || !SpriteCanvasAPI.IsValidSize(options.CanvasSize)
                 || options.LeftPadding < 0
                 || options.RightPadding < 0
                 || options.TopPadding < 0
@@ -394,7 +397,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return new CropResult(
                     CropStatus.FatalError,
                     null,
-                    "A project sprite path and nonnegative padding are required."
+                    "A project sprite path, a canvas size and nonnegative padding are required."
                 );
             }
 
@@ -505,8 +508,30 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     options.BottomPadding,
                     SpriteCropper.AlphaThreshold,
                     sourcePivot,
-                    options.OnlyNecessary
+                    options.OnlyNecessary,
+                    options.CanvasSize,
+                    importer.mipmapEnabled
                 );
+                if (crop.CropWidth == 0 || crop.CropHeight == 0)
+                {
+                    return new CropResult(
+                        CropStatus.FatalError,
+                        null,
+                        "The requested crop exceeds the supported texture size."
+                    );
+                }
+                if (options.CanvasSize != SpriteCanvasSize.Exact)
+                {
+                    string refusal = SpriteCanvasAPI.CheckImport(
+                        importer,
+                        crop.CropWidth,
+                        crop.CropHeight
+                    );
+                    if (refusal != null)
+                    {
+                        return new CropResult(CropStatus.FatalError, null, refusal);
+                    }
+                }
                 if (crop.ShouldSkipNoChange)
                 {
                     return new CropResult(CropStatus.SkippedNoChange, null, null);
@@ -609,64 +634,97 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     );
                 }
 
-                Texture2D cropped = new(
-                    crop.CropWidth,
-                    crop.CropHeight,
-                    TextureFormat.RGBA32,
-                    false
-                );
-                try
+                string fullPath = ToFullPath(outputPath);
+                if (!options.OverwriteOriginals && File.Exists(fullPath))
                 {
-                    int pixelCount = crop.CropWidth * crop.CropHeight;
-                    using PooledArray<Color32> pixelLease = SystemArrayPool<Color32>.Get(
-                        pixelCount,
-                        out Color32[] croppedPixels
-                    );
-                    SpriteCropper.CopyCropPixels(
-                        pixels,
-                        width,
-                        height,
-                        crop.VisibleMinX,
-                        crop.VisibleMinY,
-                        crop.VisibleMaxX,
-                        crop.VisibleMaxY,
-                        crop.CropWidth,
-                        crop.CropHeight,
-                        croppedPixels
-                    );
-                    cropped.SetPixels32(0, 0, crop.CropWidth, crop.CropHeight, croppedPixels, 0);
-                    cropped.Apply();
-                    byte[] croppedBytes = SourceImageFile.WithSourceGamma(
-                        cropped.EncodeToPNG(),
-                        sourceBytes
-                    );
-                    if (options.OverwriteOriginals)
-                    {
-                        croppedBytes = SpriteOutputSource.KeepStamp(croppedBytes, outputPath);
-                    }
-                    if (
-                        !TryWriteCroppedPng(
-                            ToFullPath(outputPath),
-                            croppedBytes,
-                            out Exception writeError
-                        )
-                    )
+                    _ = SourceImageFile.ReadHeader(outputPath, out bool animated);
+                    if (animated)
                     {
                         return new CropResult(
-                            CropStatus.RetryableError,
+                            CropStatus.FatalError,
                             null,
-                            $"Failed to write cropped texture at '{outputPath}': {writeError.Message}"
+                            $"Cannot replace '{outputPath}' because {SourceImageFile.AnimationLoss}."
                         );
                     }
-
+                }
+                if (
+                    options.CanvasSize != SpriteCanvasSize.Exact
+                    && AssetImporter.GetAtPath(outputPath) is TextureImporter existing
+                )
+                {
                     if (!options.OverwriteOriginals)
                     {
-                        SpriteOutputSource.Record(outputPath, assetPath);
+                        if (existing.spriteImportMode == SpriteImportMode.Multiple)
+                        {
+                            return new CropResult(
+                                CropStatus.FatalError,
+                                null,
+                                $"'{outputPath}' is a sprite sheet. Choose another output folder to keep its slices."
+                            );
+                        }
+                        string maps = DescribeSecondaryTextures(existing);
+                        if (maps != null)
+                        {
+                            return new CropResult(
+                                CropStatus.FatalError,
+                                null,
+                                $"'{outputPath}' has secondary textures ({maps}) that may no longer line up. Choose another output folder."
+                            );
+                        }
+                        string refusal = SpriteCanvasAPI.CheckOutput(
+                            existing,
+                            crop.CropWidth,
+                            crop.CropHeight
+                        );
+                        if (refusal != null)
+                        {
+                            return new CropResult(CropStatus.FatalError, null, refusal);
+                        }
+                    }
+                    if (!SpriteCanvasAPI.CanWriteImage(outputPath))
+                    {
+                        return new CropResult(
+                            CropStatus.FatalError,
+                            null,
+                            $"'{outputPath}' is not open for editing."
+                        );
+                    }
+                    if (!ImportSettingsSave.CanSave(existing, out string saveError))
+                    {
+                        return new CropResult(CropStatus.FatalError, null, saveError);
                     }
                 }
-                finally
+
+                string stampPath = options.OverwriteOriginals ? outputPath : null;
+                byte[] croppedBytes = EncodeCanvas(
+                    pixels,
+                    width,
+                    height,
+                    crop,
+                    sourceBytes,
+                    stampPath
+                );
+                const string UndoLabel = "Crop Sprite Import Settings Only";
+                using UndoGroupScope undo = UndoGroupScope.Begin(UndoLabel);
+                if (!undo.IsHeld)
                 {
-                    UnityEngine.Object.DestroyImmediate(cropped);
+                    return new CropResult(
+                        CropStatus.FatalError,
+                        null,
+                        "Could not start an Undo group for the import settings."
+                    );
+                }
+                if (!TryWriteCroppedPng(fullPath, croppedBytes, out Exception writeError))
+                {
+                    return new CropResult(
+                        CropStatus.RetryableError,
+                        null,
+                        $"Failed to write cropped texture at '{outputPath}': {writeError.Message}"
+                    );
+                }
+                if (!options.OverwriteOriginals)
+                {
+                    SpriteOutputSource.Record(outputPath, assetPath);
                 }
 
                 AssetDatabase.ImportAsset(outputPath);
@@ -681,25 +739,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     );
                 }
 
-                Vector4 border = sourceSettings.spriteBorder;
-                if (border != Vector4.zero)
-                {
-                    border.x = Mathf.Clamp(border.x - crop.VisibleMinX, 0, crop.CropWidth);
-                    border.y = Mathf.Clamp(border.y - crop.VisibleMinY, 0, crop.CropHeight);
-                    border.z = Mathf.Clamp(
-                        border.z - (width - 1 - crop.VisibleMaxX),
-                        0,
-                        crop.CropWidth
-                    );
-                    border.w = Mathf.Clamp(
-                        border.w - (height - 1 - crop.VisibleMaxY),
-                        0,
-                        crop.CropHeight
-                    );
-                }
-                sourceSettings.spritePivot = crop.NewPivot;
-                sourceSettings.spriteAlignment = (int)SpriteAlignment.Custom;
-                sourceSettings.spriteBorder = border;
+                SetCanvasSettings(sourceSettings, width, height, crop);
+                Undo.RecordObject(outputImporter, UndoLabel);
                 outputImporter.SetTextureSettings(sourceSettings);
                 // A source larger than its import limit was limited on purpose, so only a source that fits grows it.
                 int outputMaxTextureSize = sourceFitsImport
@@ -751,11 +792,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     // The shapes count file pixels, and the import that is cropped can be smaller than the file.
                     Vector2 scale = new((float)width / fileWidth, (float)height / fileHeight);
-                    Vector2 center = new(0.5f, 0.5f);
                     Vector2 cropSize = new(crop.CropWidth, crop.CropHeight);
-                    Vector2 movement =
-                        Vector2.Scale(new Vector2(width, height), center - sourcePivot)
-                        + Vector2.Scale(cropSize, crop.NewPivot - center);
+                    // An empty crop uses a centered pivot, regardless of the original pivot.
+                    Vector2 movement = crop.HasVisible
+                        ? ShapeOffset(width, height, crop)
+                        : new Vector2(
+                            width * (0.5f - sourcePivot.x),
+                            height * (0.5f - sourcePivot.y)
+                        );
                     string shapeLoss = shapes.WriteTo(outputImporter, scale, movement, cropSize);
                     if (shapeLoss != null)
                     {
@@ -766,6 +810,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                 }
 
+                Undo.FlushUndoRecordObjects();
                 return new CropResult(CropStatus.Success, outputPath, null)
                 {
                     OutputImporter = outputImporter,
@@ -780,6 +825,81 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     $"Failed to crop '{assetPath}': {exception.Message}"
                 );
             }
+        }
+
+        internal static byte[] EncodeCanvas(
+            Color32[] pixels,
+            int width,
+            int height,
+            in SpriteCropper.CropComputation crop,
+            byte[] sourceBytes,
+            string stampPath
+        )
+        {
+            Texture2D cropped = new(crop.CropWidth, crop.CropHeight, TextureFormat.RGBA32, false);
+            try
+            {
+                int pixelCount = crop.CropWidth * crop.CropHeight;
+                using PooledArray<Color32> pixelLease = SystemArrayPool<Color32>.Get(
+                    pixelCount,
+                    out Color32[] croppedPixels
+                );
+                SpriteCropper.CopyCropPixels(
+                    pixels,
+                    width,
+                    height,
+                    crop.VisibleMinX,
+                    crop.VisibleMinY,
+                    crop.VisibleMaxX,
+                    crop.VisibleMaxY,
+                    crop.CropWidth,
+                    crop.CropHeight,
+                    croppedPixels
+                );
+                cropped.SetPixels32(0, 0, crop.CropWidth, crop.CropHeight, croppedPixels, 0);
+                cropped.Apply();
+                byte[] encoded = cropped.EncodeToPNG();
+                byte[] png = SourceImageFile.WithSourceGamma(encoded, sourceBytes);
+                return stampPath == null ? png : SpriteOutputSource.KeepStamp(png, stampPath);
+            }
+            finally
+            {
+                UnityEngine.Object.DestroyImmediate(cropped);
+            }
+        }
+
+        internal static void SetCanvasSettings(
+            TextureImporterSettings settings,
+            int width,
+            int height,
+            in SpriteCropper.CropComputation crop
+        )
+        {
+            Vector4 border = settings.spriteBorder;
+            if (border != Vector4.zero)
+            {
+                int right = width - crop.VisibleMinX - crop.CropWidth;
+                int top = height - crop.VisibleMinY - crop.CropHeight;
+                border.x = Mathf.Clamp(border.x - crop.VisibleMinX, 0, crop.CropWidth);
+                border.y = Mathf.Clamp(border.y - crop.VisibleMinY, 0, crop.CropHeight);
+                border.z = Mathf.Clamp(border.z - right, 0, crop.CropWidth);
+                border.w = Mathf.Clamp(border.w - top, 0, crop.CropHeight);
+            }
+            settings.spritePivot = crop.NewPivot;
+            settings.spriteAlignment = (int)SpriteAlignment.Custom;
+            settings.spriteBorder = border;
+        }
+
+        internal static Vector2 ShapeOffset(
+            int width,
+            int height,
+            in SpriteCropper.CropComputation crop
+        )
+        {
+            return new Vector2(
+                (width - crop.CropWidth) * 0.5f - crop.VisibleMinX,
+                (height - crop.CropHeight) * 0.5f - crop.VisibleMinY
+            );
         }
 
         internal static bool TryWriteCroppedPng(string path, byte[] bytes, out Exception error)
@@ -800,6 +920,44 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         {
             return SourceImageFile.CanDecode(assetPath)
                 && SourceImageFile.ImportsSourceAlpha(importer);
+        }
+
+        internal static string NormalizeAssetPath(string input)
+        {
+            if (string.IsNullOrWhiteSpace(input))
+            {
+                return null;
+            }
+
+            string normalized = input.Trim().SanitizePath().TrimEnd('/');
+            if (string.Equals(normalized, "Assets", StringComparison.OrdinalIgnoreCase))
+            {
+                return "Assets";
+            }
+            return normalized.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)
+                ? "Assets" + normalized.Substring("Assets".Length)
+                : null;
+        }
+
+        /// <summary>Names the secondary textures of a sprite, or returns null when it has none.</summary>
+        internal static string DescribeSecondaryTextures(TextureImporter importer)
+        {
+            SecondarySpriteTexture[] textures =
+                importer == null ? null : importer.secondarySpriteTextures;
+            if (textures == null)
+            {
+                return null;
+            }
+
+            string names = null;
+            foreach (SecondarySpriteTexture texture in textures)
+            {
+                if (texture.texture != null)
+                {
+                    names = names == null ? texture.name : $"{names}, {texture.name}";
+                }
+            }
+            return names;
         }
 
         private static void AddErrors(SpriteReferenceReplacementResult result, List<string> errors)
@@ -942,27 +1100,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return true;
         }
 
-        /// <summary>Names the secondary textures of a sprite, or returns null when it has none.</summary>
-        private static string DescribeSecondaryTextures(TextureImporter importer)
-        {
-            SecondarySpriteTexture[] textures =
-                importer == null ? null : importer.secondarySpriteTextures;
-            if (textures == null)
-            {
-                return null;
-            }
-
-            string names = null;
-            foreach (SecondarySpriteTexture texture in textures)
-            {
-                if (texture.texture != null)
-                {
-                    names = names == null ? texture.name : $"{names}, {texture.name}";
-                }
-            }
-            return names;
-        }
-
         private static string AppendWarning(string existing, string additional)
         {
             return string.IsNullOrWhiteSpace(existing) ? additional : $"{existing} {additional}";
@@ -972,23 +1109,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         {
             return string.Equals(folder, "Assets", StringComparison.Ordinal)
                 || folder.StartsWith("Assets/", StringComparison.Ordinal);
-        }
-
-        private static string NormalizeAssetPath(string input)
-        {
-            if (string.IsNullOrWhiteSpace(input))
-            {
-                return null;
-            }
-
-            string normalized = input.Trim().SanitizePath().TrimEnd('/');
-            if (string.Equals(normalized, "Assets", StringComparison.OrdinalIgnoreCase))
-            {
-                return "Assets";
-            }
-            return normalized.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)
-                ? "Assets" + normalized.Substring("Assets".Length)
-                : null;
         }
 
         private static string ToFullPath(string assetPath)
@@ -1025,6 +1145,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             /// <summary>Gets or sets the bottom padding in pixels.</summary>
             public int BottomPadding { get; set; }
+
+            /// <summary>Gets or sets the size rule applied after the explicit padding.</summary>
+            public SpriteCanvasSize CanvasSize { get; set; } = SpriteCanvasSize.Exact;
 
             /// <summary>Gets or sets whether unchanged sprites are skipped.</summary>
             public bool OnlyNecessary { get; set; }

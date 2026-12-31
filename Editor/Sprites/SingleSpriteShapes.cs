@@ -88,6 +88,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return current.ToArray();
         }
 
+        private static void TranslatePaths(List<Vector2[]> paths, Vector2 offset)
+        {
+            foreach (Vector2[] path in paths)
+            {
+                int length = path.Length;
+                for (int i = 0; i < length; ++i)
+                {
+                    path[i] += offset;
+                }
+            }
+        }
+
         private static bool Fit(
             List<Vector2[]> paths,
             Vector2 scale,
@@ -161,6 +173,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     pathProperty.GetArrayElementAtIndex(j).vector2Value = path[j];
                 }
             }
+        }
+
+        /// <summary>Moves all path points with the origin of a larger canvas, without cutting them.</summary>
+        internal void Translate(TextureImporter importer, Vector2 offset)
+        {
+            if (_outline.Count == 0 && _physicsShape.Count == 0)
+            {
+                return;
+            }
+
+            using SerializedObject serialized = new(importer);
+            TranslatePaths(_outline, offset);
+            TranslatePaths(_physicsShape, offset);
+            WritePaths(serialized.FindProperty(OutlineProperty), _outline);
+            WritePaths(serialized.FindProperty(PhysicsShapeProperty), _physicsShape);
+            _ = serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         /// <summary>
