@@ -28,20 +28,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
     [TestFixture]
     public sealed class SpriteSheetExtractionAPITests : CommonTestBase
     {
-        private const string Root = "Assets/SpriteSheetExtractionAPITests";
-        private const string Source = Root + "/source.png";
-        private const string Output = Root + "/output.png";
-        private const string Prefab = Root + "/reference.prefab";
-        private const string SecondPrefab = Root + "/second-reference.prefab";
-        private const string WindowOutput = Root + "/window_000.png";
+        private string Root { get; set; }
+        private string Source => Root + "/source.png";
+        private string Output => Root + "/output.png";
+        private string Prefab => Root + "/reference.prefab";
+        private string SecondPrefab => Root + "/second-reference.prefab";
+        private string WindowOutput => Root + "/window_000.png";
 
-        private static List<SpriteSheetExtractionRequest> Requests()
-        {
-            return new List<SpriteSheetExtractionRequest>
-            {
-                new(Source, Output, new Rect(0, 0, 1, 1), new Vector2(0.25f, 0.75f), Vector4.zero),
-            };
-        }
+        private bool OwnsRoot =>
+            !string.IsNullOrWhiteSpace(_rootGuid)
+            && AssetDatabase.IsValidFolder(Root)
+            && string.Equals(
+                AssetDatabase.AssetPathToGUID(Root),
+                _rootGuid,
+                StringComparison.Ordinal
+            )
+            // The asset database can still report the old GUID until the next refresh.
+            && HasOriginalFolderGuid()
+            && File.Exists(_ownershipFile);
+
+        private string _rootGuid;
+        private string _ownershipFile;
 
         private static SpriteSheetExtractor.SpriteSheetEntry SheetEntry(string path, Rect rect)
         {
@@ -110,20 +117,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
         {
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
             return Path.Combine(projectRoot, assetPath);
-        }
-
-        private static int CountNonMetaFiles()
-        {
-            int count = 0;
-            foreach (string path in Directory.GetFiles(ToFullPath(Root)))
-            {
-                if (!path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
-                {
-                    ++count;
-                }
-            }
-
-            return count;
         }
 
         private static Dictionary<string, byte[]> SnapshotProjectRootConfigSidecars()
@@ -209,58 +202,116 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.That(window.GetSortedSprites(sheet), Has.Count.EqualTo(columns * 2));
         }
 
+        private static bool ContainsOnlyMarker(string folder, string marker)
+        {
+            return File.Exists(marker) && Directory.GetFileSystemEntries(folder).Length == 1;
+        }
+
+        /// <summary>Creates the shared source image in a new, empty folder owned by this fixture.</summary>
         [OneTimeSetUp]
         public void OneTimeSetUp()
         {
-            if (!AssetDatabase.IsValidFolder(Root))
+            string name = $"SpriteSheets-{Guid.NewGuid():N}";
+            Root = "Assets/" + name;
+            string destination = ToFullPath(Root);
+            string staging = ToFullPath("Temp/" + name);
+            string marker = $"owner-{Guid.NewGuid():N}.txt";
+            string stagedMarker = Path.Combine(staging, marker);
+
+            // A replacement folder can retain both the cached GUID and the original .meta.
+            Assert.That(Directory.Exists(staging), Is.False, staging);
+            Directory.CreateDirectory(staging);
+            bool published = false;
+            try
             {
-                AssetDatabase.CreateFolder("Assets", nameof(SpriteSheetExtractionAPITests));
-            }
-
-            Texture2D texture = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
-            texture.SetPixels32(
-                new[]
+                using (
+                    File.Open(stagedMarker, FileMode.CreateNew, FileAccess.Write, FileShare.None)
+                )
                 {
-                    new Color32(255, 0, 0, 255),
-                    new Color32(0, 255, 0, 255),
-                    new Color32(0, 0, 255, 255),
-                    new Color32(255, 255, 255, 255),
+                    _ownershipFile = Path.Combine(destination, marker);
                 }
-            );
-            texture.Apply();
-            File.WriteAllBytes(ToFullPath(Source), texture.EncodeToPNG());
-
-            AssetDatabase.ImportAsset(Source);
-            TextureImporter importer = AssetImporter.GetAtPath(Source) as TextureImporter;
-            Assert.IsTrue(importer != null);
-            importer.textureType = TextureImporterType.Sprite;
-            importer.spriteImportMode = SpriteImportMode.Single;
-            importer.isReadable = false;
-            importer.SaveAndReimport();
+                Assert.That(File.Exists(destination + ".meta"), Is.False, Root);
+                Assert.That(ContainsOnlyMarker(staging, stagedMarker), Is.True, staging);
+                Directory.Move(staging, destination);
+                published = true;
+                Assert.That(ContainsOnlyMarker(destination, _ownershipFile), Is.True, Root);
+                AssetDatabase.ImportAsset(Root, ImportAssetOptions.ForceSynchronousImport);
+                _rootGuid = AssetDatabase.AssetPathToGUID(Root);
+                Assert.That(OwnsRoot, Is.True, Root);
+                CreateSource();
+            }
+            catch
+            {
+                if (
+                    published
+                    && string.IsNullOrWhiteSpace(_rootGuid)
+                    && File.Exists(_ownershipFile)
+                )
+                {
+                    _rootGuid = AssetDatabase.AssetPathToGUID(Root);
+                }
+                if (OwnsRoot)
+                {
+                    DeleteOwnedRoot();
+                }
+                else if (_ownershipFile != null && string.IsNullOrWhiteSpace(_rootGuid))
+                {
+                    string folder = published ? destination : staging;
+                    string ownedMarker = published ? _ownershipFile : stagedMarker;
+                    if (!File.Exists(folder + ".meta") && ContainsOnlyMarker(folder, ownedMarker))
+                    {
+                        File.Delete(ownedMarker);
+                        Directory.Delete(folder);
+                    }
+                }
+                throw;
+            }
         }
 
+        /// <summary>Checks that the fixture still owns its asset folder before each case.</summary>
+        [SetUp]
+        public override void BaseSetUp()
+        {
+            base.BaseSetUp();
+            Assert.That(OwnsRoot, Is.True, Root);
+        }
+
+        /// <summary>Removes outputs only while the folder retains its original asset identity.</summary>
         [TearDown]
         public override void TearDown()
         {
-            foreach (UnityEngine.Object tracked in _trackedObjects)
+            try
             {
-                if (tracked is SpriteSheetExtractor window && window != null)
+                foreach (UnityEngine.Object tracked in _trackedObjects)
                 {
-                    Undo.ClearUndo(window);
+                    if (tracked is SpriteSheetExtractor window && window != null)
+                    {
+                        Undo.ClearUndo(window);
+                    }
                 }
+                DeleteOwnedOutput(Output);
+                DeleteOwnedOutput(Prefab);
+                DeleteOwnedOutput(SecondPrefab);
+                DeleteOwnedOutput(WindowOutput);
             }
-            AssetDatabase.DeleteAsset(Output);
-            AssetDatabase.DeleteAsset(Prefab);
-            AssetDatabase.DeleteAsset(SecondPrefab);
-            AssetDatabase.DeleteAsset(WindowOutput);
-            base.TearDown();
+            finally
+            {
+                base.TearDown();
+            }
         }
 
+        /// <summary>Releases the fixture folder without deleting a replacement at its path.</summary>
         [OneTimeTearDown]
         public override void OneTimeTearDown()
         {
-            AssetDatabase.DeleteAsset(Root);
-            base.OneTimeTearDown();
+            try
+            {
+                DeleteOwnedRoot();
+            }
+            finally
+            {
+                base.OneTimeTearDown();
+            }
         }
 
         [Test]
@@ -597,7 +648,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             else
             {
                 Texture2D other = Track(new Texture2D(64, 64, TextureFormat.RGBA32, false));
-                File.WriteAllBytes(ToFullPath(sheet), other.EncodeToPNG());
+                WriteOwnedSheet(sheet, other.EncodeToPNG());
                 AssetDatabase.ImportAsset(sheet, ImportAssetOptions.ForceUpdate);
             }
             LogAssert.Expect(LogType.Error, new Regex("changed after its sprites were found"));
@@ -612,7 +663,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.That(new[] { width, height }, Is.EqualTo(new[] { 32, 32 }));
 
             // A second run must not take the tool's own work on the sheet for a change.
-            Assert.That(AssetDatabase.DeleteAsset($"{folder}/Sheet_003.png"), Is.True);
+            Assert.That(DeleteOwnedOutput($"{folder}/Sheet_003.png"), Is.True);
             window._overwriteExisting = true;
             window.ExtractSelectedSprites();
             Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(4));
@@ -1018,6 +1069,104 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.That(
                 new[] { width, height },
                 Is.EqualTo(new[] { expectedWidth, expectedHeight })
+            );
+        }
+
+        /// <summary>Checks that manual grids expose counts and retain the former cell settings as hidden data.</summary>
+        [Test]
+        public void ManualGridShowsCountsAndKeepsOldCellValuesHidden()
+        {
+            SpriteSheetExtractor window = Track(
+                ScriptableObject.CreateInstance<SpriteSheetExtractor>()
+            );
+            SerializedObject settings = window._serializedObject;
+            HashSet<string> visible = new(StringComparer.Ordinal);
+            using SerializedProperty property = settings.GetIterator();
+            bool enterChildren = true;
+            while (property.NextVisible(enterChildren))
+            {
+                visible.Add(property.name);
+                enterChildren = false;
+            }
+
+            Assert.That(visible, Does.Contain(nameof(SpriteSheetExtractor._gridColumns)));
+            Assert.That(visible, Does.Contain(nameof(SpriteSheetExtractor._gridRows)));
+            Assert.That(visible, Does.Not.Contain(nameof(SpriteSheetExtractor._cellWidth)));
+            Assert.That(visible, Does.Not.Contain(nameof(SpriteSheetExtractor._cellHeight)));
+            Assert.That(
+                settings.FindProperty(nameof(SpriteSheetExtractor._cellWidth)).intValue,
+                Is.EqualTo(32)
+            );
+            Assert.That(
+                settings.FindProperty(nameof(SpriteSheetExtractor._cellHeight)).intValue,
+                Is.EqualTo(32)
+            );
+        }
+
+        /// <summary>Checks the exported pixels for saved grid counts and padding.</summary>
+        [TestCase(false, false, TestName = "ManualGrid.Global.KeepsSavedCounts")]
+        [TestCase(false, true, TestName = "ManualGrid.Global.KeepsPadding")]
+        [TestCase(true, false, TestName = "ManualGrid.Sheet.KeepsSavedCounts")]
+        [TestCase(true, true, TestName = "ManualGrid.Sheet.KeepsPadding")]
+        public void LegacyCellValuesDoNotChangeManualCrops(bool ownSettings, bool padded)
+        {
+            string folder =
+                $"{Root}/{nameof(LegacyCellValuesDoNotChangeManualCrops)}{ownSettings}{padded}";
+            SpriteSheetExtractor window = CreateGridWindow(folder, columns: 1);
+            SpriteSheetExtractor.SpriteSheetEntry sheet = window._discoveredSheets[0];
+            if (padded)
+            {
+                window._extractionMode = SpriteSheetExtractor.ExtractionMode.PaddedGrid;
+                window._paddingLeft = 2;
+                window._paddingBottom = 3;
+            }
+
+            if (ownSettings)
+            {
+                window.InitializeOverridesFromGlobal(sheet);
+                sheet._useGlobalSettings = false;
+                sheet._gridColumnsOverride = 2;
+                sheet._gridRowsOverride = 1;
+            }
+
+            window.CheckAndRegenerateIfNeeded(sheet);
+            Assert.That(sheet._sprites, Has.Count.EqualTo(2));
+            sheet._sprites[1]._isSelected = false;
+            int globalKey = SpriteSheetExtractor.GetBoundsCacheKeyStatic(window, null);
+            window._serializedObject.Update();
+            window
+                ._serializedObject.FindProperty(nameof(SpriteSheetExtractor._cellWidth))
+                .intValue = 16;
+            window
+                ._serializedObject.FindProperty(nameof(SpriteSheetExtractor._cellHeight))
+                .intValue = 8;
+            window.ApplySettings();
+            if (ownSettings)
+            {
+                sheet._cellWidthOverride = 12;
+                sheet._cellHeightOverride = 14;
+            }
+
+            window.CheckAndRegenerateIfNeeded(sheet);
+            Assert.That(window._cellWidth, Is.EqualTo(16));
+            Assert.That(window._cellHeight, Is.EqualTo(8));
+            Assert.That(
+                SpriteSheetExtractor.GetBoundsCacheKeyStatic(window, null),
+                Is.EqualTo(globalKey)
+            );
+            Assert.IsFalse(sheet._sprites[1]._isSelected);
+            window.ExtractSelectedSprites();
+
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(1));
+            Color32[] pixels = ReadPixels($"{folder}/Sheet_000.png", out int width, out int height);
+            int left = padded ? 2 : 0;
+            int bottom = padded ? 3 : 0;
+            Assert.That(width, Is.EqualTo((ownSettings ? 32 : 64) - left));
+            Assert.That(height, Is.EqualTo((ownSettings ? 64 : 32) - bottom));
+            int y = (ownSettings ? 0 : 32) + bottom;
+            Assert.That(
+                pixels[0],
+                Is.EqualTo(new Color32((byte)(left * 2), (byte)(y * 2), 90, 255))
             );
         }
 
@@ -1518,8 +1667,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             if (changed)
             {
                 Texture2D edited = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
-                File.WriteAllBytes(
-                    ToFullPath(earlier),
+                WriteOwnedSheet(
+                    earlier,
                     SpriteOutputSource.KeepStamp(edited.EncodeToPNG(), earlier)
                 );
                 AssetDatabase.ImportAsset(earlier, ImportAssetOptions.ForceUpdate);
@@ -1558,7 +1707,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             importer.SaveAndReimport();
             Assert.That(importer.isReadable, Is.False);
             Texture2D smaller = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
-            File.WriteAllBytes(ToFullPath(sheet), smaller.EncodeToTGA());
+            WriteOwnedSheet(sheet, smaller.EncodeToTGA());
 
             SpriteSheetExtractionResult result = ExtractOne(sheet, output, new Rect(8, 8, 8, 8));
 
@@ -1678,6 +1827,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.That(ExtractOne(sheet, output, rect).Errors, Is.Empty);
             // The record of the editor session stays with the old path, so only the stamp is left.
             string moved = $"{folder}/Moved.png";
+            Assert.That(OwnsRoot, Is.True, Root);
             Assert.That(AssetDatabase.MoveAsset(output, moved), Is.Empty);
             byte[] extracted = File.ReadAllBytes(ToFullPath(moved));
 
@@ -1805,7 +1955,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             string sheet = CreatePattern($"{folder}/Sheet.png", 64, 64, out Color32[] pixels);
             List<byte> withGamma = new(File.ReadAllBytes(ToFullPath(sheet)));
             withGamma.InsertRange(HeaderEnd, gamma);
-            File.WriteAllBytes(ToFullPath(sheet), withGamma.ToArray());
+            WriteOwnedSheet(sheet, withGamma.ToArray());
             AssetDatabase.ImportAsset(sheet, ImportAssetOptions.ForceSynchronousImport);
             TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
             Assert.IsTrue(importer != null);
@@ -1857,8 +2007,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Rect rect = new(0, 0, 8, 8);
             try
             {
-                File.WriteAllBytes(
-                    ToFullPath(sheet),
+                WriteOwnedSheet(
+                    sheet,
                     otherSize ? File.ReadAllBytes(ToFullPath(other)) : new byte[] { 1, 2, 3 }
                 );
 
@@ -1887,7 +2037,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
             finally
             {
-                File.WriteAllBytes(ToFullPath(sheet), original);
+                WriteOwnedSheet(sheet, original);
             }
         }
 
@@ -2184,6 +2334,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.That(extracted.Errors, Is.Empty);
             // The editor's own record is gone after a restart, and then only the stamp in the file is left.
             string restored = $"{folder}/Hero_002.png";
+            Assert.That(OwnsRoot, Is.True, Root);
             Assert.That(AssetDatabase.MoveAsset(output, restored), Is.Empty);
             Dictionary<string, byte[]> before = new()
             {
@@ -2224,10 +2375,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
         {
             SpriteSheetExtractionResult extracted = SpriteSheetExtractionAPI.Extract(Requests());
             Assert.That(extracted.Errors, Is.Empty);
-            Assert.That(AssetDatabase.DeleteAsset(Output), Is.True);
+            Assert.That(DeleteOwnedOutput(Output), Is.True);
             string folder =
                 $"{Root}/{nameof(OverwriteKeepsAFileThatTookThePlaceOfAnExtractedSprite)}";
             string mine = CreateSheet($"{folder}/Mine.png", Color.green);
+            Assert.That(OwnsRoot, Is.True, Root);
             Assert.That(AssetDatabase.MoveAsset(mine, Output), Is.Empty);
             byte[] ownArt = File.ReadAllBytes(ToFullPath(Output));
 
@@ -2322,10 +2474,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             string destinationPath = stagedPath + ".png";
             byte[] stagedBytes = { 1, 2, 3 };
             byte[] occupantBytes = { 4, 5, 6 };
+            bool ownsDestination = false;
             try
             {
                 File.WriteAllBytes(stagedPath, stagedBytes);
-                File.WriteAllBytes(destinationPath, occupantBytes);
+                using (
+                    FileStream occupant = DurableFile.OpenStagingStream(
+                        destinationPath,
+                        useAsync: false
+                    )
+                )
+                {
+                    ownsDestination = true;
+                    occupant.Write(occupantBytes, 0, occupantBytes.Length);
+                }
 
                 Assert.That(
                     SpriteSheetExtractionAPI.TryPublishNewFile(stagedPath, destinationPath, out _),
@@ -2337,7 +2499,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             finally
             {
                 File.Delete(stagedPath);
-                File.Delete(destinationPath);
+                if (ownsDestination)
+                {
+                    File.Delete(destinationPath);
+                }
             }
         }
 
@@ -2349,25 +2514,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             string destinationPath = firstStage + ".png";
             byte[] firstBytes = { 1, 2, 3 };
             byte[] secondBytes = { 4, 5, 6 };
+            bool firstPublished = false;
+            bool secondPublished = false;
             using ManualResetEventSlim start = new(false);
             try
             {
                 File.WriteAllBytes(firstStage, firstBytes);
                 File.WriteAllBytes(secondStage, secondBytes);
 
-                Task<bool> first = Task.Run(() =>
+                Task first = Task.Run(() =>
                 {
                     start.Wait();
-                    return SpriteSheetExtractionAPI.TryPublishNewFile(
+                    firstPublished = SpriteSheetExtractionAPI.TryPublishNewFile(
                         firstStage,
                         destinationPath,
                         out _
                     );
                 });
-                Task<bool> second = Task.Run(() =>
+                Task second = Task.Run(() =>
                 {
                     start.Wait();
-                    return SpriteSheetExtractionAPI.TryPublishNewFile(
+                    secondPublished = SpriteSheetExtractionAPI.TryPublishNewFile(
                         secondStage,
                         destinationPath,
                         out _
@@ -2376,19 +2543,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
                 start.Set();
                 Task.WaitAll(first, second);
 
-                Assert.That(first.Result, Is.Not.EqualTo(second.Result));
+                Assert.That(firstPublished, Is.Not.EqualTo(secondPublished));
                 CollectionAssert.AreEqual(
-                    first.Result ? firstBytes : secondBytes,
+                    firstPublished ? firstBytes : secondBytes,
                     File.ReadAllBytes(destinationPath)
                 );
-                Assert.That(File.Exists(first.Result ? firstStage : secondStage), Is.False);
-                Assert.That(File.Exists(first.Result ? secondStage : firstStage), Is.True);
+                Assert.That(File.Exists(firstPublished ? firstStage : secondStage), Is.False);
+                Assert.That(File.Exists(firstPublished ? secondStage : firstStage), Is.True);
             }
             finally
             {
                 File.Delete(firstStage);
                 File.Delete(secondStage);
-                File.Delete(destinationPath);
+                if (firstPublished || secondPublished)
+                {
+                    File.Delete(destinationPath);
+                }
             }
         }
 
@@ -2415,6 +2585,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
             finally
             {
+                Assert.That(OwnsRoot, Is.True, Root);
                 Directory.Delete(outputPath);
             }
         }
@@ -2631,6 +2802,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
                     textureContentHash = " ",
                 };
                 string json = Serializer.JsonStringify(config);
+                Assert.That(OwnsRoot, Is.True, Root);
                 File.WriteAllText(configPath, json);
                 byte[] configBytes = File.ReadAllBytes(configPath);
                 byte[] textureBytes = File.ReadAllBytes(ToFullPath(texturePath));
@@ -2661,7 +2833,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
             finally
             {
-                AssetDatabase.DeleteAsset(folder);
+                DeleteOwnedOutput(folder);
             }
         }
 
@@ -2723,7 +2895,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
             finally
             {
-                AssetDatabase.DeleteAsset(folder);
+                DeleteOwnedOutput(folder);
             }
         }
 
@@ -2744,6 +2916,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
                 + "\"snapToTextureDivisor\":false,\"extra\":[{}]}";
             try
             {
+                Assert.That(OwnsRoot, Is.True, Root);
                 File.WriteAllText(path, stored, Encoding.UTF8);
                 byte[] original = File.ReadAllBytes(path);
                 SpriteSheetExtractor window = Track(
@@ -2768,8 +2941,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
             finally
             {
-                File.Delete(path);
-                File.Delete(path + ".meta");
+                DeleteOwnedConfig(path);
             }
         }
 
@@ -2807,6 +2979,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             );
             try
             {
+                Assert.That(OwnsRoot, Is.True, Root);
                 File.WriteAllText(configPath, json);
                 SpriteSheetExtractor window = Track(
                     ScriptableObject.CreateInstance<SpriteSheetExtractor>()
@@ -2820,8 +2993,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
             finally
             {
-                File.Delete(configPath);
-                File.Delete(configPath + ".meta");
+                DeleteOwnedConfig(configPath);
             }
         }
 
@@ -2898,6 +3070,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             GameObject original = Track(new GameObject("ReferenceHolder"));
             SpriteRenderer renderer = original.AddComponent<SpriteRenderer>();
             renderer.sprite = source;
+            Assert.That(OwnsRoot, Is.True, Root);
             PrefabUtility.SaveAsPrefabAsset(original, Prefab);
 
             Dictionary<Sprite, Sprite> mapping = new() { { source, replacement } };
@@ -2969,9 +3142,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
 
             GameObject firstOriginal = Track(new GameObject("FirstReferenceHolder"));
             firstOriginal.AddComponent<SpriteRenderer>().sprite = source;
+            Assert.That(OwnsRoot, Is.True, Root);
             PrefabUtility.SaveAsPrefabAsset(firstOriginal, Prefab);
             GameObject secondOriginal = Track(new GameObject("SecondReferenceHolder"));
             secondOriginal.AddComponent<SpriteRenderer>().sprite = source;
+            Assert.That(OwnsRoot, Is.True, Root);
             PrefabUtility.SaveAsPrefabAsset(secondOriginal, SecondPrefab);
 
             GameObject firstPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(Prefab);
@@ -3017,6 +3192,94 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
 
             Assert.That(result.Errors, Is.Not.Empty);
             Assert.That(result.ModifiedAssets, Is.Zero);
+        }
+
+        private bool HasOriginalFolderGuid()
+        {
+            string meta = ToFullPath(Root + ".meta");
+            return File.Exists(meta)
+                && 0 <= Array.IndexOf(File.ReadAllLines(meta), "guid: " + _rootGuid);
+        }
+
+        private bool DeleteOwnedOutput(string path)
+        {
+            Assert.That(OwnsRoot, Is.True, Root);
+            return AssetDatabase.DeleteAsset(path);
+        }
+
+        private void DeleteOwnedConfig(string path)
+        {
+            Assert.That(OwnsRoot, Is.True, Root);
+            File.Delete(path);
+            Assert.That(OwnsRoot, Is.True, Root);
+            File.Delete(path + ".meta");
+        }
+
+        private void DeleteOwnedRoot()
+        {
+            if (string.IsNullOrWhiteSpace(_rootGuid))
+            {
+                return;
+            }
+
+            Assert.That(OwnsRoot, Is.True, Root);
+            Assert.That(AssetDatabase.DeleteAsset(Root), Is.True, Root);
+            _rootGuid = null;
+            _ownershipFile = null;
+            EditorAssetFolderAssertions.AssertUniqueRootRemoved(Root);
+        }
+
+        private void WriteOwnedSheet(string path, byte[] bytes)
+        {
+            Assert.That(OwnsRoot, Is.True, Root);
+            File.WriteAllBytes(ToFullPath(path), bytes);
+        }
+
+        private void CreateSource()
+        {
+            Texture2D texture = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
+            texture.SetPixels32(
+                new[]
+                {
+                    new Color32(255, 0, 0, 255),
+                    new Color32(0, 255, 0, 255),
+                    new Color32(0, 0, 255, 255),
+                    new Color32(255, 255, 255, 255),
+                }
+            );
+            texture.Apply();
+            WriteOwnedSheet(Source, texture.EncodeToPNG());
+
+            AssetDatabase.ImportAsset(Source);
+            Assert.That(OwnsRoot, Is.True, Root);
+            TextureImporter importer = AssetImporter.GetAtPath(Source) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.isReadable = false;
+            importer.SaveAndReimport();
+        }
+
+        private List<SpriteSheetExtractionRequest> Requests()
+        {
+            return new List<SpriteSheetExtractionRequest>
+            {
+                new(Source, Output, new Rect(0, 0, 1, 1), new Vector2(0.25f, 0.75f), Vector4.zero),
+            };
+        }
+
+        private int CountNonMetaFiles()
+        {
+            int count = 0;
+            foreach (string path in Directory.GetFiles(ToFullPath(Root)))
+            {
+                if (!path.EndsWith(".meta", StringComparison.OrdinalIgnoreCase))
+                {
+                    ++count;
+                }
+            }
+
+            return count;
         }
 
         private void AssertGridFiles(
@@ -3095,8 +3358,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Texture2D texture = Track(new Texture2D(width, height, TextureFormat.RGBA32, false));
             texture.SetPixels32(pixels);
             texture.Apply();
-            File.WriteAllBytes(
-                ToFullPath(path),
+            WriteOwnedSheet(
+                path,
                 path.EndsWith(".tga", StringComparison.Ordinal)
                     ? texture.EncodeToTGA()
                     : texture.EncodeToPNG()
@@ -3153,6 +3416,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.IsTrue(sprite != null);
             GameObject holder = Track(new GameObject("SpriteUser"));
             holder.AddComponent<SpriteRenderer>().sprite = sprite;
+            Assert.That(OwnsRoot, Is.True, Root);
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(holder, prefabPath);
             Assert.IsTrue(prefab != null);
             return prefab.GetComponent<SpriteRenderer>();
@@ -3194,6 +3458,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.That(File.Exists(controlPath + ".meta"), Is.False);
             try
             {
+                Assert.That(OwnsRoot, Is.True, Root);
                 File.WriteAllText(controlPath, json);
                 byte[] controlBytes = File.ReadAllBytes(controlPath);
                 byte[] sourceBytes = File.ReadAllBytes(ToFullPath(Source));
@@ -3215,8 +3480,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
             finally
             {
-                File.Delete(controlPath);
-                File.Delete(controlPath + ".meta");
+                DeleteOwnedConfig(controlPath);
             }
         }
     }

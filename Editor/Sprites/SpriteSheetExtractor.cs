@@ -142,6 +142,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// </summary>
         private static readonly Color SheetPivotColor = new Color(1f, 0.84f, 0f, 0.8f);
 
+        private static readonly GUIContent GridSizeModeLabel = new(
+            "Grid Size Mode",
+            "Auto detects a grid for each sheet. Manual divides the sheet into columns and rows."
+        );
+
+        private static readonly GUIContent ColumnsLabel = new(
+            "Columns",
+            "Number of columns in the grid."
+        );
+
+        private static readonly GUIContent RowsLabel = new("Rows", "Number of rows in the grid.");
+
         [SerializeField]
         internal List<Object> _inputDirectories = new();
 
@@ -181,10 +193,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         [SerializeField]
         internal int _gridRows = 4;
 
-        [SerializeField]
+        // Keep old window layouts readable without treating their cell sizes as grid inputs.
+        [SerializeField, HideInInspector]
         internal int _cellWidth = 32;
 
-        [SerializeField]
+        [SerializeField, HideInInspector]
         internal int _cellHeight = 32;
 
         [SerializeField]
@@ -266,8 +279,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private SerializedProperty _previewSizeModeProperty;
         private SerializedProperty _gridColumnsProperty;
         private SerializedProperty _gridRowsProperty;
-        private SerializedProperty _cellWidthProperty;
-        private SerializedProperty _cellHeightProperty;
         private SerializedProperty _paddingLeftProperty;
         private SerializedProperty _paddingRightProperty;
         private SerializedProperty _paddingTopProperty;
@@ -368,8 +379,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     extractor._gridSizeMode,
                     extractor._gridColumns,
                     extractor._gridRows,
-                    extractor._cellWidth,
-                    extractor._cellHeight,
                     extractor._paddingLeft,
                     extractor._paddingRight,
                     extractor._paddingTop,
@@ -382,6 +391,26 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             return entry.GetBoundsCacheKey(extractor);
+        }
+
+        /// <summary>Fits an estimated cell size to one axis for both the overlay and the crop.</summary>
+        internal static int FitDetectedCellSize(int length, int detectedSize, out int count)
+        {
+            if (detectedSize <= 0)
+            {
+                count = 0;
+                return 0;
+            }
+
+            int estimate = length / detectedSize;
+            if (length % detectedSize == 0)
+            {
+                count = estimate;
+                return detectedSize;
+            }
+
+            count = Mathf.Max(1, estimate);
+            return length / count;
         }
 
         /// <summary>
@@ -1447,6 +1476,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
+        private static bool HasRoomForPadding(int cellSize, int start, int end)
+        {
+            return 0 <= start && 0 <= end && (long)start + end < cellSize;
+        }
+
         private static int CalculateGCD(int a, int b)
         {
             while (b != 0)
@@ -2364,8 +2398,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             GridSizeMode effectiveGridSizeMode = GetEffectiveGridSizeMode(entry);
             int effectiveGridColumns = GetEffectiveGridColumns(entry);
             int effectiveGridRows = GetEffectiveGridRows(entry);
-            int effectiveCellWidth = GetEffectiveCellWidth(entry);
-            int effectiveCellHeight = GetEffectiveCellHeight(entry);
 
             if (effectiveGridSizeMode == GridSizeMode.Manual)
             {
@@ -2527,28 +2559,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
-            // Keep detected cell dimensions when they already tile the texture.
-            int detectedColumns;
-            if (textureWidth % detectedCellWidth == 0)
-            {
-                detectedColumns = textureWidth / detectedCellWidth;
-            }
-            else
-            {
-                detectedColumns = Mathf.Max(1, textureWidth / detectedCellWidth);
-                detectedCellWidth = textureWidth / detectedColumns;
-            }
-
-            int detectedRows;
-            if (textureHeight % detectedCellHeight == 0)
-            {
-                detectedRows = textureHeight / detectedCellHeight;
-            }
-            else
-            {
-                detectedRows = Mathf.Max(1, textureHeight / detectedCellHeight);
-                detectedCellHeight = textureHeight / detectedRows;
-            }
+            detectedCellWidth = FitDetectedCellSize(
+                textureWidth,
+                detectedCellWidth,
+                out int detectedColumns
+            );
+            detectedCellHeight = FitDetectedCellSize(
+                textureHeight,
+                detectedCellHeight,
+                out int detectedRows
+            );
 
             if (DiagnosticsEnabled && entry != null)
             {
@@ -2681,6 +2701,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return _paddingBottom;
             }
             return entry._paddingBottomOverride.Value;
+        }
+
+        /// <summary>Returns the crop inside one grid cell, measured from its lower left.</summary>
+        internal RectInt GetGridOverlayCell(SpriteSheetEntry entry, int cellWidth, int cellHeight)
+        {
+            return GetEffectiveExtractionMode(entry) == ExtractionMode.PaddedGrid
+                ? GetPaddedGridCell(entry, cellWidth, cellHeight)
+                : new RectInt(0, 0, cellWidth, cellHeight);
         }
 
         internal float GetEffectiveAlphaThreshold(SpriteSheetEntry entry)
@@ -3536,6 +3564,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 out cellHeight
             );
 
+            if (cellWidth <= 0 || cellHeight <= 0)
+            {
+                return;
+            }
+
             if (DiagnosticsEnabled && entry != null)
             {
                 this.Log(
@@ -3616,18 +3649,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 out cellHeight
             );
 
-            int effectivePaddingLeft = GetEffectivePaddingLeft(entry);
-            int effectivePaddingRight = GetEffectivePaddingRight(entry);
-            int effectivePaddingTop = GetEffectivePaddingTop(entry);
-            int effectivePaddingBottom = GetEffectivePaddingBottom(entry);
-
-            int paddedWidth = cellWidth - effectivePaddingLeft - effectivePaddingRight;
-            int paddedHeight = cellHeight - effectivePaddingTop - effectivePaddingBottom;
-
-            if (paddedWidth <= 0 || paddedHeight <= 0)
+            RectInt crop = GetPaddedGridCell(entry, cellWidth, cellHeight);
+            if (crop.width <= 0 || crop.height <= 0)
             {
+                long removedWidth =
+                    (long)GetEffectivePaddingLeft(entry) + GetEffectivePaddingRight(entry);
+                long removedHeight =
+                    (long)GetEffectivePaddingTop(entry) + GetEffectivePaddingBottom(entry);
                 this.LogWarn(
-                    $"Padding values result in invalid sprite size for texture {entry._assetPath}. Cell: {cellWidth}x{cellHeight}, Padding removes: {effectivePaddingLeft + effectivePaddingRight}x{effectivePaddingTop + effectivePaddingBottom}"
+                    $"Padding values result in invalid sprite size for texture {entry._assetPath}. Cell: {cellWidth}x{cellHeight}, Padding removes: {removedWidth}x{removedHeight}"
                 );
                 return;
             }
@@ -3640,10 +3670,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     int baseX = col * cellWidth;
                     int baseY = (rows - 1 - row) * cellHeight;
 
-                    int x = baseX + effectivePaddingLeft;
-                    int y = baseY + effectivePaddingBottom;
-
-                    Rect rect = new Rect(x, y, paddedWidth, paddedHeight);
+                    Rect rect = new Rect(baseX + crop.x, baseY + crop.y, crop.width, crop.height);
 
                     SpriteEntryData spriteEntry = new()
                     {
@@ -4326,8 +4353,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             _previewSizeModeProperty = _serializedObject.FindProperty(nameof(_previewSizeMode));
             _gridColumnsProperty = _serializedObject.FindProperty(nameof(_gridColumns));
             _gridRowsProperty = _serializedObject.FindProperty(nameof(_gridRows));
-            _cellWidthProperty = _serializedObject.FindProperty(nameof(_cellWidth));
-            _cellHeightProperty = _serializedObject.FindProperty(nameof(_cellHeight));
             _paddingLeftProperty = _serializedObject.FindProperty(nameof(_paddingLeft));
             _paddingRightProperty = _serializedObject.FindProperty(nameof(_paddingRight));
             _paddingTopProperty = _serializedObject.FindProperty(nameof(_paddingTop));
@@ -4368,8 +4393,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             _previewSizeModeProperty = null;
             _gridColumnsProperty = null;
             _gridRowsProperty = null;
-            _cellWidthProperty = null;
-            _cellHeightProperty = null;
             _paddingLeftProperty = null;
             _paddingRightProperty = null;
             _paddingTopProperty = null;
@@ -4681,14 +4704,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 using (new EditorGUI.IndentLevelScope())
                 {
                     EditorGUI.BeginChangeCheck();
-                    EditorGUILayout.PropertyField(
-                        _gridSizeModeProperty,
-                        new GUIContent(
-                            "Grid Size Mode",
-                            "Auto: Calculate grid from texture dimensions.\n"
-                                + "Manual: Specify columns/rows or cell dimensions."
-                        )
-                    );
+                    EditorGUILayout.PropertyField(_gridSizeModeProperty, GridSizeModeLabel);
                     bool gridSizeModeChanged = EditorGUI.EndChangeCheck();
 
                     if (gridSizeModeChanged)
@@ -4699,28 +4715,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     if (_gridSizeMode == GridSizeMode.Manual)
                     {
                         EditorGUI.BeginChangeCheck();
-                        EditorGUILayout.PropertyField(
-                            _gridColumnsProperty,
-                            new GUIContent("Columns", "Number of columns in the grid.")
-                        );
-                        EditorGUILayout.PropertyField(
-                            _gridRowsProperty,
-                            new GUIContent("Rows", "Number of rows in the grid.")
-                        );
-                        EditorGUILayout.PropertyField(
-                            _cellWidthProperty,
-                            new GUIContent(
-                                "Cell Width",
-                                "Width of each grid cell in pixels (0 = auto)."
-                            )
-                        );
-                        EditorGUILayout.PropertyField(
-                            _cellHeightProperty,
-                            new GUIContent(
-                                "Cell Height",
-                                "Height of each grid cell in pixels (0 = auto)."
-                            )
-                        );
+                        EditorGUILayout.PropertyField(_gridColumnsProperty, ColumnsLabel);
+                        EditorGUILayout.PropertyField(_gridRowsProperty, RowsLabel);
                         bool manualGridSettingsChanged = EditorGUI.EndChangeCheck();
 
                         if (manualGridSettingsChanged)
@@ -5239,6 +5235,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 out effectiveCellHeight
             );
 
+            if (effectiveCellWidth <= 0 || effectiveCellHeight <= 0)
+            {
+                EditorGUILayout.HelpBox(
+                    "Reduce Columns or Rows so each cell is at least one pixel wide and tall.",
+                    MessageType.Warning
+                );
+                return;
+            }
+
             bool widthMismatch = (effectiveCellWidth * effectiveColumns) != textureWidth;
             bool heightMismatch = (effectiveCellHeight * effectiveRows) != textureHeight;
 
@@ -5381,10 +5386,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         ?? _gridSizeMode;
                     entry._gridSizeModeOverride = (GridSizeMode)
                         EditorGUILayout.EnumPopup(
-                            new GUIContent(
-                                "Grid Size Mode",
-                                "Auto: Calculate grid from texture dimensions.\nManual: Specify columns/rows or cell dimensions."
-                            ),
+                            GridSizeModeLabel,
                             entry._gridSizeModeOverride ?? _gridSizeMode
                         );
 
@@ -5400,48 +5402,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     {
                         int previousColumns = entry._gridColumnsOverride ?? _gridColumns;
                         int previousRows = entry._gridRowsOverride ?? _gridRows;
-                        int previousCellWidth = entry._cellWidthOverride ?? _cellWidth;
-                        int previousCellHeight = entry._cellHeightOverride ?? _cellHeight;
 
-                        int gridColumnsValue = entry._gridColumnsOverride ?? _gridColumns;
-                        gridColumnsValue = EditorGUILayout.IntField(
-                            new GUIContent("Columns", "Number of columns in the grid."),
-                            gridColumnsValue
-                        );
-                        entry._gridColumnsOverride = Mathf.Max(1, gridColumnsValue);
+                        int columns = EditorGUILayout.IntField(ColumnsLabel, previousColumns);
+                        entry._gridColumnsOverride = Mathf.Max(1, columns);
 
-                        int gridRowsValue = entry._gridRowsOverride ?? _gridRows;
-                        gridRowsValue = EditorGUILayout.IntField(
-                            new GUIContent("Rows", "Number of rows in the grid."),
-                            gridRowsValue
-                        );
-                        entry._gridRowsOverride = Mathf.Max(1, gridRowsValue);
-
-                        int cellWidthValue = entry._cellWidthOverride ?? _cellWidth;
-                        cellWidthValue = EditorGUILayout.IntField(
-                            new GUIContent(
-                                "Cell Width",
-                                "Width of each grid cell in pixels (0 = auto)."
-                            ),
-                            cellWidthValue
-                        );
-                        entry._cellWidthOverride = Mathf.Max(0, cellWidthValue);
-
-                        int cellHeightValue = entry._cellHeightOverride ?? _cellHeight;
-                        cellHeightValue = EditorGUILayout.IntField(
-                            new GUIContent(
-                                "Cell Height",
-                                "Height of each grid cell in pixels (0 = auto)."
-                            ),
-                            cellHeightValue
-                        );
-                        entry._cellHeightOverride = Mathf.Max(0, cellHeightValue);
+                        int rows = EditorGUILayout.IntField(RowsLabel, previousRows);
+                        entry._gridRowsOverride = Mathf.Max(1, rows);
 
                         bool manualGridSettingsChanged =
                             entry._gridColumnsOverride != previousColumns
-                            || entry._gridRowsOverride != previousRows
-                            || entry._cellWidthOverride != previousCellWidth
-                            || entry._cellHeightOverride != previousCellHeight;
+                            || entry._gridRowsOverride != previousRows;
 
                         if (manualGridSettingsChanged)
                         {
@@ -6395,6 +6365,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
+        private RectInt GetPaddedGridCell(SpriteSheetEntry entry, int cellWidth, int cellHeight)
+        {
+            int left = GetEffectivePaddingLeft(entry);
+            int right = GetEffectivePaddingRight(entry);
+            int top = GetEffectivePaddingTop(entry);
+            int bottom = GetEffectivePaddingBottom(entry);
+            if (
+                !HasRoomForPadding(cellWidth, left, right)
+                || !HasRoomForPadding(cellHeight, bottom, top)
+            )
+            {
+                return default;
+            }
+            return new RectInt(left, bottom, cellWidth - left - right, cellHeight - bottom - top);
+        }
+
         /// <summary>
         /// Draws a grid overlay based on current grid settings when sprites haven't been generated yet.
         /// This provides visual feedback during regeneration or before sprites are populated.
@@ -6435,10 +6421,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 if (entry.TryGetGrid(this, out SpriteSheetAlgorithms.AlgorithmResult grid, out _))
                 {
-                    cellWidth = grid.CellWidth;
-                    cellHeight = grid.CellHeight;
-                    columns = textureWidth / cellWidth;
-                    rows = textureHeight / cellHeight;
+                    cellWidth = FitDetectedCellSize(textureWidth, grid.CellWidth, out columns);
+                    cellHeight = FitDetectedCellSize(textureHeight, grid.CellHeight, out rows);
                 }
                 else if (entry._texture != null && entry._texture.isReadable)
                 {
@@ -6484,22 +6468,25 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
-            int paddingLeft = GetEffectivePaddingLeft(entry);
-            int paddingBottom = GetEffectivePaddingBottom(entry);
+            RectInt crop = GetGridOverlayCell(entry, cellWidth, cellHeight);
+            if (crop.width <= 0 || crop.height <= 0)
+            {
+                return;
+            }
 
             for (int row = 0; row < rows; ++row)
             {
                 for (int col = 0; col < columns; ++col)
                 {
                     // Calculate sprite rect in texture space (bottom-left origin)
-                    int spriteX = paddingLeft + col * cellWidth;
-                    int spriteY = paddingBottom + row * cellHeight;
+                    int spriteX = crop.x + col * cellWidth;
+                    int spriteY = crop.y + row * cellHeight;
 
                     // Convert to screen coordinates (top-left origin)
                     float rectX = textureRect.x + spriteX * scale;
-                    float rectY = textureRect.y + (textureHeight - spriteY - cellHeight) * scale;
-                    float rectWidth = cellWidth * scale;
-                    float rectHeight = cellHeight * scale;
+                    float rectY = textureRect.y + (textureHeight - spriteY - crop.height) * scale;
+                    float rectWidth = crop.width * scale;
+                    float rectHeight = crop.height * scale;
 
                     EditorGUI.DrawRect(new Rect(rectX, rectY, rectWidth, 1), _overlayColor);
                     EditorGUI.DrawRect(
@@ -7618,6 +7605,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             [Obsolete("Use a specific GridSizeMode value instead of None.")]
             None = 0,
             Auto = 1,
+
+            /// <summary>
+            /// Divide the sheet by its column and row counts. Each crop must be at least
+            /// one pixel wide and tall after padding.
+            /// </summary>
             Manual = 2,
         }
 

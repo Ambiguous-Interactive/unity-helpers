@@ -1063,6 +1063,10 @@ whenever something downstream wants files rather than sub-assets — a third-par
    **X** / **Y**.
 5. Set **Output Directory**, then click **Extract N Sprite(s)**.
 
+In **Manual** mode, set **Columns** and **Rows** globally or turn off **Use Global Settings** on
+a sheet to give it its own counts. Each crop must be at least one pixel wide and tall after padding.
+The former **Cell Width** and **Cell Height** never affected crops.
+
 Undo and Redo restore the grid and sort order immediately, even with the source preview closed or
 the overlay off. **Apply Global to All** copies the automatic grid and sheet pivot settings
 before the next repaint. **Find Sprite Sheets** uses saved detection settings for the first
