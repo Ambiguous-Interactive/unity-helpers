@@ -392,8 +392,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         stepField,
                         context.CancellationToken
                     );
-                    // Snapshot each initializer value after its own side effects and before the
-                    // next element can reassign it. Nested arrays have separate positions.
+                    // A later element can reassign an earlier alias.
                     if (
                         candidate.Parent is IArrayInitializerOperation initializer
                         && initializer.Parent
