@@ -13,5 +13,24 @@ namespace WallstopStudios.UnityHelpers.Utils
             static () => new StringBuilder(),
             static builder => builder.Clear()
         );
+
+        internal static PooledResource<StringBuilder> GetStringBuilder(
+            int capacity,
+            out StringBuilder builder
+        )
+        {
+            PooledResource<StringBuilder> lease = StringBuilder.Get(out StringBuilder result);
+            try
+            {
+                result.EnsureCapacity(capacity);
+                builder = result;
+                return lease;
+            }
+            catch
+            {
+                lease.Dispose();
+                throw;
+            }
+        }
     }
 }

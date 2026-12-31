@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9</LangVersion>
+    <IsPackable>false</IsPackable>
+    <RuntimeDir>$(MSBuildProjectDirectory)/../../Runtime</RuntimeDir>
+    <HostDir>../WallstopStudios.UnityHelpers.StableAssets.Tests</HostDir>
+  </PropertyGroup>
+  <!-- Keep the host's Unity references, buffer and serializer shims separate from the import. -->
+  <Import Project="../UnityReferenceAssemblies.props" />
+  <Import Project="$(RuntimeDir)/UnityHelpers.Compatibility.props" />
+  <ItemGroup>
+    <Reference Include="$(RuntimeDir)/Protobuf-Net/*.dll" />
+    <Reference Include="$(RuntimeDir)/Binaries/*.dll" />
+    <Compile Include="$(HostDir)/HostBuffers.cs" />
+    <Compile Include="$(HostDir)/HostBuffersGeneric.cs" />
+    <Compile Include="$(HostDir)/HostPool.cs" />
+    <Compile Include="$(HostDir)/HostPooledResource.cs" />
+    <Compile Include="$(RuntimeDir)/Core/Extension/UnityObjectExtensions.cs" />
+    <Compile Include="$(RuntimeDir)/Utils/BufferAction.cs" />
+    <Compile Include="$(RuntimeDir)/Utils/BufferFunc.cs" />
+    <Compile Include="$(RuntimeDir)/Utils/DisposalLease.cs" />
+    <Compile Include="$(RuntimeDir)/Utils/PooledArray.cs" />
+    <Compile Include="$(RuntimeDir)/Utils/PooledArrayClearPolicy.cs" />
+    <Compile Include="$(RuntimeDir)/Utils/SystemArrayPool.cs" />
+  </ItemGroup>
+</Project>
