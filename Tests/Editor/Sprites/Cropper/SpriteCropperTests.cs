@@ -1880,6 +1880,42 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void CanvasWriteLeavesBothFilesAloneWhenTheMetadataChangedDuringEncoding()
+        {
+            string path = $"{Root}/original.png";
+            string grown = $"{Root}/larger.png";
+            _ = WriteCanvas(grown, 68, 72, false);
+            TextureImporter importer = WriteCanvas(path, 65, 71, false);
+            string fullPath = RelToFull(path);
+            string meta = fullPath + ".meta";
+            byte[] original = File.ReadAllBytes(fullPath);
+            byte[] metadata = File.ReadAllBytes(meta);
+            TextureImporterSettings settings = new();
+            importer.ReadTextureSettings(settings);
+            Assert.IsTrue(SingleSpriteShapes.TryRead(importer, out SingleSpriteShapes shapes));
+            SpriteCropper.CropComputation crop = SpriteCropper.PlaceOnCanvas(
+                65,
+                71,
+                new Vector2(0.5f, 0.5f),
+                new RectInt(0, 0, 65, 71),
+                new Vector2Int(68, 72),
+                hasVisible: true,
+                onlyNecessary: true
+            );
+            File.AppendAllText(meta, "\n# Edited while the larger image was being encoded.\n");
+            byte[] newer = File.ReadAllBytes(meta);
+            byte[] png = File.ReadAllBytes(RelToFull(grown));
+            SpriteCanvasWrite write = new(path, new Vector2Int(65, 71), original, metadata);
+
+            IOException error = Assert.Throws<IOException>(() =>
+                write.Publish(importer, settings, shapes, crop, png)
+            );
+            StringAssert.Contains(".meta", error.Message);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(fullPath));
+            CollectionAssert.AreEqual(newer, File.ReadAllBytes(meta));
+        }
+
+        [Test]
         public void GrowthReportsAReadOnlyMetaFileBeforeChangingThePng()
         {
             string path = $"{Root}/locked.png";

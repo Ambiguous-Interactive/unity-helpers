@@ -27,7 +27,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private readonly byte[] _original;
         private readonly byte[] _metadata;
 
-        internal SpriteCanvasWrite(string path, Vector2Int size, byte[] original)
+        internal SpriteCanvasWrite(string path, Vector2Int size, byte[] original, byte[] metadata)
         {
             _path = path;
             _file = SourceImageFile.ToPhysicalPath(path);
@@ -35,7 +35,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             _guid = AssetDatabase.AssetPathToGUID(path);
             _size = size;
             _original = original;
-            _metadata = File.ReadAllBytes(_meta);
+            _metadata = metadata;
         }
 
         private static void RequireContents(string path, byte[] expected)
@@ -63,6 +63,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             byte[] png
         )
         {
+            // Refuse stale settings before touching the PNG. Check again after the swap.
+            RequireContents(_meta, _metadata);
             const string UndoLabel = "Grow Sprite Canvas Import Settings Only";
             using UndoGroupScope undo = shapes == null ? default : UndoGroupScope.Begin(UndoLabel);
             if (shapes != null && !undo.IsHeld)

@@ -300,12 +300,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return "The image is not open for editing.";
             }
             // Checking out a file could change the project. A preview must only inspect it.
-            if (
-                (
-                    File.GetAttributes(SourceImageFile.ToPhysicalPath(path) + ".meta")
-                    & FileAttributes.ReadOnly
-                ) != 0
-            )
+            string metaPath = SourceImageFile.ToPhysicalPath(path) + ".meta";
+            if ((File.GetAttributes(metaPath) & FileAttributes.ReadOnly) != 0)
             {
                 return "The .meta file is read-only.";
             }
@@ -322,6 +318,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return "Use a PNG with at most eight bits per channel.";
             }
 
+            // Keep the metadata that goes with these settings, even if encoding takes time.
+            byte[] metadata = apply ? File.ReadAllBytes(metaPath) : null;
             SingleSpriteShapes shapes = null;
             TextureImporterSettings settings = new();
             importer.ReadTextureSettings(settings);
@@ -356,7 +354,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             if (apply)
             {
-                string error = Apply(importer, settings, shapes, crop, width, height);
+                string error = Apply(importer, settings, shapes, crop, width, height, metadata);
                 if (error != null)
                 {
                     return error;
@@ -372,7 +370,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             SingleSpriteShapes shapes,
             in SpriteCropper.CropComputation crop,
             int width,
-            int height
+            int height,
+            byte[] metadata
         )
         {
             if (AssetDatabaseBatchHelper.IsCurrentlyBatching)
@@ -421,7 +420,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 return "The larger image could not be encoded as PNG.";
             }
-            SpriteCanvasWrite write = new(path, new Vector2Int(width, height), source);
+            SpriteCanvasWrite write = new(path, new Vector2Int(width, height), source, metadata);
             return write.Publish(importer, settings, shapes, crop, png);
         }
     }
