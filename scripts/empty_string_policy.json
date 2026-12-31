@@ -255,6 +255,12 @@
     "reason": "File contents are stored verbatim; an empty string is the only empty payload."
   },
   {
+    "path": "Runtime/Core/Helper/GameObjectTagFilter.cs",
+    "sites": ["name"],
+    "category": "config",
+    "reason": "Unity tag names are exact keys. Even a name containing only spaces can be registered."
+  },
+  {
     "path": "Runtime/Core/Random/UnityRandom.cs",
     "sites": ["engineState"],
     "category": "payload",

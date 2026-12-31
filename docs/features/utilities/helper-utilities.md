@@ -724,6 +724,56 @@ Helpers.ClearTagCache();
 
 ---
 
+### Match Unity tags
+
+Added in the next release. Use `GameObjectTagFilter` when many contacts share a list of allowed
+Unity tags. For one known tag, call `CompareTag` directly.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Extension;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public sealed class ContactGate : MonoBehaviour
+{
+    [SerializeField] private string[] _allowedTags = { "Player", "Respawn" };
+    private GameObjectTagFilter _filter;
+
+    public bool Accepts(Collider2D contact)
+    {
+        return _filter != null && _filter.Matches(contact);
+    }
+
+    private void OnEnable()
+    {
+        _filter = new GameObjectTagFilter(_allowedTags);
+        if (0 < _filter.InvalidTagCount)
+        {
+            this.LogWarn($"Skipped {_filter.InvalidTagCount} invalid tag entries.");
+        }
+    }
+}
+```
+
+Create the filter on the main thread when the list is ready. Setup allocates storage and resolves
+each name to a `TagHandle` on Unity 2023.2 and later. Earlier versions validate each well-formed
+name with `GameObject.FindWithTag` and discard the result. An unregistered name can cause an
+exception that the constructor catches. Keep setup outside contact callbacks.
+
+`Matches` checks the current tag of a `GameObject` or a component's owner on the main thread.
+It calls `CompareTag` in list order until the first match, without reading the `tag` string.
+Null and destroyed targets return `false`. Use a typed null such as `(GameObject)null` to select
+an overload. A null or empty list matches nothing.
+
+Names are exact, including case and whitespace. `InvalidTagCount` counts each null, empty or
+unregistered entry and each name with an embedded null character or unpaired UTF-16 surrogate.
+The filter skips those entries. Rebuild after editing or replacing the list, changing project
+tag definitions or reloading scripts. A change to a target's tag takes effect on the next check.
+
+---
+
 ### Component Existence Checks
 
 ```csharp
