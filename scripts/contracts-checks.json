@@ -639,7 +639,7 @@
     "id": "create-unitypackage",
     "name": "Portable Unity package archive",
     "run": "npm run test:create-unitypackage",
-    "inputs": ["@tooling", ".npmignore", "Generator~/**", "Runtime/**"]
+    "inputs": ["@tooling", "Generator~/**", "Runtime/**"]
   },
   {
     "id": "unity-test-filter",
