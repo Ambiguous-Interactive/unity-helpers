@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using NUnit.Framework;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
@@ -14,8 +15,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     [Category("Fast")]
     public sealed class GameObjectTagFilterTests : CommonTestBase
     {
-        private const string Removed = nameof(GameObjectTagFilterTests) + "Removed";
-
         [TestCase("Player", true, TestName = "Tag.FirstMatch")]
         [TestCase("MainCamera", true, TestName = "Tag.LastMatch")]
         [TestCase("Respawn", true, TestName = "Tag.Duplicate")]
@@ -41,16 +40,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public void SkipsInvalidNamesWithoutMatchingTheDefaultTagOrDroppingLaterNames()
         {
             GameObject target = Track(new GameObject(nameof(GameObjectTagFilterTests)));
+            string removed = FindMissingTag();
             string[] names =
             {
                 null,
                 string.Empty,
-                Removed,
+                removed,
                 "Untagged\0suffix",
                 "\uD800",
                 "\uDC00",
                 "Player",
-                Removed,
+                removed,
             };
             GameObjectTagFilter filter = new(names);
 
@@ -68,7 +68,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             GameObject target = Track(new GameObject(nameof(GameObjectTagFilterTests)));
             GameObjectTagFilter missing = new(null);
             GameObjectTagFilter empty = new(Array.Empty<string>());
-            GameObjectTagFilter invalid = new(new[] { Removed, null, string.Empty });
+            GameObjectTagFilter invalid = new(new[] { FindMissingTag(), null, string.Empty });
             Assert.That(missing.InvalidTagCount, Is.Zero);
             Assert.That(empty.InvalidTagCount, Is.Zero);
             Assert.AreEqual(3, invalid.InvalidTagCount);
@@ -155,16 +155,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public void MatchesWhitespaceOnlyTagExactlyWhenRegistered()
         {
             const string name = "   ";
-            // Exercise both tag tables without modifying the project that runs the tests.
-            bool registered = true;
-            try
-            {
-                _ = GameObject.FindWithTag(name);
-            }
-            catch (UnityException)
-            {
-                registered = false;
-            }
+            bool registered = IsRegistered(name);
 
             GameObject target = Track(new GameObject(nameof(GameObjectTagFilterTests)));
             GameObjectTagFilter filter = new(new[] { name });
@@ -215,7 +206,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             GameObject miss = Track(new GameObject(nameof(GameObjectTagFilterTests)));
             hit.tag = "Player";
             Collider2D contact = hit.AddComponent<BoxCollider2D>();
-            GameObjectTagFilter filter = new(new[] { Removed, "Respawn", "Player" });
+            GameObjectTagFilter filter = new(new[] { FindMissingTag(), "Respawn", "Player" });
             const int warmup = 8;
             int accepted = 0;
             Action check = () =>
@@ -235,5 +226,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.That(measured, Is.Zero);
         }
 #endif
+
+        private static string FindMissingTag()
+        {
+            const string prefix = nameof(GameObjectTagFilterTests) + "Removed";
+            string candidate = prefix;
+            int suffix = 0;
+            while (IsRegistered(candidate))
+            {
+                ++suffix;
+                candidate = prefix + suffix.ToString(CultureInfo.InvariantCulture);
+            }
+            return candidate;
+        }
+
+        private static bool IsRegistered(string name)
+        {
+            // Unity throws for an undefined name. A null result means no active object uses it.
+            try
+            {
+                _ = GameObject.FindWithTag(name);
+                return true;
+            }
+            catch (UnityException)
+            {
+                return false;
+            }
+        }
     }
 }
