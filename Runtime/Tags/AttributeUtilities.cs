@@ -647,29 +647,31 @@ namespace WallstopStudios.UnityHelpers.Tags
         }
 
         /// <summary>
-        /// Removes a collection of effect handles from the target.
+        /// Removes the selected applications from the target, ignoring handles from other targets.
         /// </summary>
         /// <param name="target">The Unity Object (GameObject or Component) to modify.</param>
-        /// <param name="effectHandles">Handles to remove. The list is iterated as-is.</param>
+        /// <param name="effectHandles">Handles to remove. A null or empty list does nothing.</param>
+        /// <remarks>
+        /// On the main thread, this visits the original selection without changing the list.
+        /// Callbacks may reuse the list. New entries remain for the next call.
+        /// If a callback throws, removal continues before the first failure is rethrown.
+        /// The handler tries to log later failures when the build and logging filters allow errors.
+        /// </remarks>
         /// <example>
         /// <code>
         /// target.RemoveEffects(_queuedDispels);
-        /// _queuedDispels.Clear();
         /// </code>
         /// </example>
         public static void RemoveEffects(this Object target, List<EffectHandle> effectHandles)
         {
-            if (target == null || effectHandles.Count <= 0)
+            if (target == null || effectHandles is not { Count: > 0 })
             {
                 return;
             }
 
             if (target.TryGetComponent(out EffectHandler effectHandler))
             {
-                foreach (EffectHandle effectHandle in effectHandles)
-                {
-                    effectHandler.RemoveEffect(effectHandle);
-                }
+                effectHandler.RemoveSelectedEffects(effectHandles);
             }
         }
 

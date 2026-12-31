@@ -5,7 +5,6 @@ namespace WallstopStudios.UnityHelpers.Tags
 {
     using System;
     using System.Collections.Generic;
-    using System.Runtime.ExceptionServices;
     using Core.Attributes;
     using UnityEngine;
     using Utils;
@@ -82,7 +81,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             HashSet<AttributesComponent> recipients,
             EffectHandle handle,
             long refresh,
-            Exception failure
+            ref TeardownFailures failures
         )
         {
             if (recipients == null || recipients.Count == 0)
@@ -121,7 +120,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 AttributesComponent recipient = grant.PendingRecipient;
                 if (recipient != null)
                 {
-                    _ = recipient.NotifyRemoval(grant, failure);
+                    recipient.NotifyRemoval(grant, ref failures);
                 }
                 else
                 {
@@ -163,7 +162,9 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </remarks>
         public void ForceRemoveAttributeModifications(EffectHandle handle)
         {
-            InternalRemoveAttributeModifications(handle);
+            TeardownFailures failures = default;
+            RemoveTrackedAttributeModifications(handle, ref failures);
+            failures.Finish()?.Throw();
         }
 
         /// <summary>
@@ -357,6 +358,20 @@ namespace WallstopStudios.UnityHelpers.Tags
                     CheckForDestruction();
                 }
             }
+        }
+
+        internal void RemoveTrackedAttributeModifications(
+            EffectHandle handle,
+            ref TeardownFailures failures
+        )
+        {
+            if (!_grants.Remove(handle, out AttributeGrant grant))
+            {
+                return;
+            }
+
+            grant.Release(handle, recordChanges: true);
+            NotifyRemoval(grant, ref failures);
         }
 
         internal void ReleaseDestroyedGrants()
@@ -566,22 +581,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             return true;
         }
 
-        private void InternalRemoveAttributeModifications(EffectHandle handle)
-        {
-            if (!_grants.Remove(handle, out AttributeGrant grant))
-            {
-                return;
-            }
-
-            grant.Release(handle, recordChanges: true);
-            Exception firstFailure = NotifyRemoval(grant, null);
-            if (firstFailure != null)
-            {
-                ExceptionDispatchInfo.Capture(firstFailure).Throw();
-            }
-        }
-
-        private Exception NotifyRemoval(AttributeGrant grant, Exception firstFailure)
+        private void NotifyRemoval(AttributeGrant grant, ref TeardownFailures failures)
         {
             try
             {
@@ -610,11 +610,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                     }
                     catch (Exception notificationFailure)
                     {
-                        firstFailure = TeardownFailures.KeepFirst(
-                            this,
-                            firstFailure,
-                            notificationFailure
-                        );
+                        failures.Record(this, notificationFailure);
                     }
                 }
             }
@@ -622,8 +618,6 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 ReturnGrant(grant);
             }
-
-            return firstFailure;
         }
     }
 }

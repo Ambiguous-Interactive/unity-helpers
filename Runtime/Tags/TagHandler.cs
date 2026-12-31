@@ -769,14 +769,10 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </remarks>
         public bool ForceRemoveTags(EffectHandle handle)
         {
-            PooledResource<List<string>> lease = DetachTags(handle);
-            if (lease.resource == null)
-            {
-                return false;
-            }
-
-            RemoveTrackedTags(lease);
-            return true;
+            TeardownFailures failures = default;
+            bool removed = RemoveHandleTags(handle, ref failures);
+            failures.Finish()?.Throw();
+            return removed;
         }
 
         /// <summary>
@@ -837,6 +833,17 @@ namespace WallstopStudios.UnityHelpers.Tags
             return appliedLease;
         }
 
+        internal bool RemoveHandleTags(EffectHandle handle, ref TeardownFailures failures)
+        {
+            PooledResource<List<string>> lease = DetachTags(handle);
+            if (lease.resource == null)
+            {
+                return false;
+            }
+            RemoveTrackedTags(lease, ref failures);
+            return true;
+        }
+
         internal PooledResource<List<string>> DetachTags(EffectHandle handle)
         {
             if (
@@ -855,7 +862,10 @@ namespace WallstopStudios.UnityHelpers.Tags
             return lease;
         }
 
-        internal void RemoveTrackedTags(PooledResource<List<string>> lease)
+        internal void RemoveTrackedTags(
+            PooledResource<List<string>> lease,
+            ref TeardownFailures failures
+        )
         {
             using (lease)
             {
@@ -864,7 +874,6 @@ namespace WallstopStudios.UnityHelpers.Tags
                     return;
                 }
 
-                Exception firstFailure = null;
                 foreach (string effectTag in lease.resource)
                 {
                     try
@@ -873,13 +882,8 @@ namespace WallstopStudios.UnityHelpers.Tags
                     }
                     catch (Exception tagFailure)
                     {
-                        firstFailure = TeardownFailures.KeepFirst(this, firstFailure, tagFailure);
+                        failures.Record(this, tagFailure);
                     }
-                }
-
-                if (firstFailure != null)
-                {
-                    ExceptionDispatchInfo.Capture(firstFailure).Throw();
                 }
             }
         }

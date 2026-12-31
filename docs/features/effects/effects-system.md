@@ -220,6 +220,57 @@ If a clone's activation callback ends the hold, the handler discards the unfinis
 Behavior callbacks begin after all behavior clones are ready. Shared cosmetics receive removal
 callbacks for the templates that started, even if a callback edits the definition.
 
+### Removing a batch of effects
+
+Use `target.RemoveEffects(selection)` to remove just the handles in a `List<EffectHandle>`
+that belong to one target. The method leaves the list intact. A callback can clear the list
+or add another handle without changing which applications this call visits.
+
+When one system owns effects on several targets, use `EffectHandle.RemoveAllAndClear`
+(unreleased). For example, an aura can release its own stacks when it ends and leave
+another aura's stacks in place. Use a duration or infinite effect with `Stack` for this pattern.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System.Collections.Generic;
+using WallstopStudios.UnityHelpers.Tags;
+
+public sealed class AuraGrants
+{
+    private readonly List<EffectHandle> _grants = new();
+
+    public void Grant(EffectHandler target, AttributeEffect aura)
+    {
+        if (target != null && target.TryApplyEffect(aura, out EffectHandle grant) && grant.IsActive)
+        {
+            _grants.Add(grant);
+        }
+    }
+
+    public void End()
+    {
+        EffectHandle.RemoveAllAndClear(_grants);
+    }
+}
+```
+
+If you keep one handle per key in a `Dictionary<TKey, EffectHandle>`, pass the dictionary to
+`EffectHandle.RemoveAllAndClear` directly. Each handle identifies its own target. The method clears
+the collection before any callbacks run, so a callback can record a new grant under the same key.
+Leave the collection as it is after the call to keep those new grants.
+
+Unity can remove an inactive handler before its first `Awake` without calling `OnDestroy`.
+An owned batch releases that handler's pending grants immediately. A surviving target receives
+its removal callbacks. Calling `Remove()` or `Dispose()` on an individual handle still skips
+a destroyed handler.
+
+Run either batch operation on the main thread. Both skip expired and repeated handles. If a
+callback throws, the operation finishes the original selection and rethrows the first exception.
+After visiting the selection, the handler tries to report the other failures in callback order
+when the build and logging filters allow errors. This includes failures from the same handle.
+Even if formatting an exception or writing a log fails, cleanup continues.
+
 ### Stats initialized after application
 
 Suppose a shield grants 7 health and 5 armor. The health field starts at 100 and the armor

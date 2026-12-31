@@ -13,6 +13,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
     using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.Helper;
     using WallstopStudios.UnityHelpers.Tests.Tags.Helpers;
     using WallstopStudios.UnityHelpers.Utils;
     using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
@@ -2104,6 +2105,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(107f, retained.CurrentValue);
             survivor.ForceRemoveAttributeModifications(direct);
             Assert.AreEqual(100f, retained.CurrentValue);
+        }
+
+        [UnityTest]
+        public IEnumerator PendingCleanupContinuesWhenTheFirstFailureCannotBeLogged()
+        {
+            AttributeEffect effect = CreateEffect("NeverActive");
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.effectTags.Add(SharedTag);
+            EffectHandler first = CreateInactiveHandler();
+            EffectHandler next = CreateInactiveHandler();
+            TagHandler firstTags = first.GetComponent<TagHandler>();
+            TagHandler nextTags = next.GetComponent<TagHandler>();
+            int removals = 0;
+            first.OnEffectRemoved += _ =>
+            {
+                ++removals;
+                throw new UnformattableJobException();
+            };
+            next.OnEffectRemoved += _ => ++removals;
+            Assert.IsTrue(first.ApplyEffect(effect).HasValue);
+            Assert.IsTrue(next.ApplyEffect(effect).HasValue);
+            ExpectWallstopLog(
+                LogType.Error,
+                new Regex("Effect teardown during destruction raised an exception.*details")
+            );
+            Object.DestroyImmediate(first); // UNH-SUPPRESS UNH001: simulate destruction before Awake
+            Object.DestroyImmediate(next); // UNH-SUPPRESS UNH001: poll a second destroyed owner
+            for (int update = 0; update < CleanupUpdateLimit && removals < 2; ++update)
+            {
+                yield return null;
+            }
+
+            Assert.AreEqual(2, removals);
+            AssertCount(firstTags, 0);
+            AssertCount(nextTags, 0);
         }
 
         [UnityTest]
