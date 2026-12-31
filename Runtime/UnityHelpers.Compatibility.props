@@ -56,6 +56,10 @@
       LinkBase="UnityHelpers"
     />
     <Compile
+      Include="$(MSBuildThisFileDirectory)Core/DataStructure/Deque.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
       Include="$(MSBuildThisFileDirectory)Core/Serialization/JsonConverters/SerializableListConverterFactory.cs"
       LinkBase="UnityHelpers"
     />
@@ -119,6 +123,14 @@
     />
     <Compile
       Include="$(MSBuildThisFileDirectory)Core/Serialization/SerializationCapacityLimits.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Serialization/SerializationScratchFrame.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Serialization/SerializationScratchScope.cs"
       LinkBase="UnityHelpers"
     />
     <Compile

@@ -319,6 +319,71 @@ def check_hull_grid(documents: dict[int, dict[str, dict[str, object]]], guid: st
     assert {"component": {"fileID": demo_id}} in components
 
 
+def check_compatibility_import(
+    installed: Path, assets: list[Asset], entries: dict[str, bytes]
+) -> None:
+    # Reuse the release archive so the fixture can only see the shipped Runtime.
+    installed = installed.resolve()
+    for asset in assets:
+        if asset.source_path is None or not asset.pathname.startswith(f"{ASSET_ROOT}/Runtime/"):
+            continue
+        relative = Path(asset.pathname).relative_to(ASSET_ROOT)
+        target = installed / relative
+        assert target.resolve().is_relative_to(installed)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(entries[f"{asset.guid}/asset"])
+
+    source = REPO_ROOT / "Generator~"
+    tooling = installed / "Generator~"
+    fixture = "WallstopStudios.UnityHelpers.Compatibility.Tests"
+    consumer = "WallstopStudios.UnityHelpers.Compatibility.Host"
+    shims = "WallstopStudios.UnityHelpers.StableAssets.Tests"
+    for project in (fixture, consumer):
+        shutil.copytree(
+            source / project, tooling / project, ignore=shutil.ignore_patterns("bin", "obj")
+        )
+    (tooling / shims).mkdir()
+    for shim in (source / shims).glob("Host*.cs"):
+        shutil.copy2(shim, tooling / shims)
+    for settings in [*source.glob("*.ruleset"), *source.glob("*.props")]:
+        shutil.copy2(settings, tooling)
+
+    dotnet = shutil.which("dotnet")
+    assert dotnet is not None
+    result = subprocess.run(
+        [
+            dotnet,
+            "msbuild",
+            "Consumer.csproj",
+            "-nologo",
+            "-property:Configuration=Release",
+            "-getItem:Compile",
+        ],
+        cwd=tooling / consumer,
+        env={**os.environ, "DOTNET_NOLOGO": "1"},
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    payload = cast("dict[str, dict[str, list[dict[str, str]]]]", json.loads(result.stdout))
+    paths = [Path(item["FullPath"]).resolve() for item in payload["Items"]["Compile"]]
+    assert len(paths) == len(set(paths))
+    assert all(path.is_relative_to(installed) for path in paths)
+    assert installed / "Runtime/Core/DataStructure/Deque.cs" in paths
+    replay = subprocess.run(
+        [dotnet, "run", "--project", "Replay.csproj", "--configuration", "Release"],
+        cwd=tooling / fixture,
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+        timeout=COMMAND_TIMEOUT_SECONDS,
+    )
+    assert replay.returncode == 0, replay.stdout + replay.stderr
+    assert "Replayed 256 draw pairs" in replay.stdout
+
+
 def test_real_release_payload_roundtrip(tmp_path: Path) -> None:
     output = tmp_path / "release.unitypackage"
     assets, digest = create_unity_package(REPO_ROOT, output, release_version(REPO_ROOT))
@@ -328,6 +393,7 @@ def test_real_release_payload_roundtrip(tmp_path: Path) -> None:
     assert len(entries) == len(assets) * 2 + sum(asset.source_path is not None for asset in assets)
     by_path = {asset.pathname: asset for asset in assets}
     check_sample_components(by_path, entries)
+    check_compatibility_import(tmp_path / "Installed Package", assets, entries)
     for entry in REQUIRED_ENTRIES:
         staged = "Samples" if entry == "Samples~" else entry
         if not staged.endswith(".meta"):

@@ -9,6 +9,8 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// <summary>Holds a pooled test resource until its lease is disposed.</summary>
     public readonly struct PooledResource<T> : IDisposable, IEquatable<PooledResource<T>>
     {
+        internal bool IsHeld => _lease.IsHeld;
+
         /// <summary>The pooled resource instance.</summary>
         public readonly T resource;
         private readonly Action<T> _onDispose;

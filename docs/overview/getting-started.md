@@ -127,9 +127,11 @@ The import supplies the random generators, WallstopProto runtime, and supporting
 used by this compatibility profile. It resolves the source paths from the installed package.
 Keep `UnityHelpers.Enums.props` next to `UnityHelpers.Compatibility.props`. The compatibility
 import includes the enum source list automatically, including the [runtime enum APIs](../features/utilities/math-and-extensions.md#runtime-type-parsing-and-coercion).
-Replace the corresponding package `Compile` entries and keep your project's references, the
-WallstopProto analyzer, and compatibility source files. The selected helpers still require
-compatibility types for Unity APIs and for the consumer's buffer and serializer implementations.
+
+Remove your matching package `Compile` entries, including any manual entries for `Deque.cs`,
+`SerializationScratchScope.cs` and `SerializationScratchFrame.cs`. The import already includes
+these files for protobuf support. Keep your references, the WallstopProto analyzer and your
+compatibility types for Unity APIs, buffers and serialization.
 The installed package version controls which files the import selects. Call
 `WProtoBuiltInFormatters.RegisterAll()` during .NET startup when you use the built-in
 WallstopProto formatters.
