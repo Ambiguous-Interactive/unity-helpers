@@ -278,7 +278,16 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         public void RequiredViewPreservesNullSourceFailure()
         {
             IEnumerable<int> source = null;
-            Assert.Throws<NullReferenceException>(() => source.GetEnumerator());
+            IEnumerator<int> enumerator = null;
+            try
+            {
+                Assert.Throws<NullReferenceException>(() => enumerator = source.GetEnumerator());
+            }
+            finally
+            {
+                enumerator?.Dispose();
+            }
+
             ValueEnumerable<int> view = source.AsValueEnumerableRequired();
             Assert.Throws<NullReferenceException>(() => view.GetEnumerator());
         }

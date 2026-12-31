@@ -188,6 +188,26 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 "Discarded pool lease",
                 "Reports a WallstopGenericPool rental that discards the lease needed to return the item."
             ),
+            new(
+                "WUH035",
+                "Discarded iterator",
+                "Reports a discarded IEnumerator result that can leave a coroutine unstarted."
+            ),
+            new(
+                "WUH036",
+                "Manual step ignores Current",
+                "Reports MoveNext calls that can skip a nested iterator. This policy is opt-in."
+            ),
+            new(
+                "WUH037",
+                "Wait for a rendered frame",
+                "Reports WaitForEndOfFrame in iterators that may stall without rendering. This policy is opt-in."
+            ),
+            new(
+                "WUH038",
+                "Yield allocation in a loop",
+                "Reports a new yield instruction on every loop pass. This policy is opt-in."
+            ),
         };
 
         /// <summary>Enables or disables every Unity Helpers analyzer in the default ruleset.</summary>

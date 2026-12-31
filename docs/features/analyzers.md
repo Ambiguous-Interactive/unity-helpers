@@ -77,20 +77,24 @@ your project or ruleset promotes it to an error.
 | [`WUH032`](#wuh032-systemlinq-namespace-imported-opt-in)                 | A `System.Linq` import resolved in its lexical scope (**off by default**) |
 | [`WUH033`](#wuh033-manual-copy-loop-opt-in)                              | A manual copy loop over exact arrays or lists (**off by default**)        |
 | [`WUH034`](#wuh034-a-discarded-pool-lease)                               | A discarded `WallstopGenericPool<T>` lease                                |
+| [`WUH035`](#wuh035-discarded-iterators)                                  | A discarded `IEnumerator` result                                          |
+| [`WUH036`](#wuh036-manual-iterator-steps-opt-in)                         | A manual step that skips `Current` (**off by default**)                   |
+| [`WUH037`](#wuh037-waits-for-rendering-opt-in)                           | An iterator that waits for rendering (**off by default**)                 |
+| [`WUH038`](#wuh038-yield-allocations-in-loops-opt-in)                    | A yield instruction allocated in a loop (**off by default**)              |
 
 These are a different family from the `WPROTO###` serialization diagnostics, and they follow a
 different policy on purpose:
 
-|                     | `WPROTO###`                                                  | `WUH###`                                                                                                                    |
-| ------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| Reports             | A serialization contract that cannot be honoured             | An allocation or footgun in correct code                                                                                    |
-| Severity            | Error: the alternative is an exception from a shipped player | Warning by default; project overrides supported                                                                             |
-| Can fail your build | Yes, and it should                                           | Only when explicitly promoted to Error                                                                                      |
-| Default             | On                                                           | On, except `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, `WUH032`, and `WUH033` |
+|                     | `WPROTO###`                                                  | `WUH###`                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reports             | A serialization contract that cannot be honoured             | An allocation or footgun in correct code                                                                                                                  |
+| Severity            | Error: the alternative is an exception from a shipped player | Warning by default; project overrides supported                                                                                                           |
+| Can fail your build | Yes, and it should                                           | Only when explicitly promoted to Error                                                                                                                    |
+| Default             | On                                                           | On, except `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, `WUH032`, `WUH033`, `WUH036`, `WUH037`, and `WUH038` |
 
 **A `WUH###` diagnostic defaults to a warning.** Taking a package upgrade does not promote it to
 a build error; an explicit Error override does. If your project treats warnings as errors, see
-[Turning one off](#turning-one-off). `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, `WUH032`, and `WUH033` go further and are off until you ask for them, because
+[Turning one off](#turning-one-off). `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, `WUH032`, `WUH033`, `WUH036`, `WUH037`, and `WUH038` go further and are off until you ask for them, because
 their shapes are correct code far more often than they are defects.
 
 The compact policy list offers a severity selector beside each diagnostic:
@@ -1582,3 +1586,116 @@ calls, branches of a conditional expression, or later uses of the lease or item.
 `WUH034` is a warning by default. If your project treats warnings as errors, you can set it
 to **Off** in [Analyzer Policies](./editor-tools/editor-tools-guide.md#analyzer-policies) or add
 `<Rule Id="WUH034" Action="None" />` to the [Unity Helpers ruleset group](#turning-one-off).
+
+## `WUH035` Discarded iterators
+
+Calling `Refresh();` alone can silently skip the work. C# creates an iterator when you call an
+iterator method. Its body starts when something advances it. Inside another coroutine, use
+`yield return Refresh();` to let Unity drive it. To start it independently, choose a
+`MonoBehaviour` that lives long enough and keep or return the
+[coroutine handle](#wuh007-a-discarded-coroutine-handle).
+
+<!-- doc-sample: compiles -->
+
+```csharp
+private Coroutine BeginRefresh()
+{
+    return StartCoroutine(Refresh());
+}
+
+private static IEnumerator Refresh()
+{
+    yield return null;
+}
+```
+
+The warning is on by default for direct drops of `System.Collections.IEnumerator` and
+`System.Collections.Generic.IEnumerator<T>` results. It covers void callbacks, conditional
+calls on managed objects and explicit discards. Returning, storing, yielding or passing the
+result to a helper counts as use. The rule skips concrete return types, `IEnumerable<T>`
+and tasks. It cannot tell whether a helper actually runs the iterator or whether its host
+will outlive the work. If you promote warnings to errors, you can set `WUH035` to **Off**
+while you review existing calls.
+
+## `WUH036` Manual iterator steps (opt-in)
+
+A loop that calls `MoveNext()` and ignores `Current` skips yielded child routines and wait
+instructions. Usually `yield return routine;` is enough. If you have to step through the
+iterator, forward each result.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+private static IEnumerator Forward(IEnumerator routine)
+{
+    while (routine.MoveNext())
+    {
+        yield return routine.Current;
+    }
+}
+```
+
+Read `Current` after a successful step, before advancing again. Use the same iterator
+for both operations. If a property creates a fresh iterator on each access, store it
+in a local first. Do the same for a struct enumerator returned by value. Otherwise
+the loop can advance a temporary copy and repeat the first step forever.
+
+Storing `Current` in a local can silence the warning even if you never run the child.
+Review branches that can skip it. The analyzer can miss replacements inside
+helpers or through `ref`. It can also warn about a valid read through a variable
+index, a custom indexer or an alias selected with `??`. A single writable local
+makes the intent clear.
+
+If a test deliberately steps through a routine without running its waits, suppress
+just that step and explain which yields are safe to ignore.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+private static bool AdvanceTimer(IEnumerator timer)
+{
+#pragma warning disable WUH036 // This fixture yields only one-shot delays.
+    bool moved = timer.MoveNext();
+#pragma warning restore WUH036
+    return moved;
+}
+```
+
+## `WUH037` Waits for rendering (opt-in)
+
+The [Unity Editor does not run `WaitForEndOfFrame` in batch mode](https://docs.unity3d.com/6000.6/Documentation/ScriptReference/WaitForEndOfFrame.html).
+For a next-frame delay, use `yield return null;`. Frame buffer capture and readback need
+the rendered frame. Keep the wait there, require a rendering environment and suppress
+that site with a reason.
+
+The rule checks construction in iterators, `Buffers.WaitForEndOfFrame` and direct yields
+whose type is `UnityEngine.WaitForEndOfFrame`. Reusing a cached instruction still waits
+for rendering.
+
+## `WUH038` Yield allocations in loops (opt-in)
+
+A direct `yield return new WaitForSeconds(1f);` inside a loop creates an instruction on
+each pass. Reuse a fixed delay when the same instruction is safe for each iteration.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+private static IEnumerator WaitForTicks(int count)
+{
+    WaitForSeconds delay = new WaitForSeconds(1f);
+    for (int tick = 0; tick < count; ++tick)
+    {
+        yield return delay;
+    }
+}
+```
+
+The rule also covers `WaitForSecondsRealtime`, `WaitForFixedUpdate` and `WaitForEndOfFrame`.
+A new `WaitForEndOfFrame` in a loop can trigger both `WUH037` and `WUH038`. The two warnings
+address different problems. This check skips one-time waits, cached values and arguments
+to other methods. It does not prove the duration stays fixed. Keep separate instructions
+when timing changes or simultaneous waits need independent state, and suppress the site.
+
+Set each rule separately in [Analyzer Policies](./editor-tools/editor-tools-guide.md#analyzer-policies),
+a [ruleset](#turning-one-off) or `.editorconfig`. For example,
+`dotnet_diagnostic.WUH036.severity = warning` enables checks for manual steps in a C# section.

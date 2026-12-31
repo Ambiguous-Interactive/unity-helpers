@@ -669,5 +669,46 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             DiagnosticSeverity.Warning,
             isEnabledByDefault: true
         );
+
+        /// <summary>An iterator returned to a caller that never drives it.</summary>
+        internal static readonly DiagnosticDescriptor DiscardedIterator = new DiagnosticDescriptor(
+            "WUH035",
+            "Discarded iterator",
+            "'{0}' returns an IEnumerator that is discarded. An iterator body runs only when driven. Use yield return, a helper that drives it, or StartCoroutine and keep the handle.",
+            "Correctness",
+            DiagnosticSeverity.Warning,
+            isEnabledByDefault: true
+        );
+
+        /// <summary>A manual step that can skip a yielded child iterator.</summary>
+        internal static readonly DiagnosticDescriptor UnobservedCurrent = new DiagnosticDescriptor(
+            "WUH036",
+            "Manual iterator step ignores Current",
+            "'{0}' advances an iterator without consuming Current. A nested IEnumerator can be skipped. Use StartCoroutine or forward the Current value with yield return.",
+            "Correctness",
+            DiagnosticSeverity.Warning,
+            isEnabledByDefault: false
+        );
+
+        /// <summary>An iterator that needs a rendered frame to resume.</summary>
+        internal static readonly DiagnosticDescriptor EndOfFrameWait = new DiagnosticDescriptor(
+            "WUH037",
+            "Iterator waits for rendering",
+            "WaitForEndOfFrame needs rendering and cannot resume in Editor -batchmode. Use yield return null for a frame delay. Keep the wait for frame buffer capture or readback.",
+            "Correctness",
+            DiagnosticSeverity.Warning,
+            isEnabledByDefault: false
+        );
+
+        /// <summary>A direct yield operand allocated on each loop iteration.</summary>
+        internal static readonly DiagnosticDescriptor LoopYieldAllocation =
+            new DiagnosticDescriptor(
+                "WUH038",
+                "Yield instruction allocated in a loop",
+                "'{0}' allocates on each pass through this yield. Cache the instruction outside the loop only if its timing is fixed and reuse is safe.",
+                "Performance",
+                DiagnosticSeverity.Warning,
+                isEnabledByDefault: false
+            );
     }
 }
