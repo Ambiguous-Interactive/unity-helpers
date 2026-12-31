@@ -185,8 +185,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 using PooledResource<PooledArrayBufferWriter> lease = PooledArrayBufferWriter.Rent(
                     out PooledArrayBufferWriter buffer
                 );
-                // This string goes straight to storage. Avoid expanding nested JSON quotes
-                // and encoded save data into six-character escapes.
+                // This text goes only to storage, so avoid expanding it with HTML escapes.
                 using Utf8JsonWriter writer = new(
                     buffer,
                     new JsonWriterOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping }
