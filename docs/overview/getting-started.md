@@ -131,7 +131,11 @@ import includes the enum source list automatically, including the [runtime enum 
 Remove your matching package `Compile` entries, including any manual entries for `Deque.cs`,
 `SerializationScratchScope.cs` and `SerializationScratchFrame.cs`. The import already includes
 these files for protobuf support. Keep your references, the WallstopProto analyzer and your
-compatibility types for Unity APIs, buffers and serialization.
+compatibility types for Unity APIs, buffers and serialization. If you're upgrading older buffer
+shims, check that they provide `Buffers.GetStringBuilder(int, out StringBuilder)` for string
+operations and `SetBuffers<T>.GetHashSetPool(IEqualityComparer<T>)` for dictionary comparisons.
+The rented set must use the supplied key comparer.
+
 The installed package version controls which files the import selects. Call
 `WProtoBuiltInFormatters.RegisterAll()` during .NET startup when you use the built-in
 WallstopProto formatters.
