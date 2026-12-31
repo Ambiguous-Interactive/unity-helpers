@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.TestSupport;
 
     [TestFixture]
     [Category("Fast")]
@@ -66,6 +67,121 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.That(_host.TryExecuteTrackedAfterDelay(_pending, null, 0f), Is.False);
             Assert.That(_pending, Is.Empty);
             Assert.That(_host.InvocationCount, Is.Zero);
+        }
+
+        [Test]
+        public void RefusingInvalidRequestsDoesNotAllocateCallbackState()
+        {
+            const int attempts = 32;
+            Action callback = _host.Increment;
+            int refused = 0;
+            void TryMissingArguments()
+            {
+                for (int i = 0; i < attempts; ++i)
+                {
+                    if (!_host.TryExecuteTrackedAfterDelay(null, callback, 0f))
+                    {
+                        ++refused;
+                    }
+                    if (!_host.TryExecuteTrackedAfterDelay(_pending, null, 0f))
+                    {
+                        ++refused;
+                    }
+                }
+            }
+
+            TryMissingArguments();
+            AllocationMeasurement measurement = AllocationMeasurement.Of(
+                TryMissingArguments,
+                BlindCounterPolicy.Report
+            );
+            Assert.That(refused, Is.EqualTo(4 * attempts));
+            Assert.That(_pending, Is.Empty);
+            Assert.That(_host.InvocationCount, Is.Zero);
+            if (!measurement.CanSee)
+            {
+                Assert.Ignore(measurement.Describe());
+            }
+            Assert.That(measurement.Events, Is.Zero, measurement.Describe());
+            Assert.That(measurement.Bytes, Is.Zero, measurement.Describe());
+        }
+
+        [UnityTest]
+        public IEnumerator ACallbackCanCancelItsSiblingAndScheduleAReplacement()
+        {
+            int remainingAtEntry = -1;
+            int afterStop = -1;
+            int cancelledCalls = 0;
+            int replacements = 0;
+            _host.ExecuteTrackedAfterDelay(
+                _pending,
+                () =>
+                {
+                    remainingAtEntry = _pending.Count;
+                    _host.ExecuteTrackedAfterDelay(_pending, () => ++cancelledCalls, 0f);
+                    _host.StopTrackedDelays(_pending);
+                    afterStop = _pending.Count;
+                    _host.ExecuteTrackedAfterDelay(_pending, () => ++replacements, 0f);
+                },
+                0f
+            );
+            _host.ExecuteTrackedAfterDelay(_pending, () => ++cancelledCalls, 1000f);
+
+            Assert.That(_pending.Count, Is.EqualTo(2));
+            for (int frame = 0; frame < 30 && replacements == 0; ++frame)
+            {
+                yield return null;
+            }
+
+            yield return null;
+            Assert.That(remainingAtEntry, Is.EqualTo(1));
+            Assert.That(afterStop, Is.Zero);
+            Assert.That(replacements, Is.EqualTo(1));
+            Assert.That(cancelledCalls, Is.Zero);
+            Assert.That(_pending, Is.Empty);
+        }
+
+        [UnityTest]
+        public IEnumerator PausingScaledTimeHoldsOnlyThePositiveDelay()
+        {
+            float previousTimeScale = Time.timeScale;
+            try
+            {
+                Time.timeScale = 0f;
+                yield return null;
+                int delayedCalls = 0;
+                int scheduledFrame = Time.frameCount;
+                int callbackFrame = -1;
+                _host.ExecuteTrackedAfterDelay(_pending, () => ++delayedCalls, 0.001f);
+                _host.ExecuteTrackedAfterDelay(
+                    _pending,
+                    () =>
+                    {
+                        callbackFrame = Time.frameCount;
+                        _host.Increment();
+                    },
+                    0f
+                );
+
+                Assert.That(_host.InvocationCount, Is.Zero);
+                Assert.That(_pending.Count, Is.EqualTo(2));
+                for (int frame = 0; frame < 30 && _host.InvocationCount == 0; ++frame)
+                {
+                    yield return null;
+                }
+
+                yield return null;
+                Assert.That(_host.InvocationCount, Is.EqualTo(1));
+                Assert.That(callbackFrame, Is.EqualTo(scheduledFrame + 1));
+                Assert.That(delayedCalls, Is.Zero);
+                Assert.That(_pending.Count, Is.EqualTo(1));
+                _host.StopTrackedDelays(_pending);
+                Assert.That(_pending, Is.Empty);
+            }
+            finally
+            {
+                Time.timeScale = previousTimeScale;
+            }
         }
 
         [UnityTest]
