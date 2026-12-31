@@ -55,19 +55,27 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 Assert.That(stored, Is.EqualTo(value));
                 Assert.That(actual.ContainsKey(entry.Key), Is.True);
             }
-            CollectionAssert.AreEquivalent(expected.Keys, seen);
+            List<ulong> expectedKeys = new(expected.Keys);
+            expectedKeys.Sort();
+            List<ulong> entries = new(seen);
+            entries.Sort();
+            CollectionAssert.AreEqual(expectedKeys, entries);
             List<ulong> keys = new();
             foreach (ulong key in actual.Keys)
             {
                 keys.Add(key);
             }
-            CollectionAssert.AreEquivalent(expected.Keys, keys);
+            keys.Sort();
+            CollectionAssert.AreEqual(expectedKeys, keys);
             List<int> values = new();
             foreach (int value in actual.Values)
             {
                 values.Add(value);
             }
-            CollectionAssert.AreEquivalent(expected.Values, values);
+            List<int> expectedValues = new(expected.Values);
+            expectedValues.Sort();
+            values.Sort();
+            CollectionAssert.AreEqual(expectedValues, values);
         }
 
         private static long ConsumeMap(LongMap<int> map)
