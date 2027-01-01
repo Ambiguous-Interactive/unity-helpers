@@ -31,22 +31,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         )
         {
             const int maxSteps = 2;
-            Vector2 origin = polygon.transform.position;
             Rigidbody2D body = box.attachedRigidbody;
-            body.position = origin + new Vector2(100, 100);
+            body.position = new Vector2(100, 100);
             Assert.IsFalse(Touches());
             Physics2D.IgnoreCollision(polygon, box);
             Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
             restorePaths();
             Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
-            body.position = origin + Vector2.one;
+            body.position = Vector2.one;
             Assert.IsTrue(polygon.OverlapPoint(body.position));
             Assert.IsFalse(Touches());
             Physics2D.IgnoreCollision(polygon, box, false);
             Assert.IsFalse(Physics2D.GetIgnoreCollision(polygon, box));
             if (moveToIsland)
             {
-                body.position = origin + new Vector2(9, 1);
+                body.position = new Vector2(9, 1);
             }
 
             int steps = 1;
@@ -433,13 +432,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.AreEqual(3, entries);
             Assert.AreEqual(2, exits);
 
-            // Unity decides which step reports the contact. Set the same paths directly to compare.
+            /*
+              Unity decides which step reports the contact. Set the same paths directly to compare.
+              Another position can change the step, so repeat the moves in a separate physics scene.
+            */
+            Scene controlScene = SceneManager.CreateScene(
+                nameof(LivePathChangesKeepContactsAndIgnoredPairs) + nameof(SetPaths),
+                parameters
+            );
+            TrackAsyncDisposal(() => SceneManager.UnloadSceneAsync(controlScene).AsValueTask());
             GameObject controlHost = NewGameObject();
             GameObject controlVisitor = NewGameObject();
-            SceneManager.MoveGameObjectToScene(controlHost, scene);
-            SceneManager.MoveGameObjectToScene(controlVisitor, scene);
-            controlHost.transform.position = new Vector3(0, 50, 0);
-            controlVisitor.transform.position = new Vector3(100, 150, 0);
+            SceneManager.MoveGameObjectToScene(controlHost, controlScene);
+            SceneManager.MoveGameObjectToScene(controlVisitor, controlScene);
+            controlVisitor.transform.position = new Vector3(9, 1, 0);
             PolygonCollider2D control = controlHost.AddComponent<PolygonCollider2D>();
             control.isTrigger = trigger;
             SetPaths(control, second);
@@ -448,7 +454,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             controlBody.sleepMode = body.sleepMode;
             BoxCollider2D controlBox = controlVisitor.AddComponent<BoxCollider2D>();
             int controlSteps = StepsToRestoreIgnoredPair(
-                world,
+                controlScene.GetPhysicsScene2D(),
                 control,
                 controlBox,
                 moveToIsland,

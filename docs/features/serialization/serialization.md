@@ -1119,7 +1119,8 @@ In your `Assets` folder (or any subfolder), create `link.xml` to preserve your P
 
 Other JSON types use reflection. Medium and High managed stripping can remove properties and constructors
 that only the serializer uses. Values then load as defaults, saves leave them out, or the load
-fails. Add `[WJsonContract]` to these types or preserve them in `link.xml` as shown above.
+fails. Use generated code for these types, or preserve them in `link.xml` as shown above. A type that
+reports `WJSON001` has no generated code and still needs `link.xml`.
 
 ### Advanced: Preserve only what's needed
 

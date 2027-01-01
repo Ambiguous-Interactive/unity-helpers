@@ -1767,9 +1767,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             }
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void FailedGrowthLeavesEarlierUndoAndRedoIntact(bool importFlushesUndo)
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void FailedGrowthLeavesEarlierUndoAndRedoIntact(
+            bool importFlushesUndo,
+            bool editStillPending
+        )
         {
             string path = $"{Root}/failed-undo.png";
             TextureImporter importer = WriteCanvas(path, 65, 71, false);
@@ -1782,8 +1787,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             {
                 Undo.RecordObject(marker.transform, "Move Marker");
                 marker.transform.localPosition = Vector3.right;
-                Undo.FlushUndoRecordObjects();
-                Undo.IncrementCurrentGroup();
+                if (!editStillPending)
+                {
+                    Undo.FlushUndoRecordObjects();
+                    Undo.IncrementCurrentGroup();
+                }
                 LogAssert.Expect(LogType.Error, SpriteCanvasImportFailure.Arm(path, null));
                 SpriteCanvasImportFailure.FlushUndo = importFlushesUndo;
                 SpriteCanvasResult result = SpriteCanvasAPI.Grow(
