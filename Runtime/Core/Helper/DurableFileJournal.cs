@@ -422,40 +422,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             BeginWrite(entries, createOnly);
         }
 
-        private void BeginWrite(
-            List<KeyValuePair<string, ArraySegment<byte>>> files,
-            bool createOnly
-        )
-        {
-            if (_phase != Phase.Idle || files == null || files.Count is < 1 or > MaximumFiles)
-            {
-                throw new InvalidOperationException(
-                    "Supply one idle journal and a bounded save set."
-                );
-            }
-
-            HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
-            foreach (KeyValuePair<string, ArraySegment<byte>> file in files)
-            {
-                if (createOnly && file.Value.Array == null)
-                {
-                    throw new ArgumentException("A new file needs contents.", nameof(files));
-                }
-                if (!ValidName(file.Key) || !names.Add(file.Key))
-                {
-                    throw new ArgumentException(
-                        "Save files need distinct portable names.",
-                        nameof(files)
-                    );
-                }
-            }
-
-            files.Sort((first, second) => StringComparer.Ordinal.Compare(first.Key, second.Key));
-            _files = files;
-            _createOnly = createOnly;
-            _phase = Phase.Stage;
-        }
-
         internal void RequirePendingCreation(int index, string name)
         {
             JournalEntry entry = _entries[index];
@@ -554,6 +520,40 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     );
             }
             return _phase != Phase.Idle;
+        }
+
+        private void BeginWrite(
+            List<KeyValuePair<string, ArraySegment<byte>>> files,
+            bool createOnly
+        )
+        {
+            if (_phase != Phase.Idle || files == null || files.Count is < 1 or > MaximumFiles)
+            {
+                throw new InvalidOperationException(
+                    "Supply one idle journal and a bounded save set."
+                );
+            }
+
+            HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, ArraySegment<byte>> file in files)
+            {
+                if (createOnly && file.Value.Array == null)
+                {
+                    throw new ArgumentException("A new file needs contents.", nameof(files));
+                }
+                if (!ValidName(file.Key) || !names.Add(file.Key))
+                {
+                    throw new ArgumentException(
+                        "Save files need distinct portable names.",
+                        nameof(files)
+                    );
+                }
+            }
+
+            files.Sort((first, second) => StringComparer.Ordinal.Compare(first.Key, second.Key));
+            _files = files;
+            _createOnly = createOnly;
+            _phase = Phase.Stage;
         }
 
         private (DurableFileSetOutcome Outcome, Exception Error) RecoverExchange(
