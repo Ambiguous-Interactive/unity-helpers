@@ -1444,9 +1444,12 @@ Each value is the shortest distance in texels from a sprite to another sprite's 
 in one atlas in Unity 6000.6.7f1. Turning off **Enable Tight Packing** did not help at 16 or 32.
 
 1. In [Sprite Cropper](#sprite-cropper), set all four paddings to the width of the outline or glow, and to
-   at least 2. The sprite cannot draw an outline wider than the clear space around its art.
-2. In the atlas config, set **Padding** to at least the distance the shader reads.
-3. Check the packed atlas on your Unity version.
+   at least 2. The sprite cannot draw an outline wider than the clear space around its art. These are
+   file pixels, so if the texture imports at a quarter of its size, use four times as many.
+2. Set the sprite's **Mesh Type** to **Full Rect**. A **Tight** mesh can leave out the clear pixels and
+   cut off the outline.
+3. In the atlas config, set **Padding** to at least the distance the shader reads.
+4. Check the sprite and the packed atlas on your Unity version.
 
 #### Pack in batch mode
 

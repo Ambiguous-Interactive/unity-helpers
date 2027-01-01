@@ -1113,8 +1113,8 @@ In your `Assets` folder (or any subfolder), create `link.xml` to preserve your P
 
 **When you might not need link.xml:**
 
-- Every JSON call uses [generated code](#generated-json-code). Calls with custom options
-  [can still use reflection](#check-that-it-is-used), so preserve the types they save
+- Only using JSON serialization, and every call uses [generated code](#generated-json-code). Calls with
+  custom options [can still use reflection](#check-that-it-is-used), so preserve the types they save
 - Already preserving entire assembly with `preserve="all"`
 - Using a custom IL2CPP link file that preserves everything
 
