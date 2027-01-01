@@ -54,6 +54,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             return FileOperationQueue.EnqueueWorker<DurableFileSet>(
                 directory,
+                DurableFileSetVersion.ResolveRoot,
                 cancellationToken,
                 root =>
                 {
@@ -91,6 +92,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             return FileOperationQueue.EnqueueWorker<DurableFileSetVersion>(
                 directory,
+                DurableFileSetVersion.ResolveRoot,
                 cancellationToken,
                 root =>
                 {

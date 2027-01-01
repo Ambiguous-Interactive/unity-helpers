@@ -51,9 +51,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// leave an incomplete final record.
     /// </para>
     /// <para>
+    /// Calls are safe from any thread. This type has no <c>UnityEngine</c> dependency.
     /// The synchronous Try methods can block the caller. Prefer the worker read methods from
     /// a frame callback. They report <see cref="PlatformNotSupportedException"/> on Web players
-    /// and SINGLE_THREADED builds. This type has no <c>UnityEngine</c> dependency.
+    /// and SINGLE_THREADED builds. Each idle path starts a thread, so read hundreds of files
+    /// inside one <see cref="FileOperationQueue"/> operation.
     /// </para>
     /// </remarks>
     public static class DurableFile
@@ -2278,16 +2280,29 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             CancellationToken cancellationToken
         )
         {
-            return FileOperationQueue.EnqueueWorker<T>(path, cancellationToken, fullPath =>
-                () =>
-                {
-                    if (!read(fullPath, out T value, out Exception error))
+            return FileOperationQueue.EnqueueWorker<T>(
+                path,
+                ResolveSource,
+                cancellationToken,
+                fullPath =>
+                    () =>
                     {
-                        ExceptionDispatchInfo.Capture(error).Throw();
+                        if (!read(fullPath, out T value, out Exception error))
+                        {
+                            ExceptionDispatchInfo.Capture(error).Throw();
+                        }
+                        return value;
                     }
-                    return value;
-                }
             );
+        }
+
+        private static string ResolveSource(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                throw new ArgumentException("A source path is required.", nameof(path));
+            }
+            return Path.GetFullPath(path);
         }
 
         private static async ValueTask<Exception> WriteStagedAsync(

@@ -585,6 +585,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             CollectionAssert.IsEmpty(Directory.GetFileSystemEntries(_directory));
         }
 
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("  ")]
+        public void MissingDirectoryReportsTheSameErrorFromEveryCall(string directory)
+        {
+            string[] names = { First, Second };
+            DurableFileSetVersion current = Read().Version;
+            Assert.IsFalse(
+                DurableFileSet.TryRead(directory, names, Limit, out _, out Exception expected)
+            );
+            Assert.AreEqual(nameof(directory), ((ArgumentException)expected).ParamName);
+
+            Exception[] errors =
+            {
+                DurableFileSet.ReadAsync(directory, names, Limit).Result.Error,
+                DurableFileSet.ReadVersionAsync(directory, names, Limit).Result.Error,
+                current.CompareExchangeAsync(directory, Replacement()).Result.Error,
+            };
+            foreach (Exception error in errors)
+            {
+                Assert.AreEqual(expected.GetType(), error?.GetType());
+                Assert.AreEqual(expected.Message, error.Message);
+            }
+        }
+
         [Test]
         public void InvalidQueuedInputsFailBeforeAccess()
         {

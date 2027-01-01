@@ -1471,6 +1471,9 @@ queueing and when the worker starts. A cancelled read reports `OperationCanceled
 Web players and `SINGLE_THREADED` builds report `PlatformNotSupportedException` before opening
 the file. Await completion before shutdown.
 
+Each idle path starts its own thread, and the caller pays for that start. To load hundreds of files,
+read them with the synchronous calls inside one `FileOperationQueue` operation.
+
 The synchronous calls below block the caller. All reads require a known length that fits in a
 byte array. A successful synchronous read returns `true` and a null error. On failure it returns
 `false`, a null value and the exception.

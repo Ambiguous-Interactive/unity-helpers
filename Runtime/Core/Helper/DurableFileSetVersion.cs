@@ -63,6 +63,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             return FileOperationQueue.EnqueueWorker(
                 directory,
+                ResolveRoot,
                 cancellationToken,
                 Prepare,
                 static (result, error) =>

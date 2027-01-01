@@ -227,7 +227,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             );
             Task<FileOperationResult<string>> invalid = DurableFile.ReadAllTextAsync(" ");
             Assert.IsTrue(invalid.IsCompleted);
+            Assert.IsFalse(DurableFile.TryReadAllText(" ", out _, out Exception expected));
             Assert.IsTrue(invalid.Result.Error is ArgumentException);
+            Assert.AreEqual(expected.Message, invalid.Result.Error.Message);
         }
 
         [Test]

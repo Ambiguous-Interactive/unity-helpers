@@ -188,11 +188,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         internal static Task<FileOperationResult<T>> EnqueueWorker<T>(
             string path,
+            Func<string, string> resolve,
             CancellationToken cancellationToken,
             Func<string, Func<T>> prepare
         )
         {
-            return EnqueueWorker(path, cancellationToken, prepare, static (value, error) =>
+            return EnqueueWorker(path, resolve, cancellationToken, prepare, static (value, error) =>
                 new FileOperationResult<T>(value, error)
             );
         }
@@ -200,6 +201,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         // Complete the public result on the worker before path waiters can observe completion.
         internal static Task<TResult> EnqueueWorker<T, TResult>(
             string path,
+            Func<string, string> resolve,
             CancellationToken cancellationToken,
             Func<string, Func<T>> prepare,
             Func<T, Exception, TResult> makeResult
@@ -212,7 +214,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 throw new PlatformNotSupportedException("Background file access requires threads.");
 #else
                 // Bind relative paths and mutable inputs before returning. Only the queue key drops trailing separators.
-                string fullPath = LatestWriteFile.NormalizePath(path);
+                string fullPath = resolve(path);
                 Func<T> operation = prepare(fullPath);
                 return Enqueue(
                     fullPath,

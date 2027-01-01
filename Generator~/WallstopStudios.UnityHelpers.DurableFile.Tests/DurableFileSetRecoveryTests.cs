@@ -17,6 +17,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
     using RealFile = System.IO.File;
     using SimulatedFile = WallstopStudios.UnityHelpers.Core.Helper.File;
     using SimulatedPlatform = WallstopStudios.UnityHelpers.Core.Helper.RuntimeInformation;
+    using Thread = System.Threading.Thread;
 
     [TestFixture]
     [NonParallelizable]

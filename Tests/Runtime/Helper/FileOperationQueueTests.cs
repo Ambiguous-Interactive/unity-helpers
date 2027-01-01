@@ -13,6 +13,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using WallstopStudios.UnityHelpers.Core.Helper;
     using File = System.IO.File;
     using RuntimeInformation = System.Runtime.InteropServices.RuntimeInformation;
+    using Thread = System.Threading.Thread;
+    using ThreadPool = System.Threading.ThreadPool;
 
     [TestFixture]
     [Category("Integration")]

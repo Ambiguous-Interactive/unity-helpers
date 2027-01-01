@@ -11,7 +11,8 @@ The project-local `File` type occupies the helper namespace only in this test as
 filesystem calls to `System.IO.File` and simulates specific replacement and move failures.
 The test-local `RuntimeInformation` forwards platform queries to the host by default. The Windows
 failure cases select the Windows branch and model the on-disk outcomes that Microsoft documents
-for replacement errors 1176 and 1177. Tests perform real staging writes,
+for replacement errors 1176 and 1177. The test-local `Thread` and `ThreadPool` forward to the host
+and can refuse a queued file operation. Tests perform real staging writes,
 flushes, ownership acquisition, cleanup, supported replacement, and creation on the host filesystem.
 The Linux cross-mount test checks that a stage cannot become a direct copy at the destination.
 The journal tests also refuse managed file moves while publishing a new save, rolling back a deletion
