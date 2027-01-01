@@ -183,7 +183,7 @@ loaded a snapshot, keep its `Version` for the same check and release the snapsho
 finish reading it. Capturing a new version after editing can hide intervening changes.
 
 The following example gives the caller both previous values to validate before saving.
-It obtains the replacements after approval. The save method copies them before it returns its task.
+It obtains the replacements after approval. `CompareExchangeAsync` copies them before it returns its task.
 `TryGetBytes` returns true for a selected name, with null for an absent file and an owned array
 for a present one. A zero-length array represents an empty file. An unselected name returns
 false. Mutating a returned array cannot change the snapshot.
