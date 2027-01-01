@@ -33,6 +33,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int MaximumManifestBytes = 12 * 1024;
         private const int PayloadBufferSize = 64 * 1024;
 
+        internal DirectoryIdentity Identity => _gate.identity;
         internal int PendingFileCount => _entries.Count;
 
         private readonly string _root;
@@ -74,7 +75,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return ExistsDirectory(workspace);
         }
 
-        internal static DurableFileJournal Open(string root)
+        internal static DurableFileJournal Open(
+            string root,
+            DirectoryIdentity? expectedIdentity = null
+        )
         {
             root = Path.GetFullPath(root);
             string lockPath = Path.Combine(root, LockName);
@@ -85,7 +89,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             try
             {
                 directory = DurableFileSync.OpenJournalDirectory(root, isRoot: true);
-                gate = RootGate.Enter(directory.GetOwnershipKey());
+                DirectoryIdentity identity = directory.GetOwnershipKey();
+                if (expectedIdentity.HasValue && !identity.Equals(expectedIdentity.Value))
+                {
+                    directory.Dispose();
+                    return null;
+                }
+                gate = RootGate.Enter(identity);
                 directory.Flush();
                 owner = DurableFileOwnershipStream.Acquire(lockPath);
                 journal = new DurableFileJournal(root, directory, owner, gate);
@@ -107,22 +117,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        private static void Release(DurableFileSync directory, FileStream owner, RootGate gate)
-        {
-            try
-            {
-                using (directory)
-                {
-                    owner?.Dispose();
-                }
-            }
-            finally
-            {
-                gate?.Exit();
-            }
-        }
-
-        private static bool ValidName(string name)
+        internal static bool ValidName(string name)
         {
             if (
                 string.IsNullOrWhiteSpace(name)
@@ -157,6 +152,21 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             return !PortableFileName.HasReservedDeviceStem(name);
+        }
+
+        private static void Release(DurableFileSync directory, FileStream owner, RootGate gate)
+        {
+            try
+            {
+                using (directory)
+                {
+                    owner?.Dispose();
+                }
+            }
+            finally
+            {
+                gate?.Exit();
+            }
         }
 
         private static void FlushDirectory(string path)
@@ -199,16 +209,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return DurableFileOwnershipStream.OpenRegularSource(path, 1, false);
         }
 
-        private static byte[] ReadRecord(string path)
+        private static byte[] ReadRecord(string path, int maximumBytes = MaximumManifestBytes)
         {
             using FileStream stream = OpenJournalFile(path);
             long length = stream.Length;
-            if (MaximumManifestBytes < length)
+            if (maximumBytes < length)
             {
-                throw new InvalidDataException("Transaction record exceeds its format limit.");
+                throw new InvalidDataException("Transaction file exceeds its byte limit.");
             }
 
-            int recordLength = (int)length;
+            return ReadRecordContents(stream, (int)length);
+        }
+
+        private static byte[] ReadRecordContents(FileStream stream, int recordLength)
+        {
             byte[] contents = new byte[recordLength];
             for (int offset = 0; offset < recordLength; )
             {
@@ -314,6 +328,79 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        internal (int Length, string Digest) ReadVersion(
+            string name,
+            int remainingBytes,
+            bool readContents,
+            out byte[] bytes
+        )
+        {
+            FileStream stream;
+            try
+            {
+                stream = OpenJournalFile(Path.Combine(_root, name));
+            }
+            catch (FileNotFoundException)
+            {
+                bytes = null;
+                return (-1, Missing);
+            }
+
+            using (stream)
+            {
+                long length = stream.Length;
+                if (remainingBytes < length)
+                {
+                    throw new InvalidDataException("Transaction file exceeds its byte limit.");
+                }
+                int size = (int)length;
+                if (readContents)
+                {
+                    bytes = ReadRecordContents(stream, size);
+                    return (size, DigestPayload(bytes));
+                }
+                bytes = null;
+                return (size, DigestStream(stream, destination: null, expectedLength: size));
+            }
+        }
+
+        internal (DurableFileSetOutcome Outcome, Exception Error) CompareExchange(
+            Dictionary<string, (int Length, string Digest)> expected,
+            Dictionary<string, byte[]> updates
+        )
+        {
+            BeginWrite(updates);
+            DurableFileSetOutcome outcome = DurableFileSetOutcome.RecoveryRequired;
+            try
+            {
+                _phase = Phase.Failed;
+                if (!Stage(expected))
+                {
+                    outcome = DurableFileSetOutcome.Conflict;
+                    RemoveDirectory(_staging);
+                    ResetBatch();
+                    return (outcome, null);
+                }
+
+                while (Advance())
+                {
+                    if (_phase == Phase.Retire)
+                    {
+                        outcome = DurableFileSetOutcome.Committed;
+                    }
+                }
+                return (outcome, null);
+            }
+            catch (Exception failure)
+            {
+                if (outcome != DurableFileSetOutcome.RecoveryRequired)
+                {
+                    return (outcome, failure);
+                }
+                return RecoverExchange(expected, failure);
+            }
+        }
+
         internal void BeginWrite(IReadOnlyDictionary<string, byte[]> files, bool createOnly = false)
         {
             if (_phase != Phase.Idle || files == null || files.Count is < 1 or > MaximumFiles)
@@ -386,7 +473,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return false;
                 case Phase.Stage:
                     Stage();
-                    _phase = Phase.WriteManifest;
                     break;
                 case Phase.WriteManifest:
                     WriteManifest();
@@ -438,11 +524,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 case Phase.Clean:
                     RemoveDirectory(_retired);
                     FlushDirectory(_workspace);
-                    _entries.Clear();
-                    _files = null;
-                    _manifestDigest = null;
-                    _nextEntry = 0;
-                    _phase = Phase.Idle;
+                    ResetBatch();
                     break;
                 default:
                     throw new InvalidOperationException(
@@ -452,7 +534,57 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return _phase != Phase.Idle;
         }
 
-        private string CopyData(string from, string to, bool allowMissing)
+        private (DurableFileSetOutcome Outcome, Exception Error) RecoverExchange(
+            Dictionary<string, (int Length, string Digest)> expected,
+            Exception failure
+        )
+        {
+            DurableFileSetOutcome outcome = DurableFileSetOutcome.RecoveryRequired;
+            try
+            {
+                // A failed copy may have left a partial digest. Reopen under the same owner.
+                _payloadHash?.Dispose();
+                _payloadHash = null;
+                ResetBatch();
+                OpenWorkspace();
+                Recover();
+                if (_phase == Phase.Retire)
+                {
+                    outcome = DurableFileSetOutcome.Committed;
+                }
+                Complete();
+                if (outcome != DurableFileSetOutcome.Committed)
+                {
+                    foreach (KeyValuePair<string, (int Length, string Digest)> file in expected)
+                    {
+                        VerifyDigest(file.Value.Digest, ReadDigest(Path.Combine(_root, file.Key)));
+                    }
+                    outcome = DurableFileSetOutcome.RolledBack;
+                }
+                return (outcome, failure);
+            }
+            catch (Exception recoveryFailure)
+            {
+                _phase = Phase.Failed;
+                return (outcome, new AggregateException(failure, recoveryFailure));
+            }
+        }
+
+        private void ResetBatch()
+        {
+            _entries.Clear();
+            _files = null;
+            _manifestDigest = null;
+            _nextEntry = 0;
+            _phase = Phase.Idle;
+        }
+
+        private string CopyData(
+            string from,
+            string to,
+            bool allowMissing,
+            int? expectedLength = null
+        )
         {
             FileStream source;
             try
@@ -466,6 +598,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             using (source)
             {
+                if (expectedLength.HasValue && source.Length != expectedLength.Value)
+                {
+                    return null;
+                }
                 using FileStream destination = new(
                     to,
                     FileMode.CreateNew,
@@ -473,7 +609,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     FileShare.None,
                     bufferSize: 1
                 );
-                string digest = DigestStream(source, destination);
+                string digest = DigestStream(source, destination, expectedLength);
                 DurableFileSync.FlushFileData(destination, requireMacFullSync: true);
                 return digest;
             }
@@ -492,18 +628,42 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        private string DigestStream(FileStream source, FileStream destination)
+        private string DigestStream(
+            FileStream source,
+            FileStream destination,
+            int? expectedLength = null
+        )
         {
             _payloadHash ??= IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using PooledArray<byte> lease = SystemArrayPool<byte>.Get(
                 PayloadBufferSize,
                 out byte[] buffer
             );
-            int read;
-            while ((read = source.Read(buffer, 0, PayloadBufferSize)) != 0)
+            int remaining = expectedLength ?? 0;
+            while (!expectedLength.HasValue || 0 < remaining)
             {
+                int count = expectedLength.HasValue
+                    ? Math.Min(remaining, PayloadBufferSize)
+                    : PayloadBufferSize;
+                int read = source.Read(buffer, 0, count);
+                if (read == 0)
+                {
+                    if (0 < remaining)
+                    {
+                        throw new InvalidDataException("Transaction record was truncated.");
+                    }
+                    break;
+                }
                 destination?.Write(buffer, 0, read);
                 _payloadHash.AppendData(buffer, 0, read);
+                if (expectedLength.HasValue)
+                {
+                    remaining -= read;
+                }
+            }
+            if (expectedLength.HasValue && source.ReadByte() != -1)
+            {
+                throw new InvalidDataException("Transaction record grew while it was read.");
             }
             return FinishPayloadDigest();
         }
@@ -611,7 +771,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _phase = Phase.Restore;
         }
 
-        private void Stage()
+        private bool Stage(Dictionary<string, (int Length, string Digest)> expected = null)
         {
             Directory.CreateDirectory(_staging);
             for (int index = 0; index < _files.Count; ++index)
@@ -630,18 +790,38 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 else
                 {
                     string original = ContentPath(_staging, index, restore: true);
-                    before = CopyData(destination, original, allowMissing: true);
+                    (int Length, string Digest) previous = default;
+                    if (expected != null && !expected.TryGetValue(name, out previous))
+                    {
+                        return false;
+                    }
+                    before = CopyData(
+                        destination,
+                        original,
+                        allowMissing: true,
+                        expectedLength: expected == null ? null : previous.Length
+                    );
+                    if (
+                        expected != null
+                        && !string.Equals(before, previous.Digest, StringComparison.Ordinal)
+                    )
+                    {
+                        return false;
+                    }
                 }
                 byte[] bytes = file.Value;
-                string after = Missing;
-                if (bytes != null)
+                string after = bytes == null ? Missing : DigestPayload(bytes);
+                bool unchanged =
+                    expected != null && string.Equals(before, after, StringComparison.Ordinal);
+                if (bytes != null && !unchanged)
                 {
                     WriteData(ContentPath(_staging, index, restore: false), bytes);
-                    after = DigestPayload(bytes);
                 }
 
-                _entries.Add(new JournalEntry(name, destination, before, after));
+                _entries.Add(new JournalEntry(name, destination, before, after, unchanged));
             }
+            _phase = Phase.WriteManifest;
+            return true;
         }
 
         private void WriteManifest()
@@ -750,6 +930,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private void Apply(JournalEntry entry, int index, bool restore)
         {
+            if (!restore && entry.unchanged)
+            {
+                // Keep the original in the journal and recheck the live file under the same owner.
+                CheckDestination(entry, restore: false);
+                return;
+            }
             string destination = entry.Destination;
             string expected = restore ? entry.Before : entry.After;
             if (string.Equals(expected, Missing, StringComparison.Ordinal))
@@ -846,13 +1032,21 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             internal readonly string Destination;
             internal readonly string Before;
             internal readonly string After;
+            internal readonly bool unchanged;
 
-            internal JournalEntry(string name, string destination, string before, string after)
+            internal JournalEntry(
+                string name,
+                string destination,
+                string before,
+                string after,
+                bool unchanged = false
+            )
             {
                 Name = name;
                 Destination = destination;
                 Before = before;
                 After = after;
+                this.unchanged = unchanged;
             }
         }
 
@@ -860,13 +1054,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             private static readonly Dictionary<DirectoryIdentity, RootGate> Gates = new();
 
-            private readonly DirectoryIdentity _key;
+            internal readonly DirectoryIdentity identity;
             private readonly SemaphoreSlim _semaphore = new(1, 1);
+            private int _ownerThread;
             private int _users;
 
             private RootGate(DirectoryIdentity key)
             {
-                _key = key;
+                identity = key;
             }
 
             internal static RootGate Enter(DirectoryIdentity key)
@@ -879,12 +1074,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         gate = new RootGate(key);
                         Gates.Add(key, gate);
                     }
+                    if (Volatile.Read(ref gate._ownerThread) == Environment.CurrentManagedThreadId)
+                    {
+                        throw new IOException(
+                            "This thread already owns the transaction directory."
+                        );
+                    }
                     ++gate._users;
                 }
 
                 try
                 {
                     gate._semaphore.Wait();
+                    Volatile.Write(ref gate._ownerThread, Environment.CurrentManagedThreadId);
                     return gate;
                 }
                 catch
@@ -898,6 +1100,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 try
                 {
+                    Volatile.Write(ref _ownerThread, 0);
                     _semaphore.Release();
                 }
                 finally
@@ -912,7 +1115,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     if (--_users == 0)
                     {
-                        Gates.Remove(_key);
+                        Gates.Remove(identity);
                         _semaphore.Dispose();
                     }
                 }

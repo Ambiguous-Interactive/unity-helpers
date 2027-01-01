@@ -702,7 +702,8 @@ jobs:
         run: >-
           dotnet test "Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests"
           -c Release --nologo
-          --filter "FullyQualifiedName~DurableFileJournalTests|FullyQualifiedName~DurableFileWindowsBackupTests|FullyQualifiedName~WindowsReplacementReturns|FullyQualifiedName~CopyKeepsItsSnapshot"
+          --filter ("FullyQualifiedName~DurableFileJournalTests|FullyQualifiedName~DurableFileSet|" +
+          "FullyQualifiedName~DurableFileWindowsBackupTests|FullyQualifiedName~WindowsReplacementReturns|FullyQualifiedName~CopyKeepsItsSnapshot")
 
   assembly-tools-windows:
     name: Assembly tools (Windows)

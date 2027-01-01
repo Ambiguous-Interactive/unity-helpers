@@ -19,6 +19,19 @@
       Include="../../Runtime/Core/Helper/DurableFileJournal.cs"
       Link="DurableFileJournal.cs"
     />
+    <Compile Include="../../Runtime/Core/Helper/DurableFileSet.cs" Link="DurableFileSet.cs" />
+    <Compile
+      Include="../../Runtime/Core/Helper/DurableFileSetVersion.cs"
+      Link="DurableFileSetVersion.cs"
+    />
+    <Compile
+      Include="../../Runtime/Core/Helper/DurableFileSetOutcome.cs"
+      Link="DurableFileSetOutcome.cs"
+    />
+    <Compile
+      Include="../../Tests/Runtime/Helper/DurableFileSetTests.cs"
+      Link="DurableFileSetTests.cs"
+    />
     <Compile Include="../../Runtime/Core/Helper/DurableFileSync.cs" Link="DurableFileSync.cs" />
     <Compile Include="../../Runtime/Core/Helper/PortableFileName.cs" Link="PortableFileName.cs" />
     <Compile
