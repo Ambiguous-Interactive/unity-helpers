@@ -54,6 +54,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             int steps = 1;
             while (!Touches())
             {
+                assertNoContact();
                 ++steps;
                 Assert.LessOrEqual(steps, maxSteps, "The restored pair never touched.");
             }
