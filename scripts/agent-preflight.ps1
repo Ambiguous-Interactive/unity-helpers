@@ -1543,10 +1543,10 @@ function New-LicenseYearCache {
         [string]$RepoRoot
     )
 
-    $cachePath = Join-Path -Path (Join-Path -Path $RepoRoot -ChildPath '.git') -ChildPath 'license-year-cache'
+    $cachePath = Join-Path -Path (Join-Path -Path $RepoRoot -ChildPath '.git') -ChildPath 'license-year-cache-utc'
     Push-Location $RepoRoot
     try {
-        $gitCachePath = & git rev-parse --git-path license-year-cache 2>$null
+        $gitCachePath = & git rev-parse --git-path license-year-cache-utc 2>$null
         if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($gitCachePath)) {
             $gitCachePath = ([string]$gitCachePath).Trim()
             $cachePath = if ([System.IO.Path]::IsPathRooted($gitCachePath)) {
@@ -1645,7 +1645,7 @@ function Resolve-LicenseYearsWithLibrary {
 
     $info = [System.Diagnostics.ProcessStartInfo]::new()
     $info.FileName = $bash.Source
-    foreach ($argument in @($library, '--repo-root', $RepoRoot, '--start-year', '2023', '--current-year', [string](Get-Date).Year)) {
+    foreach ($argument in @($library, '--repo-root', $RepoRoot, '--start-year', '2023', '--current-year', [string]([DateTime]::UtcNow.Year))) {
         $info.ArgumentList.Add($argument) | Out-Null
     }
     $info.RedirectStandardInput = $true
@@ -1720,7 +1720,7 @@ function Get-LicenseCreationYear {
     }
 
     if (-not $Resolved.ContainsKey($RelativePath)) {
-        return [string](Get-Date).Year
+        return [string]([DateTime]::UtcNow.Year)
     }
 
     $answer = $Resolved[$RelativePath]

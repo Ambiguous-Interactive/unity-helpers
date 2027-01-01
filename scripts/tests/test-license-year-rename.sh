@@ -67,7 +67,7 @@ for required in "$FIXER_SOURCE" "$AUDIT_SOURCE" "$LIB_SOURCE"; do
     fi
 done
 
-CURRENT_YEAR=$(date +%Y)
+CURRENT_YEAR=$(date -u +%Y)
 HISTORY_YEAR=$((CURRENT_YEAR - 2))
 if [[ "$HISTORY_YEAR" -lt 2023 ]]; then
     HISTORY_YEAR=2023
@@ -102,7 +102,7 @@ git -C "$TMP_REPO" config commit.gpgsign false
 # A globally configured hooks path would otherwise run the real checkout's hooks in here.
 git -C "$TMP_REPO" config core.hooksPath "$TMP_REPO/.git/hooks"
 
-CACHE_FILE="$TMP_REPO/.git/license-year-cache"
+CACHE_FILE="$TMP_REPO/.git/license-year-cache-utc"
 
 # Each fixture gets a body built from its own name. The audit's repository-wide walk runs with
 # --find-copies-harder, and near-identical fixtures would be detected as copies of one another and
@@ -166,6 +166,53 @@ run_audit() {
 echo "Running license-year rename regression tests..."
 echo "History year: $HISTORY_YEAR   Current year: $CURRENT_YEAR"
 echo "Throwaway repository: $TMP_REPO"
+
+# The same instant can have different calendar years for a contributor, GitHub and the runner.
+# Use distinct bodies so the full walk cannot infer that one file was copied from the other.
+west=Runtime/WestOfGreenwich.cs
+east=Runtime/EastOfGreenwich.cs
+write_cs_file "$west" 2025
+git -C "$TMP_REPO" add "$west"
+GIT_AUTHOR_DATE='2024-12-31T19:00:00-08:00' GIT_COMMITTER_DATE='2026-06-01T00:00:00Z' \
+    git -C "$TMP_REPO" commit -q -m "Add source before local midnight"
+write_cs_file "$east" 2025
+git -C "$TMP_REPO" add "$east"
+GIT_AUTHOR_DATE='2026-01-01T02:00:00+08:00' GIT_COMMITTER_DATE='2026-06-02T00:00:00Z' \
+    git -C "$TMP_REPO" commit -q -m "Add source after local midnight"
+
+run_test
+TZ=EST5 run_audit --summary --no-cache --paths "$west" "$east"
+if [[ "$audit_exit" -eq 0 ]]; then
+    pass "Per-path audit uses UTC author years across both New Year boundaries"
+else
+    fail "Per-path audit uses UTC author years" "exit 0" "$audit_output"
+fi
+
+run_test
+printf '%s\t2024\n%s\t2026\n' "$west" "$east" > "$TMP_REPO/.git/license-year-cache"
+TZ=JST-9 run_audit --summary
+if [[ "$audit_exit" -eq 0 ]]; then
+    pass "Full walk uses UTC author years and ignores the former local-year cache"
+else
+    fail "Full walk uses UTC author years" "exit 0" "$audit_output"
+fi
+
+run_test
+set_header_year "$west" 2024
+run_audit --summary --no-cache
+if [[ "$audit_exit" -ne 0 && "$audit_output" == *"$west"* ]]; then
+    pass "Full audit still rejects a wrong year"
+else
+    fail "Full audit still rejects a wrong year" "$west mismatch" "$audit_output"
+fi
+
+run_test
+set_header_year "$east" 2026
+if TZ=EST5 run_fixer "$west" "$east" && [[ $(read_header_year "$west") == 2025 && $(read_header_year "$east") == 2025 ]]; then
+    pass "Fixer restores UTC author years"
+else
+    fail "Fixer restores UTC author years" "2025 for both files" "$fixer_output"
+fi
 
 # =============================================================================
 # Fixture: a file created and committed in $HISTORY_YEAR

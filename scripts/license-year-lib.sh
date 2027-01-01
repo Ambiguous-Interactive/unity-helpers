@@ -94,7 +94,7 @@ _LICENSE_YEAR_ATTRIBUTES_TREE='4b825dc642cb6eb9a060e54bf8d69288fbee4904'
 # Args:
 #   $1 - repository root (absolute path)
 #   $2 - repository start year (optional; defaults to 2023)
-#   $3 - current year (optional; defaults to `date +%Y`)
+#   $3 - current year (optional; defaults to `date -u +%Y`)
 license_year_init() {
     LICENSE_YEAR_REPO_ROOT="$1"
 
@@ -105,7 +105,7 @@ license_year_init() {
     if [[ $# -gt 2 && -n "${3:-}" ]]; then
         LICENSE_YEAR_CURRENT_YEAR="$3"
     else
-        LICENSE_YEAR_CURRENT_YEAR=$(date +%Y)
+        LICENSE_YEAR_CURRENT_YEAR=$(date -u +%Y)
     fi
 
     unset '_license_year_staged_rename_sources'
@@ -158,8 +158,9 @@ _license_year_committed_year() {
     fi
 
     _license_year_history_result=$(
-        git -C "$LICENSE_YEAR_REPO_ROOT" log --follow --diff-filter=A \
-            --format=%ad --date=format:%Y -- "$rel" 2>/dev/null | tail -1 || true
+        # GitHub may squash after UTC midnight with an author offset still in the previous year.
+        TZ=UTC0 git -C "$LICENSE_YEAR_REPO_ROOT" log --follow --diff-filter=A \
+            --format=%ad --date=format-local:%Y -- "$rel" 2>/dev/null | tail -1 || true
     )
 }
 
@@ -197,7 +198,7 @@ _license_year_committed_year() {
 #   --find-renames --find-copies-harder                         92.45s                    11.70s
 #   the same, narrowed by `-- '*.cs'`                            40.05s                     3.45s
 #
-# End to end with a cold .git/license-year-cache: audit-license-years.sh --summary 1m42.2s -> 37.5s,
+# End to end with a cold .git/license-year-cache-utc: audit-license-years.sh --summary 1m42.2s -> 37.5s,
 # update-license-headers.sh --dry-run 1m44.4s -> 37.7s. The folded path -> year map is BYTE-IDENTICAL
 # with and without the pathspec over all 2,186 paths, and no rename or copy record in this history
 # has ever paired a .cs path with a non-.cs one. That last property is the load-bearing one: the
@@ -285,14 +286,14 @@ license_year_prime() {
                 ;;
         esac
     done < <(
-        git -C "$LICENSE_YEAR_REPO_ROOT" \
+        TZ=UTC0 git -C "$LICENSE_YEAR_REPO_ROOT" \
             -c "attr.tree=$_LICENSE_YEAR_ATTRIBUTES_TREE" \
             -c diff.renameLimit=999999 log \
             --reverse \
             --name-status \
             --diff-filter=ACRD \
             --format='YEAR:%ad' \
-            --date=format:%Y \
+            --date=format-local:%Y \
             --find-renames \
             --find-copies-harder \
             -- "$_LICENSE_YEAR_PRIME_PATHSPEC"
