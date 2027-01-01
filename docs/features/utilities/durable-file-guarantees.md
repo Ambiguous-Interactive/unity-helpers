@@ -119,6 +119,11 @@ runtime and file system. `Unqualified` means the path is untested.
 | iOS (APFS)                                  | Best effort with Unix rename semantics                                                                  | Best effort                                             | Unqualified                                              | Unqualified                     | Not provided                |
 | WebGL (browser file-system shim)            | Best effort where replacement is supported                                                              | Best effort                                             | Unqualified                                              | Not applicable                  | Not provided                |
 
+On macOS the matrix covers the Editor and Mono players. **macOS IL2CPP is unqualified.**
+IL2CPP players need access to `/proc/self/fd` on Linux and `/dev/fd` on macOS. This lets the
+managed stream use the same file as the native lock or flush, even if the file moves.
+If your sandbox blocks that access, the operation reports a failure.
+
 The matrix intentionally separates file-data and directory-entry durability. A successful
 `Flush(true)` does not prove that the directory entry survived a power loss. Only a platform and
 file system that honor both barriers can make that claim.

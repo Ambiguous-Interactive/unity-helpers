@@ -4,6 +4,9 @@
 #if UNITY_EDITOR || UNITY_STANDALONE_LINUX || UNITY_STANDALONE_OSX || !UNITY_5_3_OR_NEWER
 #define DURABLE_FILE_DESKTOP_OWNERSHIP
 #endif
+#if ENABLE_IL2CPP && !UNITY_EDITOR && (UNITY_STANDALONE_LINUX || UNITY_STANDALONE_OSX)
+#define DURABLE_FILE_NATIVE_UNIX_HANDLES
+#endif
 
 namespace WallstopStudios.UnityHelpers.Core.Helper
 {
@@ -11,6 +14,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System.Globalization;
     using System.IO;
     using System.Runtime.InteropServices;
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+    using Microsoft.Win32.SafeHandles;
+#endif
 
     internal sealed class DurableFileOwnershipStream : FileStream
     {
@@ -22,6 +28,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int LinuxCurrentDirectory = -100;
         private const int LinuxNonblockingCloseOnExec = 0x80800;
         private const int MacNonblockingCloseOnExec = 0x1000004;
+        private const string MacLibrary = "libSystem.B.dylib";
         private const int FileTypeMask = 0xf000;
         private const int RegularFile = 0x8000;
         private const uint LinuxStatType = 1;
@@ -32,9 +39,46 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int LinuxOperationUnavailable = 38;
         private const int LinuxX64StatVersion = 1;
 
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+        private const int WriteOnly = 1;
+        private const int ReadWrite = 2;
+        private const int LinuxCreate = 0x40;
+        private const int LinuxExclusive = 0x80;
+        private const int LinuxNoFollow = 0x20000;
+        private const int LinuxNameTooLong = 36;
+        private const int MacCreate = 0x200;
+        private const int MacExclusive = 0x800;
+        private const int MacNoFollow = 0x100;
+        private const int MacNameTooLong = 63;
+        private const ushort OwnerReadWrite = 0x180;
+        private const ushort DefaultFilePermissions = 0x1B6;
+        private const int MacModeProperty = 4;
+
+        /// <summary>Gets the original file path.</summary>
+        public override string Name { get; }
+
+        private readonly UnixFileHandle _nativeFile;
+#endif
         private bool _ownsName;
 #endif
 
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+        private DurableFileOwnershipStream(
+            string path,
+            UnixFileHandle nativeFile,
+            string pinnedPath,
+            FileMode mode,
+            FileAccess access,
+            FileShare share,
+            int bufferSize,
+            bool useAsync
+        )
+            : base(pinnedPath, mode, access, share, bufferSize, useAsync)
+        {
+            Name = path;
+            _nativeFile = nativeFile;
+        }
+#else
         private DurableFileOwnershipStream(string lockPath, FileMode mode)
             : base(
                 lockPath,
@@ -43,6 +87,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 FileShare.ReadWrite | FileShare.Delete,
                 bufferSize: 1
             ) { }
+#endif
 
         internal static FileStream Acquire(string lockPath)
         {
@@ -91,6 +136,30 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     throw;
                 }
             }
+        }
+
+        internal static FileStream OpenWriter(
+            string path,
+            FileMode mode,
+            int bufferSize,
+            bool useAsync
+        )
+        {
+            FileShare share = mode == FileMode.Append ? FileShare.Read : FileShare.None;
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+            return OpenUnixWriter(path, mode, share, bufferSize, useAsync);
+#else
+            return new FileStream(path, mode, FileAccess.Write, share, bufferSize, useAsync);
+#endif
+        }
+
+        internal static SafeHandle GetUnixHandle(FileStream stream)
+        {
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+            return ((DurableFileOwnershipStream)stream)._nativeFile;
+#else
+            return stream.SafeFileHandle;
+#endif
         }
 
         internal static FileStream OpenRegularSource(
@@ -219,9 +288,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     Mono only registers handles it opens itself. Reopen the pinned file to keep
                     managed sharing checks without reopening a pathname that could now be a pipe.
                 */
-                string descriptorRoot = mac ? "/dev/fd/" : "/proc/self/fd/";
-                string pinnedPath =
-                    descriptorRoot + descriptor.ToString(CultureInfo.InvariantCulture);
+                string pinnedPath = GetDescriptorPath(descriptor, mac);
                 return new FileStream(
                     pinnedPath,
                     FileMode.Open,
@@ -231,18 +298,195 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     useAsync
                 );
             }
+            catch (IOException failure)
+                when (failure is FileNotFoundException or DirectoryNotFoundException)
+            {
+                throw ReopenError(path, failure);
+            }
             finally
             {
                 if (mac)
                 {
-                    CloseSourceMac(descriptor);
+                    CloseMac(descriptor);
                 }
                 else
                 {
-                    CloseSourceLinux(descriptor);
+                    CloseLinux(descriptor);
                 }
             }
         }
+
+        private static IOException ReopenError(string path, Exception failure)
+        {
+            // A missing descriptor path says nothing about the original file or its parent.
+            return new IOException($"Could not reopen the file descriptor for '{path}'.", failure);
+        }
+
+        private static string GetDescriptorPath(int descriptor, bool mac)
+        {
+            string root = mac ? "/dev/fd/" : "/proc/self/fd/";
+            return root + descriptor.ToString(CultureInfo.InvariantCulture);
+        }
+
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+        /*
+            IL2CPP represents a managed file handle with an opaque pointer. Own the descriptor
+            used by flock and fsync, then open that exact file for managed sharing and async I/O.
+        */
+        private static DurableFileOwnershipStream OpenUnixWriter(
+            string path,
+            FileMode mode,
+            FileShare share,
+            int bufferSize,
+            bool useAsync
+        )
+        {
+            bool mac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
+            bool ownership = mode == FileMode.OpenOrCreate;
+            UnixFileHandle handle = new(path, mode, mac);
+            int descriptor = handle.DangerousGetHandle().ToInt32();
+            try
+            {
+                int type = UnixFileType(descriptor, path, mac);
+                if ((type & FileTypeMask) != RegularFile)
+                {
+                    throw new IOException($"The writer requires a regular file: '{path}'.");
+                }
+                string pinned = GetDescriptorPath(descriptor, mac);
+                FileMode openMode = mode == FileMode.Append ? FileMode.Append : FileMode.Open;
+                FileAccess access = ownership ? FileAccess.ReadWrite : FileAccess.Write;
+                return new DurableFileOwnershipStream(
+                    path,
+                    handle,
+                    pinned,
+                    openMode,
+                    access,
+                    share,
+                    bufferSize,
+                    useAsync
+                );
+            }
+            catch (Exception failure)
+            {
+                if (mode == FileMode.CreateNew)
+                {
+                    DiscardOwnedName(descriptor, path, mac);
+                }
+                handle.Dispose();
+                if (failure is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    throw ReopenError(path, failure);
+                }
+                throw;
+            }
+        }
+
+        private static int OpenUnixDescriptor(string path, FileMode mode, bool mac)
+        {
+            bool ownership = mode == FileMode.OpenOrCreate;
+            int flags = mac
+                ? MacNonblockingCloseOnExec | MacCreate
+                : LinuxNonblockingCloseOnExec | LinuxCreate;
+            flags |= ownership ? ReadWrite : WriteOnly;
+            if (ownership)
+            {
+                flags |= mac ? MacNoFollow : LinuxNoFollow;
+            }
+            if (mode == FileMode.CreateNew)
+            {
+                flags |= mac ? MacExclusive : LinuxExclusive;
+            }
+            ushort permissions = ownership ? OwnerReadWrite : DefaultFilePermissions;
+            IntPtr settings = IntPtr.Zero;
+            try
+            {
+                if (mac)
+                {
+                    // Use a fixed signature. Darwin ARM64 passes open's variadic mode on the stack.
+                    settings = CreateMacFileSettings();
+                    if (
+                        settings == IntPtr.Zero
+                        || SetMacFileMode(settings, MacModeProperty, ref permissions) != 0
+                    )
+                    {
+                        int error = Marshal.GetLastWin32Error();
+                        throw new IOException(
+                            $"Could not set permissions for '{path}' (OS error {error})."
+                        );
+                    }
+                }
+                int descriptor = mac
+                    ? OpenWriterMac(path, flags, settings)
+                    : OpenWriterLinux(path, flags, permissions);
+                if (0 <= descriptor)
+                {
+                    return descriptor;
+                }
+                int openError = Marshal.GetLastWin32Error();
+                if (openError == (mac ? MacNameTooLong : LinuxNameTooLong))
+                {
+                    // Initialization can still publish exclusively with a compact stage name.
+                    throw new PathTooLongException($"The file path is too long: '{path}'.");
+                }
+                if (openError == FileNotFound || openError == NotDirectory)
+                {
+                    throw new DirectoryNotFoundException($"Cannot open parent of '{path}'.");
+                }
+                throw new IOException($"Could not open '{path}' (OS error {openError}).");
+            }
+            finally
+            {
+                if (settings != IntPtr.Zero)
+                {
+                    FreeMacFileSettings(settings);
+                }
+            }
+        }
+
+        private static void DiscardOwnedName(int descriptor, string path, bool mac)
+        {
+            try
+            {
+                if (MatchesIdentity(descriptor, path, mac))
+                {
+                    DurableFile.DiscardStagedFile(path);
+                }
+            }
+            catch (Exception)
+            {
+                // Cleanup must preserve unverified entries and the original failure.
+            }
+        }
+
+        [DllImport("libc", EntryPoint = "open", ExactSpelling = true, SetLastError = true)]
+        private static extern int OpenWriterLinux(string path, int flags, int permissions);
+
+        [DllImport(MacLibrary, EntryPoint = "openx_np", ExactSpelling = true, SetLastError = true)]
+        private static extern int OpenWriterMac(string path, int flags, IntPtr settings);
+
+        [DllImport(
+            MacLibrary,
+            EntryPoint = "filesec_init",
+            ExactSpelling = true,
+            SetLastError = true
+        )]
+        private static extern IntPtr CreateMacFileSettings();
+
+        [DllImport(
+            MacLibrary,
+            EntryPoint = "filesec_set_property",
+            ExactSpelling = true,
+            SetLastError = true
+        )]
+        private static extern int SetMacFileMode(
+            IntPtr settings,
+            int property,
+            ref ushort permissions
+        );
+
+        [DllImport(MacLibrary, EntryPoint = "filesec_free", ExactSpelling = true)]
+        private static extern void FreeMacFileSettings(IntPtr settings);
+#endif
 
         private static int UnixFileType(int descriptor, string path, bool mac)
         {
@@ -304,22 +548,26 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         [DllImport("libc", EntryPoint = "open", ExactSpelling = true, SetLastError = true)]
         private static extern int OpenSourceLinux(string path, int flags);
 
-        [DllImport(
-            "libSystem.B.dylib",
-            EntryPoint = "open",
-            ExactSpelling = true,
-            SetLastError = true
-        )]
+        [DllImport(MacLibrary, EntryPoint = "open", ExactSpelling = true, SetLastError = true)]
         private static extern int OpenSourceMac(string path, int flags);
 
         [DllImport("libc", EntryPoint = "close", ExactSpelling = true)]
-        private static extern int CloseSourceLinux(int descriptor);
+        private static extern int CloseLinux(int descriptor);
 
-        [DllImport("libSystem.B.dylib", EntryPoint = "close", ExactSpelling = true)]
-        private static extern int CloseSourceMac(int descriptor);
+        [DllImport(MacLibrary, EntryPoint = "close", ExactSpelling = true)]
+        private static extern int CloseMac(int descriptor);
 
         private static FileStream AcquireUnix(string lockPath, bool isMac)
         {
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+            DurableFileOwnershipStream stream = OpenUnixWriter(
+                lockPath,
+                FileMode.OpenOrCreate,
+                FileShare.ReadWrite | FileShare.Delete,
+                bufferSize: 1,
+                useAsync: false
+            );
+#else
             DurableFileOwnershipStream stream;
             bool created;
             try
@@ -333,10 +581,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 stream = new DurableFileOwnershipStream(lockPath, FileMode.Open);
                 created = false;
             }
+#endif
 
             try
             {
-                int descriptor = stream.SafeFileHandle.DangerousGetHandle().ToInt32();
+                SafeHandle handle = GetUnixHandle(stream);
+                int descriptor = handle.DangerousGetHandle().ToInt32();
                 int operation = LockExclusive | LockNonBlocking;
                 int result;
                 if (isMac)
@@ -356,26 +606,21 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     );
                 }
 
-                bool matches;
-                if (isMac)
-                {
-                    matches = MatchesMacIdentity(descriptor, stream.Name);
-                }
-                else
-                {
-                    matches = MatchesLinuxIdentity(descriptor, stream.Name);
-                }
-
+                bool matches = MatchesIdentity(descriptor, lockPath, isMac);
                 if (!matches)
                 {
                     throw new IOException(
                         $"Writer ownership changed at '{lockPath}'. Retry the operation."
                     );
                 }
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+                RequireEmptyLock(stream, lockPath);
+#else
                 if (!created)
                 {
                     RequireEmptyLock(stream, lockPath);
                 }
+#endif
                 stream._ownsName = true;
                 return stream;
             }
@@ -421,6 +666,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 opened = default;
                 return false;
             }
+        }
+
+        private static bool MatchesIdentity(int descriptor, string path, bool mac)
+        {
+            return mac
+                ? MatchesMacIdentity(descriptor, path)
+                : MatchesLinuxIdentity(descriptor, path);
         }
 
         private static bool MatchesLinuxIdentity(int descriptor, string lockPath)
@@ -523,12 +775,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         [DllImport("libc", EntryPoint = "flock", ExactSpelling = true, SetLastError = true)]
         private static extern int LockLinux(int descriptor, int operation);
 
-        [DllImport(
-            "libSystem.B.dylib",
-            EntryPoint = "flock",
-            ExactSpelling = true,
-            SetLastError = true
-        )]
+        [DllImport(MacLibrary, EntryPoint = "flock", ExactSpelling = true, SetLastError = true)]
         private static extern int LockMac(int descriptor, int operation);
 
         [DllImport("libc", EntryPoint = "statx", ExactSpelling = true, SetLastError = true)]
@@ -555,7 +802,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         );
 
         [DllImport(
-            "libSystem.B.dylib",
+            MacLibrary,
             EntryPoint = "fstat$INODE64",
             ExactSpelling = true,
             SetLastError = true
@@ -566,27 +813,17 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         );
 
         [DllImport(
-            "libSystem.B.dylib",
+            MacLibrary,
             EntryPoint = "lstat$INODE64",
             ExactSpelling = true,
             SetLastError = true
         )]
         private static extern int StatIntelMacPath(string path, out MacFileIdentity identity);
 
-        [DllImport(
-            "libSystem.B.dylib",
-            EntryPoint = "fstat",
-            ExactSpelling = true,
-            SetLastError = true
-        )]
+        [DllImport(MacLibrary, EntryPoint = "fstat", ExactSpelling = true, SetLastError = true)]
         private static extern int StatMacDescriptor(int descriptor, out MacFileIdentity identity);
 
-        [DllImport(
-            "libSystem.B.dylib",
-            EntryPoint = "lstat",
-            ExactSpelling = true,
-            SetLastError = true
-        )]
+        [DllImport(MacLibrary, EntryPoint = "lstat", ExactSpelling = true, SetLastError = true)]
         private static extern int StatMacPath(string path, out MacFileIdentity identity);
 
         protected override void Dispose(bool disposing)
@@ -595,11 +832,51 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 // Unlink under ownership. An opener paused before flock will then fail the identity check.
                 _ownsName = false;
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+                int descriptor = _nativeFile.DangerousGetHandle().ToInt32();
+                DiscardOwnedName(descriptor, Name, _nativeFile.IsMac);
+#else
                 DurableFile.DiscardStagedFile(Name);
+#endif
             }
 
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+            try
+            {
+                base.Dispose(disposing);
+            }
+            finally
+            {
+                if (disposing)
+                {
+                    _nativeFile?.Dispose();
+                }
+            }
+#else
             base.Dispose(disposing);
+#endif
         }
+
+#if DURABLE_FILE_NATIVE_UNIX_HANDLES
+        private sealed class UnixFileHandle : SafeHandleMinusOneIsInvalid
+        {
+            internal bool IsMac { get; }
+
+            internal UnixFileHandle(string path, FileMode mode, bool mac)
+                : base(ownsHandle: true)
+            {
+                IsMac = mac;
+                int descriptor = OpenUnixDescriptor(path, mode, mac);
+                SetHandle(new IntPtr(descriptor));
+            }
+
+            protected override bool ReleaseHandle()
+            {
+                int descriptor = handle.ToInt32();
+                return (IsMac ? CloseMac(descriptor) : CloseLinux(descriptor)) == 0;
+            }
+        }
+#endif
 
         [StructLayout(LayoutKind.Explicit, Size = 256)]
         private struct LinuxFileIdentity

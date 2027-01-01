@@ -272,6 +272,73 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ByteWritesRefuseACompetingWriterThenCreateOrReplaceAfterRelease(bool existing)
+        {
+            byte[] original = { 4, 5 };
+            byte[] replacement = { 7, 8, 9 };
+            if (existing)
+            {
+                File.WriteAllBytes(_path, original);
+            }
+            string staged = _path + DurableFile.TemporarySuffix;
+            Assert.IsTrue(
+                DurableFile.TryOpenStagingOwnership(
+                    staged,
+                    out FileStream writer,
+                    out Exception lockError
+                ),
+                lockError?.ToString()
+            );
+            using (writer)
+            {
+                Assert.IsFalse(
+                    DurableFile.TryWriteAllBytes(_path, replacement, out Exception refusal)
+                );
+                Assert.IsTrue(refusal != null);
+                Assert.AreEqual(existing, File.Exists(_path));
+                if (existing)
+                {
+                    CollectionAssert.AreEqual(original, File.ReadAllBytes(_path));
+                }
+                Assert.IsTrue(File.Exists(staged + DurableFile.OwnershipSuffix));
+            }
+
+            Assert.IsTrue(
+                DurableFile.TryWriteAllBytes(_path, replacement, out Exception writeError),
+                writeError?.ToString()
+            );
+            Assert.IsTrue(writeError == null);
+            CollectionAssert.AreEqual(replacement, File.ReadAllBytes(_path));
+            CollectionAssert.AreEqual(new[] { _path }, Directory.GetFiles(_directory));
+        }
+
+        [Test]
+        public void SynchronizesTheOpenStagingFileEvenAfterAUnixRename()
+        {
+            string staged = _path + DurableFile.TemporarySuffix;
+            string target = staged;
+            byte[] payload = { 1, 2, 3 };
+            using (FileStream stream = DurableFile.OpenStagingStream(staged, useAsync: false))
+            {
+                Assert.AreEqual(staged, stream.Name);
+                stream.Write(payload, 0, payload.Length);
+                if (
+                    NativePlatform.IsOSPlatform(OSPlatform.Linux)
+                    || NativePlatform.IsOSPlatform(OSPlatform.OSX)
+                )
+                {
+                    DurableFile.MoveStage(staged, _path);
+                    target = _path;
+                }
+                DurableFileSync.FlushFileData(stream);
+            }
+
+            CollectionAssert.AreEqual(payload, File.ReadAllBytes(target));
+            CollectionAssert.AreEqual(new[] { target }, Directory.GetFiles(_directory));
+        }
+
         [Test]
         public void RefusesToDeleteOrTruncateAnOccupiedWriterLock()
         {

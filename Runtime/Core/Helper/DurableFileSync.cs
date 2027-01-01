@@ -86,15 +86,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             bool windows = HostRuntimeInformation.IsOSPlatform(OSPlatform.Windows);
             if (linux || mac || windows)
             {
-                // Drain the managed buffer, then check the OS barrier result on this exact handle.
+                // Drain the managed buffer, then check the OS barrier for the same open file.
                 stream.Flush();
-                SafeFileHandle handle = stream.SafeFileHandle;
                 if (windows)
                 {
-                    FlushWindowsHandle(handle, stream.Name);
+                    FlushWindowsHandle(stream.SafeFileHandle, stream.Name);
                     return;
                 }
 
+                SafeHandle handle = DurableFileOwnershipStream.GetUnixHandle(stream);
                 bool acquired = false;
                 try
                 {

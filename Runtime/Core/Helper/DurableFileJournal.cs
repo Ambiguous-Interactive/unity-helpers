@@ -242,11 +242,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private static void WriteData(string path, byte[] contents)
         {
-            using FileStream stream = new(
+            using FileStream stream = DurableFile.OpenStagingStream(
                 path,
-                FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
+                useAsync: false,
                 bufferSize: 1
             );
             stream.Write(contents, 0, contents.Length);
@@ -602,11 +600,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     return null;
                 }
-                using FileStream destination = new(
+                using FileStream destination = DurableFile.OpenStagingStream(
                     to,
-                    FileMode.CreateNew,
-                    FileAccess.Write,
-                    FileShare.None,
+                    useAsync: false,
                     bufferSize: 1
                 );
                 string digest = DigestStream(source, destination, expectedLength);
