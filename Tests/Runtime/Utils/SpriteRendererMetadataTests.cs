@@ -373,11 +373,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Material prior = metadata.PushMaterial(renderer, source);
             metadata.PushColor(renderer, Color.green);
 
-            bool sawPrior = false;
+            // Component insertion order can vary which callback runs first.
+            bool wasHidden = false;
+            bool sawMaterial = false;
+            bool sawColor = false;
+            Material materialAtDisable = null;
+            Color colorAtDisable = default;
             Material temporary = null;
             early.onNextDisable = OverrideWhileHidden;
             go.SetActive(false);
-            Assert.That(sawPrior, Is.EqualTo(ownerFirst));
+            Assert.That(wasHidden, Is.True);
+            Assert.That(sawMaterial, Is.EqualTo(sawColor));
+            Assert.That(
+                materialAtDisable,
+                Is.SameAs(sawMaterial ? prior : metadata.OriginalMaterial)
+            );
+            Assert.That(
+                colorAtDisable,
+                Is.EqualTo(sawColor ? Color.green : metadata.OriginalColor)
+            );
+            Assert.That(metadata.TryGetMaterial(renderer, out _), Is.False);
+            Assert.That(metadata.TryGetColor(renderer, out _), Is.False);
             Assert.That(temporary != null && temporary != source, Is.True);
             Assert.That(renderer.sharedMaterial, Is.SameAs(temporary));
             Assert.That(renderer.color, Is.EqualTo(Color.red));
@@ -392,10 +408,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             void OverrideWhileHidden()
             {
-                sawPrior =
-                    !metadata.gameObject.activeInHierarchy
-                    && metadata.TryGetMaterial(renderer, out _)
-                    && metadata.TryGetColor(renderer, out _);
+                wasHidden = !go.activeInHierarchy;
+                sawMaterial = metadata.TryGetMaterial(renderer, out _);
+                sawColor = metadata.TryGetColor(renderer, out _);
+                materialAtDisable = renderer.sharedMaterial;
+                colorAtDisable = renderer.color;
                 if (materialFirst)
                 {
                     OverrideMaterial();
