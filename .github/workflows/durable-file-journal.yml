@@ -78,6 +78,9 @@ jobs:
             CommitBarrierFailureRequiresVerificationBeforeReportingSuccess = 2
             CleanupFailureCannotTurnACommitIntoARollback = 1
             OnlyOneWriterCanReplaceASharedSnapshot = 2
+            WriterVersionChecksEveryByteAndTheAggregateLimit = 6
+            WriterVersionDistinguishesEmptyFilesFromAbsentOnes = 1
+            UnchangedFilesRetainRecoveryAndConflictChecksWithoutReplacement = 2
           }
           foreach ($name in $required.Keys) {
             $count = @($passed.testName -like "$name*").Count

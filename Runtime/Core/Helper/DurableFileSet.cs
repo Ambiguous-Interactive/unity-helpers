@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System.Collections.Generic;
     using System.IO;
     using DirectoryIdentity = System.ValueTuple<ulong, ulong, ulong>;
+    using FileContents = System.Collections.Generic.Dictionary<string, byte[]>;
 
     /// <summary>Captures one consistent set of small files for a conditional replacement.</summary>
     /// <remarks>
@@ -21,21 +22,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// </remarks>
     public sealed class DurableFileSet
     {
-        private readonly string _root;
-        private readonly DirectoryIdentity _identity;
-        private readonly int _maximumBytes;
-        private readonly Dictionary<string, byte[]> _contents;
+        /// <summary>Gets the version to keep for a later update without retaining the file contents.</summary>
+        public DurableFileSetVersion Version { get; }
 
-        private DurableFileSet(
-            string root,
-            DirectoryIdentity identity,
-            int maximumBytes,
-            Dictionary<string, byte[]> contents
-        )
+        private readonly FileContents _contents;
+
+        private DurableFileSet(DurableFileSetVersion version, FileContents contents)
         {
-            _root = root;
-            _identity = identity;
-            _maximumBytes = maximumBytes;
+            Version = version;
             _contents = contents;
         }
 
@@ -60,17 +54,74 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             out Exception error
         )
         {
+            if (
+                !TryCapture(
+                    directory,
+                    names,
+                    maximumBytes,
+                    true,
+                    out DurableFileSetVersion version,
+                    out FileContents contents,
+                    out error
+                )
+            )
+            {
+                snapshot = null;
+                return false;
+            }
+            snapshot = new DurableFileSet(version, contents);
+            return true;
+        }
+
+        /// <summary>Recovers the directory and streams a version for a writer that needs no file contents.</summary>
+        /// <param name="directory">An existing directory reserved for participating callers.</param>
+        /// <param name="names">One to 64 distinct portable file names without paths.</param>
+        /// <param name="maximumBytes">Maximum total payload bytes per generation.</param>
+        /// <param name="version">The selected version on success, otherwise null.</param>
+        /// <param name="error">The failure on error, otherwise null.</param>
+        /// <returns>True only after recovery and all reads succeed. Missing files are valid.</returns>
+        /// <remarks>Capture before preparing changes. Reuse <see cref="Version"/> if you already read the files.</remarks>
+        public static bool TryReadVersion(
+            string directory,
+            IReadOnlyList<string> names,
+            int maximumBytes,
+            out DurableFileSetVersion version,
+            out Exception error
+        )
+        {
+            return TryCapture(directory, names, maximumBytes, false, out version, out _, out error);
+        }
+
+        private static bool TryCapture(
+            string directory,
+            IReadOnlyList<string> names,
+            int maximumBytes,
+            bool readContents,
+            out DurableFileSetVersion version,
+            out FileContents contents,
+            out Exception error
+        )
+        {
             try
             {
-                string root = ResolveRoot(directory);
+                string root = DurableFileSetVersion.ResolveRoot(directory);
                 if (maximumBytes < 0)
                 {
-                    snapshot = null;
+                    version = null;
+                    contents = null;
                     error = new ArgumentOutOfRangeException(nameof(maximumBytes));
                     return false;
                 }
                 string[] selection = CaptureNames(names);
-                Dictionary<string, byte[]> contents = new(selection.Length, StringComparer.Ordinal);
+                Dictionary<string, (int Length, string Digest)> files = new(
+                    selection.Length,
+                    StringComparer.Ordinal
+                );
+                FileContents captured = null;
+                if (readContents)
+                {
+                    captured = new FileContents(selection.Length, StringComparer.Ordinal);
+                }
                 DirectoryIdentity identity;
                 using (DurableFileJournal journal = DurableFileJournal.Open(root))
                 {
@@ -79,31 +130,33 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     int remaining = maximumBytes;
                     foreach (string name in selection)
                     {
-                        byte[] bytes = journal.ReadBytes(name, remaining);
-                        contents.Add(name, bytes);
-                        remaining -= bytes?.Length ?? 0;
+                        (int length, string digest) = journal.ReadVersion(
+                            name,
+                            remaining,
+                            readContents,
+                            out byte[] bytes
+                        );
+                        files.Add(name, (length, digest));
+                        captured?.Add(name, bytes);
+                        if (0 < length)
+                        {
+                            remaining -= length;
+                        }
                     }
                 }
 
-                snapshot = new DurableFileSet(root, identity, maximumBytes, contents);
+                version = new DurableFileSetVersion(root, identity, maximumBytes, files);
+                contents = captured;
                 error = null;
                 return true;
             }
             catch (Exception failure)
             {
-                snapshot = null;
+                version = null;
+                contents = null;
                 error = failure;
                 return false;
             }
-        }
-
-        private static string ResolveRoot(string directory)
-        {
-            if (string.IsNullOrWhiteSpace(directory))
-            {
-                throw new ArgumentException("Supply a file set directory.", nameof(directory));
-            }
-            return Path.GetFullPath(directory);
         }
 
         private static string[] CaptureNames(IReadOnlyList<string> names)
@@ -162,77 +215,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             out Exception error
         )
         {
-            DurableFileSetOutcome outcome = DurableFileSetOutcome.Rejected;
-            Exception problem = null;
-            try
-            {
-                string root = ResolveRoot(directory);
-                if (!string.Equals(_root, root, StringComparison.Ordinal))
-                {
-                    error = null;
-                    return DurableFileSetOutcome.Conflict;
-                }
-
-                Dictionary<string, byte[]> updates = CaptureReplacements(replacements);
-                outcome = DurableFileSetOutcome.RecoveryRequired;
-                using DurableFileJournal journal = DurableFileJournal.Open(root, _identity);
-                if (journal == null)
-                {
-                    error = null;
-                    return DurableFileSetOutcome.Conflict;
-                }
-
-                journal.Complete();
-                (outcome, problem) = journal.CompareExchange(_contents, updates);
-            }
-            catch (Exception failure)
-            {
-                problem = problem == null ? failure : new AggregateException(problem, failure);
-            }
-
-            error = problem;
-            return outcome;
-        }
-
-        private Dictionary<string, byte[]> CaptureReplacements(
-            IReadOnlyDictionary<string, byte[]> replacements
-        )
-        {
-            if (replacements == null || replacements.Count != _contents.Count)
-            {
-                throw new ArgumentException(
-                    "Supply one replacement per selected file.",
-                    nameof(replacements)
-                );
-            }
-            int remaining = _maximumBytes;
-            Dictionary<string, byte[]> updates = new(_contents.Count, StringComparer.Ordinal);
-            foreach (KeyValuePair<string, byte[]> entry in replacements)
-            {
-                byte[] value = entry.Value;
-                if (
-                    value == null
-                    || remaining < value.Length
-                    || !_contents.ContainsKey(entry.Key)
-                    || updates.ContainsKey(entry.Key)
-                )
-                {
-                    throw new ArgumentException(
-                        "Supply distinct selected names and bounded non-null payloads.",
-                        nameof(replacements)
-                    );
-                }
-                updates.Add(entry.Key, (byte[])value.Clone());
-                remaining -= value.Length;
-            }
-            if (updates.Count != _contents.Count)
-            {
-                throw new ArgumentException(
-                    "Supply one replacement per selected file.",
-                    nameof(replacements)
-                );
-            }
-            return updates;
+            return Version.CompareExchange(directory, replacements, out error);
         }
     }
 }

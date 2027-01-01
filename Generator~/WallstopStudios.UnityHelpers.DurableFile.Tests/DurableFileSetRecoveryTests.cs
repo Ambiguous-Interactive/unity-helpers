@@ -249,6 +249,60 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             AssertGeneration(2);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UnchangedFilesRetainRecoveryAndConflictChecksWithoutReplacement(bool conflict)
+        {
+            DurableFileSet snapshot = Open();
+            string active = Workspace(DurableFileJournal.JournalDirectoryName);
+            string firstImage = Path.Combine(active, "0.after");
+            bool checkedImages = false;
+            bool retainedOriginal = false;
+            bool stagedDuplicate = false;
+            SimulatedFile.AfterAttributesRead = path =>
+            {
+                if (string.Equals(path, firstImage, StringComparison.Ordinal))
+                {
+                    SimulatedFile.AfterAttributesRead = null;
+                    checkedImages = true;
+                    retainedOriginal = RealFile.Exists(Path.Combine(active, "1.before"));
+                    stagedDuplicate = RealFile.Exists(Path.Combine(active, "1.after"));
+                    if (conflict)
+                    {
+                        RealFile.WriteAllBytes(_second, new byte[] { 7 });
+                    }
+                }
+            };
+            Dictionary<string, byte[]> changes = Changes(1);
+            changes[First] = new byte[] { 2 };
+            DurableFileSetOutcome result = snapshot.CompareExchange(
+                _root,
+                changes,
+                out Exception error
+            );
+            Assert.IsTrue(checkedImages);
+            Assert.IsTrue(retainedOriginal);
+            Assert.IsFalse(stagedDuplicate);
+            if (conflict)
+            {
+                Assert.AreEqual(DurableFileSetOutcome.RecoveryRequired, result, error?.ToString());
+                Assert.IsTrue(error is AggregateException);
+                Assert.IsTrue(Directory.Exists(active));
+                Assert.IsFalse(DurableFileSet.TryReadVersion(_root, Names, Limit, out _, out _));
+                CollectionAssert.AreEqual(new byte[] { 7 }, RealFile.ReadAllBytes(_second));
+                RealFile.WriteAllBytes(_second, new byte[] { 1 });
+                AssertGeneration(1);
+            }
+            else
+            {
+                Assert.AreEqual(DurableFileSetOutcome.Committed, result, error?.ToString());
+                Assert.IsTrue(error == null);
+                DurableFileSet next = Open();
+                CollectionAssert.AreEqual(new byte[] { 2 }, Bytes(next, First));
+                CollectionAssert.AreEqual(new byte[] { 1 }, Bytes(next, Second));
+            }
+        }
+
         [Test]
         public void ConflictAfterFirstPublicationPreservesEvidenceAndBlocksFurtherAccess()
         {

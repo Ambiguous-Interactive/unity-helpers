@@ -218,7 +218,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 throw new InvalidDataException("Transaction file exceeds its byte limit.");
             }
 
-            int recordLength = (int)length;
+            return ReadRecordContents(stream, (int)length);
+        }
+
+        private static byte[] ReadRecordContents(FileStream stream, int recordLength)
+        {
             byte[] contents = new byte[recordLength];
             for (int offset = 0; offset < recordLength; )
             {
@@ -324,20 +328,44 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        internal byte[] ReadBytes(string name, int remainingBytes)
+        internal (int Length, string Digest) ReadVersion(
+            string name,
+            int remainingBytes,
+            bool readContents,
+            out byte[] bytes
+        )
         {
+            FileStream stream;
             try
             {
-                return ReadRecord(Path.Combine(_root, name), remainingBytes);
+                stream = OpenJournalFile(Path.Combine(_root, name));
             }
             catch (FileNotFoundException)
             {
-                return null;
+                bytes = null;
+                return (-1, Missing);
+            }
+
+            using (stream)
+            {
+                long length = stream.Length;
+                if (remainingBytes < length)
+                {
+                    throw new InvalidDataException("Transaction file exceeds its byte limit.");
+                }
+                int size = (int)length;
+                if (readContents)
+                {
+                    bytes = ReadRecordContents(stream, size);
+                    return (size, DigestPayload(bytes));
+                }
+                bytes = null;
+                return (size, DigestStream(stream, destination: null, expectedLength: size));
             }
         }
 
         internal (DurableFileSetOutcome Outcome, Exception Error) CompareExchange(
-            Dictionary<string, byte[]> expected,
+            Dictionary<string, (int Length, string Digest)> expected,
             Dictionary<string, byte[]> updates
         )
         {
@@ -507,7 +535,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
         private (DurableFileSetOutcome Outcome, Exception Error) RecoverExchange(
-            Dictionary<string, byte[]> expected,
+            Dictionary<string, (int Length, string Digest)> expected,
             Exception failure
         )
         {
@@ -527,12 +555,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 Complete();
                 if (outcome != DurableFileSetOutcome.Committed)
                 {
-                    foreach (KeyValuePair<string, byte[]> file in expected)
+                    foreach (KeyValuePair<string, (int Length, string Digest)> file in expected)
                     {
-                        VerifyDigest(
-                            file.Value == null ? Missing : DigestPayload(file.Value),
-                            ReadDigest(Path.Combine(_root, file.Key))
-                        );
+                        VerifyDigest(file.Value.Digest, ReadDigest(Path.Combine(_root, file.Key)));
                     }
                     outcome = DurableFileSetOutcome.RolledBack;
                 }
@@ -558,8 +583,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             string from,
             string to,
             bool allowMissing,
-            bool compare = false,
-            byte[] expected = null
+            int? expectedLength = null
         )
         {
             FileStream source;
@@ -574,7 +598,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             using (source)
             {
-                if (compare && (expected == null || source.Length != expected.Length))
+                if (expectedLength.HasValue && source.Length != expectedLength.Value)
                 {
                     return null;
                 }
@@ -585,7 +609,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     FileShare.None,
                     bufferSize: 1
                 );
-                string digest = DigestStream(source, destination);
+                string digest = DigestStream(source, destination, expectedLength);
                 DurableFileSync.FlushFileData(destination, requireMacFullSync: true);
                 return digest;
             }
@@ -604,18 +628,42 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        private string DigestStream(FileStream source, FileStream destination)
+        private string DigestStream(
+            FileStream source,
+            FileStream destination,
+            int? expectedLength = null
+        )
         {
             _payloadHash ??= IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using PooledArray<byte> lease = SystemArrayPool<byte>.Get(
                 PayloadBufferSize,
                 out byte[] buffer
             );
-            int read;
-            while ((read = source.Read(buffer, 0, PayloadBufferSize)) != 0)
+            int remaining = expectedLength ?? 0;
+            while (!expectedLength.HasValue || 0 < remaining)
             {
+                int count = expectedLength.HasValue
+                    ? Math.Min(remaining, PayloadBufferSize)
+                    : PayloadBufferSize;
+                int read = source.Read(buffer, 0, count);
+                if (read == 0)
+                {
+                    if (0 < remaining)
+                    {
+                        throw new InvalidDataException("Transaction record was truncated.");
+                    }
+                    break;
+                }
                 destination?.Write(buffer, 0, read);
                 _payloadHash.AppendData(buffer, 0, read);
+                if (expectedLength.HasValue)
+                {
+                    remaining -= read;
+                }
+            }
+            if (expectedLength.HasValue && source.ReadByte() != -1)
+            {
+                throw new InvalidDataException("Transaction record grew while it was read.");
             }
             return FinishPayloadDigest();
         }
@@ -723,7 +771,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _phase = Phase.Restore;
         }
 
-        private bool Stage(Dictionary<string, byte[]> expected = null)
+        private bool Stage(Dictionary<string, (int Length, string Digest)> expected = null)
         {
             Directory.CreateDirectory(_staging);
             for (int index = 0; index < _files.Count; ++index)
@@ -742,7 +790,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 else
                 {
                     string original = ContentPath(_staging, index, restore: true);
-                    byte[] previous = null;
+                    (int Length, string Digest) previous = default;
                     if (expected != null && !expected.TryGetValue(name, out previous))
                     {
                         return false;
@@ -751,30 +799,26 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         destination,
                         original,
                         allowMissing: true,
-                        compare: expected != null,
-                        expected: previous
+                        expectedLength: expected == null ? null : previous.Length
                     );
                     if (
                         expected != null
-                        && !string.Equals(
-                            before,
-                            previous == null ? Missing : DigestPayload(previous),
-                            StringComparison.Ordinal
-                        )
+                        && !string.Equals(before, previous.Digest, StringComparison.Ordinal)
                     )
                     {
                         return false;
                     }
                 }
                 byte[] bytes = file.Value;
-                string after = Missing;
-                if (bytes != null)
+                string after = bytes == null ? Missing : DigestPayload(bytes);
+                bool unchanged =
+                    expected != null && string.Equals(before, after, StringComparison.Ordinal);
+                if (bytes != null && !unchanged)
                 {
                     WriteData(ContentPath(_staging, index, restore: false), bytes);
-                    after = DigestPayload(bytes);
                 }
 
-                _entries.Add(new JournalEntry(name, destination, before, after));
+                _entries.Add(new JournalEntry(name, destination, before, after, unchanged));
             }
             _phase = Phase.WriteManifest;
             return true;
@@ -886,6 +930,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private void Apply(JournalEntry entry, int index, bool restore)
         {
+            if (!restore && entry.unchanged)
+            {
+                // Keep the original in the journal and recheck the live file under the same owner.
+                CheckDestination(entry, restore: false);
+                return;
+            }
             string destination = entry.Destination;
             string expected = restore ? entry.Before : entry.After;
             if (string.Equals(expected, Missing, StringComparison.Ordinal))
@@ -982,13 +1032,21 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             internal readonly string Destination;
             internal readonly string Before;
             internal readonly string After;
+            internal readonly bool unchanged;
 
-            internal JournalEntry(string name, string destination, string before, string after)
+            internal JournalEntry(
+                string name,
+                string destination,
+                string before,
+                string after,
+                bool unchanged = false
+            )
             {
                 Name = name;
                 Destination = destination;
                 Before = before;
                 After = after;
+                this.unchanged = unchanged;
             }
         }
 

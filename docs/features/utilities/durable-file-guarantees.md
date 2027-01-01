@@ -154,6 +154,12 @@ read fails, they get no snapshot. Existing files keep their names and byte forma
    Reopen through `TryRead` before making another decision. If the process stops without
    a result, inspect a fresh snapshot before retrying.
 
+If a save needs only a conflict check, call `DurableFileSet.TryReadVersion` before preparing
+the update. It streams the selected files and returns a `DurableFileSetVersion` with their
+names, presence, lengths and digests. Call `CompareExchange` on that version. If you already
+loaded a snapshot, keep its `Version` for the same check and release the snapshot when you
+finish reading it. Capturing a new version after editing can hide intervening changes.
+
 The following example gives the caller both previous values to validate before saving.
 `TryGetBytes` returns true for a selected name, with null for an absent file and an owned array
 for a present one. A zero-length array represents an empty file. An unselected name returns
@@ -235,8 +241,11 @@ the only copy of an original file. A later successful read can include another w
   and names differing only by case. Subdirectories and links are outside the contract.
 - `maximumBytes` bounds the sum of selected payload lengths per generation. The caller supplies
   non-null arrays for every replacement. Omitted files and null values cause rejection.
-  Hold collections and arrays stable during each call. Allow memory for the snapshot, copies
-  returned by `TryGetBytes` and the copy of the proposed update.
+  Keep collections and arrays stable until each call returns. The writer borrows replacement
+  arrays for the duration of the call. Allow memory for the snapshot and the independent
+  copies returned by `TryGetBytes`. Capturing only a version avoids retaining the old payloads.
+- An unchanged file still gets a recovery copy and participates in conflict checks.
+  The writer skips staging a second copy and replacing the live file.
 - Recovery can restore a larger previous generation before a smaller read limit rejects it.
   Budget disk space for copies of both generations, the journal records and a temporary file
   as large as the largest original. Repeated flushes and verification reads can be slow.

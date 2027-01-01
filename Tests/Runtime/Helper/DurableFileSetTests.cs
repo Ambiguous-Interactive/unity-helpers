@@ -118,6 +118,121 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             AssertOriginals(Read());
         }
 
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(65535)]
+        [TestCase(65536)]
+        [TestCase(65537)]
+        [TestCase(131073)]
+        public void WriterVersionChecksEveryByteAndTheAggregateLimit(int size)
+        {
+            Read();
+            string first = Path.Combine(_directory, First);
+            string second = Path.Combine(_directory, Second);
+            byte[] original = new byte[size];
+            if (0 < size)
+            {
+                original[size - 1] = 7;
+            }
+            File.WriteAllBytes(first, original);
+            File.WriteAllBytes(second, new byte[] { 8 });
+            string[] names = { First, Second };
+            AssertReadFailure(names, size);
+            int limit = size + 1;
+            Assert.IsTrue(
+                DurableFileSet.TryReadVersion(
+                    _directory,
+                    names,
+                    limit,
+                    out DurableFileSetVersion version,
+                    out Exception error
+                ),
+                error?.ToString()
+            );
+            DurableFileSet before = Read(limit, names);
+            names[0] = "changed.bin";
+            byte[] nextFirst = new byte[size];
+            byte[] nextSecond = { 9 };
+            Dictionary<string, byte[]> changes = new()
+            {
+                { First, nextFirst },
+                { Second, new byte[] { 9, 10 } },
+            };
+            Assert.AreEqual(
+                DurableFileSetOutcome.Rejected,
+                version.CompareExchange(_directory, changes, out error)
+            );
+            Assert.IsTrue(error is ArgumentException);
+            changes[Second] = nextSecond;
+            if (0 < size)
+            {
+                File.WriteAllBytes(first, nextFirst);
+            }
+            else
+            {
+                File.Delete(first);
+            }
+            Assert.AreEqual(
+                DurableFileSetOutcome.Conflict,
+                version.CompareExchange(_directory, changes, out error)
+            );
+            Assert.IsTrue(error == null);
+            CollectionAssert.AreEqual(new byte[] { 8 }, File.ReadAllBytes(second));
+            File.WriteAllBytes(first, original);
+            Assert.AreEqual(
+                DurableFileSetOutcome.Committed,
+                version.CompareExchange(_directory, changes, out error),
+                error?.ToString()
+            );
+            Assert.IsTrue(error == null);
+            nextSecond[0] = 10;
+            Assert.AreEqual(
+                DurableFileSetOutcome.Conflict,
+                before.Version.CompareExchange(_directory, changes, out error)
+            );
+            Assert.IsTrue(error == null);
+            CollectionAssert.AreEqual(original, Bytes(before, First));
+            CollectionAssert.AreEqual(new byte[] { 8 }, Bytes(before, Second));
+            CollectionAssert.AreEqual(new byte[size], File.ReadAllBytes(first));
+            CollectionAssert.AreEqual(new byte[] { 9 }, File.ReadAllBytes(second));
+        }
+
+        [Test]
+        public void WriterVersionDistinguishesEmptyFilesFromAbsentOnes()
+        {
+            Read();
+            string[] names = { First, Second };
+            Assert.IsTrue(
+                DurableFileSet.TryReadVersion(
+                    _directory,
+                    names,
+                    0,
+                    out DurableFileSetVersion version,
+                    out Exception error
+                ),
+                error?.ToString()
+            );
+            Dictionary<string, byte[]> changes = new()
+            {
+                { First, Array.Empty<byte>() },
+                { Second, Array.Empty<byte>() },
+            };
+            Assert.AreEqual(
+                DurableFileSetOutcome.Committed,
+                version.CompareExchange(_directory, changes, out error),
+                error?.ToString()
+            );
+            Assert.IsTrue(error == null);
+            Assert.AreEqual(
+                DurableFileSetOutcome.Conflict,
+                version.CompareExchange(_directory, changes, out error)
+            );
+            Assert.IsTrue(error == null);
+            DurableFileSet current = Read(0);
+            CollectionAssert.IsEmpty(Bytes(current, First));
+            CollectionAssert.IsEmpty(Bytes(current, Second));
+        }
+
         [Test]
         public void ConditionalReplacementPreservesOldSnapshotsAndUnrelatedFiles()
         {
@@ -347,6 +462,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             );
             Assert.IsTrue(snapshot == null);
             Assert.IsTrue(error != null);
+            Assert.IsFalse(
+                DurableFileSet.TryReadVersion(
+                    _directory,
+                    names,
+                    maximumBytes,
+                    out DurableFileSetVersion version,
+                    out Exception versionError
+                )
+            );
+            Assert.IsTrue(version == null);
+            Assert.IsTrue(versionError != null);
         }
     }
 }

@@ -92,6 +92,9 @@ the same root wait together. Other processes still contend on the writer file.
 The public file set tests reopen interrupted journals through the snapshot API. They check
 the original bytes after a failed publication, the committed bytes after a cleanup failure,
 blocked recovery when another writer changed a file, and competing writers sharing one snapshot.
+Writer versions check length and content across the streaming buffer boundary, including
+absent and empty files. An unchanged file keeps its recovery copy and participates in
+conflict checks even when the writer skips its replacement.
 The host fixture forces read failures at specific publication and cleanup steps. It also
 uses the platform shim to refuse opening the directory for synchronization after the commit
 marker appears. Recovery must verify the marker and all published data before reporting a
