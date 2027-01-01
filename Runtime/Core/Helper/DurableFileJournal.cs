@@ -4,13 +4,13 @@
 namespace WallstopStudios.UnityHelpers.Core.Helper
 {
     using System;
+    using System.Buffers;
     using System.Collections.Generic;
     using System.Globalization;
     using System.IO;
     using System.Security.Cryptography;
     using System.Text;
     using System.Threading;
-    using WallstopStudios.UnityHelpers.Utils;
     using DirectoryIdentity = System.ValueTuple<ulong, ulong, ulong>;
 
     internal sealed class DurableFileJournal : IDisposable
@@ -32,6 +32,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int MaximumNameLength = 96;
         private const int MaximumManifestBytes = 12 * 1024;
         private const int PayloadBufferSize = 64 * 1024;
+        private const int MaximumPooledBytes = 4 * 1024 * 1024;
+
+        /* A file worker exits when its queue drains and takes the buffers that ArrayPool.Shared keeps
+           for that thread with it. This pool works across threads, and only the journal rents from it. */
+        internal static readonly ArrayPool<byte> PayloadPool = ArrayPool<byte>.Create(
+            MaximumPooledBytes,
+            2
+        );
 
         internal DirectoryIdentity Identity => _gate.identity;
         internal int PendingFileCount => _entries.Count;
@@ -45,7 +53,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private readonly string _journal;
         private readonly string _retired;
         private readonly List<JournalEntry> _entries = new();
-        private List<KeyValuePair<string, byte[]>> _files;
+        private List<KeyValuePair<string, ArraySegment<byte>>> _files;
         private string _manifestDigest;
         private IncrementalHash _payloadHash;
         private bool _createOnly;
@@ -240,14 +248,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return contents;
         }
 
-        private static void WriteData(string path, byte[] contents)
+        private static void WriteData(string path, ArraySegment<byte> contents)
         {
             using FileStream stream = DurableFile.OpenStagingStream(
                 path,
                 useAsync: false,
                 bufferSize: 1
             );
-            stream.Write(contents, 0, contents.Length);
+            stream.Write(contents.Array, contents.Offset, contents.Count);
             DurableFileSync.FlushFileData(stream, requireMacFullSync: true);
         }
 
@@ -364,10 +372,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         internal (DurableFileSetOutcome Outcome, Exception Error) CompareExchange(
             Dictionary<string, (int Length, string Digest)> expected,
-            Dictionary<string, byte[]> updates
+            Dictionary<string, ArraySegment<byte>> updates
         )
         {
-            BeginWrite(updates);
+            BeginWrite(new List<KeyValuePair<string, ArraySegment<byte>>>(updates), false);
             DurableFileSetOutcome outcome = DurableFileSetOutcome.RecoveryRequired;
             try
             {
@@ -401,6 +409,24 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         internal void BeginWrite(IReadOnlyDictionary<string, byte[]> files, bool createOnly = false)
         {
+            List<KeyValuePair<string, ArraySegment<byte>>> entries = null;
+            if (files != null)
+            {
+                entries = new List<KeyValuePair<string, ArraySegment<byte>>>(files.Count);
+                foreach (KeyValuePair<string, byte[]> file in files)
+                {
+                    // A null array becomes a segment without an array, which removes the file.
+                    entries.Add(new KeyValuePair<string, ArraySegment<byte>>(file.Key, file.Value));
+                }
+            }
+            BeginWrite(entries, createOnly);
+        }
+
+        private void BeginWrite(
+            List<KeyValuePair<string, ArraySegment<byte>>> files,
+            bool createOnly
+        )
+        {
             if (_phase != Phase.Idle || files == null || files.Count is < 1 or > MaximumFiles)
             {
                 throw new InvalidOperationException(
@@ -409,10 +435,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
-            List<KeyValuePair<string, byte[]>> entries = new(files.Count);
-            foreach (KeyValuePair<string, byte[]> file in files)
+            foreach (KeyValuePair<string, ArraySegment<byte>> file in files)
             {
-                if (createOnly && file.Value == null)
+                if (createOnly && file.Value.Array == null)
                 {
                     throw new ArgumentException("A new file needs contents.", nameof(files));
                 }
@@ -423,11 +448,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         nameof(files)
                     );
                 }
-                entries.Add(file);
             }
 
-            entries.Sort((first, second) => StringComparer.Ordinal.Compare(first.Key, second.Key));
-            _files = entries;
+            files.Sort((first, second) => StringComparer.Ordinal.Compare(first.Key, second.Key));
+            _files = files;
             _createOnly = createOnly;
             _phase = Phase.Stage;
         }
@@ -631,43 +655,47 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         )
         {
             _payloadHash ??= IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            using PooledArray<byte> lease = SystemArrayPool<byte>.Get(
-                PayloadBufferSize,
-                out byte[] buffer
-            );
-            int remaining = expectedLength ?? 0;
-            while (!expectedLength.HasValue || 0 < remaining)
+            byte[] buffer = PayloadPool.Rent(PayloadBufferSize);
+            try
             {
-                int count = expectedLength.HasValue
-                    ? Math.Min(remaining, PayloadBufferSize)
-                    : PayloadBufferSize;
-                int read = source.Read(buffer, 0, count);
-                if (read == 0)
+                int remaining = expectedLength ?? 0;
+                while (!expectedLength.HasValue || 0 < remaining)
                 {
-                    if (0 < remaining)
+                    int count = expectedLength.HasValue
+                        ? Math.Min(remaining, PayloadBufferSize)
+                        : PayloadBufferSize;
+                    int read = source.Read(buffer, 0, count);
+                    if (read == 0)
                     {
-                        throw new InvalidDataException("Transaction record was truncated.");
+                        if (0 < remaining)
+                        {
+                            throw new InvalidDataException("Transaction record was truncated.");
+                        }
+                        break;
                     }
-                    break;
+                    destination?.Write(buffer, 0, read);
+                    _payloadHash.AppendData(buffer, 0, read);
+                    if (expectedLength.HasValue)
+                    {
+                        remaining -= read;
+                    }
                 }
-                destination?.Write(buffer, 0, read);
-                _payloadHash.AppendData(buffer, 0, read);
-                if (expectedLength.HasValue)
+                if (expectedLength.HasValue && source.ReadByte() != -1)
                 {
-                    remaining -= read;
+                    throw new InvalidDataException("Transaction record grew while it was read.");
                 }
             }
-            if (expectedLength.HasValue && source.ReadByte() != -1)
+            finally
             {
-                throw new InvalidDataException("Transaction record grew while it was read.");
+                PayloadPool.Return(buffer);
             }
             return FinishPayloadDigest();
         }
 
-        private string DigestPayload(byte[] payload)
+        private string DigestPayload(ArraySegment<byte> payload)
         {
             _payloadHash ??= IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            _payloadHash.AppendData(payload);
+            _payloadHash.AppendData(payload.Array, payload.Offset, payload.Count);
             return FinishPayloadDigest();
         }
 
@@ -772,7 +800,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             Directory.CreateDirectory(_staging);
             for (int index = 0; index < _files.Count; ++index)
             {
-                KeyValuePair<string, byte[]> file = _files[index];
+                KeyValuePair<string, ArraySegment<byte>> file = _files[index];
                 string name = file.Key;
                 string destination = Path.Combine(_root, name);
                 string before = Missing;
@@ -805,11 +833,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         return false;
                     }
                 }
-                byte[] bytes = file.Value;
-                string after = bytes == null ? Missing : DigestPayload(bytes);
+                ArraySegment<byte> bytes = file.Value;
+                string after = bytes.Array == null ? Missing : DigestPayload(bytes);
                 bool unchanged =
                     expected != null && string.Equals(before, after, StringComparison.Ordinal);
-                if (bytes != null && !unchanged)
+                if (bytes.Array != null && !unchanged)
                 {
                     WriteData(ContentPath(_staging, index, restore: false), bytes);
                 }

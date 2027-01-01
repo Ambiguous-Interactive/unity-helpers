@@ -94,6 +94,40 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
 
 #if !SINGLE_THREADED && (!UNITY_WEBGL || UNITY_EDITOR)
         [Test]
+        public void RepeatedSavesReuseTheSubmittedCopyAndTheReadBuffer()
+        {
+            const int Size = 128 * 1024;
+            byte[] payload = new byte[Size];
+            long caller = 0;
+            long process = 0;
+            for (byte save = 1; save <= 3; ++save)
+            {
+                Array.Fill(payload, save);
+                long processStart = GC.GetTotalAllocatedBytes(precise: true);
+                Task<FileOperationResult<DurableFileSetVersion>> read =
+                    DurableFileSet.ReadVersionAsync(_root, Names, Size * 2);
+                Assert.IsTrue(read.Wait(TimeoutMilliseconds));
+                Assert.IsTrue(read.Result.Succeeded, read.Result.Error?.ToString());
+                Dictionary<string, byte[]> changes = Changes(save);
+                changes[First] = payload;
+                long callerStart = GC.GetAllocatedBytesForCurrentThread();
+                Task<(DurableFileSetOutcome Outcome, Exception Error)> exchange =
+                    read.Result.Value.CompareExchangeAsync(_root, changes);
+                caller = GC.GetAllocatedBytesForCurrentThread() - callerStart;
+                Assert.IsTrue(exchange.Wait(TimeoutMilliseconds));
+                process = GC.GetTotalAllocatedBytes(precise: true) - processStart;
+                Assert.AreEqual(
+                    DurableFileSetOutcome.Committed,
+                    exchange.Result.Outcome,
+                    exchange.Result.Error?.ToString()
+                );
+                CollectionAssert.AreEqual(payload, RealFile.ReadAllBytes(_first));
+            }
+            Assert.Less(caller, Size / 8, "The submitting thread copied into a new array.");
+            Assert.Less(process, Size, "A worker allocated a new read buffer.");
+        }
+
+        [Test]
         public void WorkerOperationsReturnBeforeTheCurrentJournalOwnerReleases()
         {
             DurableFileSet snapshot = Open();

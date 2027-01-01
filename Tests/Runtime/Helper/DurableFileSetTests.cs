@@ -508,6 +508,76 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void OverlappingExchangesKeepTheirOwnBytesAndLengths()
+        {
+            _ = Read();
+            string[] names = { First, Second };
+            string[] directories = { _directory, Path.Combine(_root, "others") };
+            Directory.CreateDirectory(directories[1]);
+            byte fill = 0;
+            // Later rounds are shorter, so a reused buffer still holds bytes past their end.
+            foreach (int length in new[] { 4000, 40, 0, 7 })
+            {
+                using ManualResetEventSlim release = new();
+                List<Dictionary<string, byte[]>> saved = new();
+                List<Task<(DurableFileSetOutcome Outcome, Exception Error)>> exchanges = new();
+                try
+                {
+                    foreach (string directory in directories)
+                    {
+                        Assert.IsTrue(
+                            DurableFileSet.TryReadVersion(
+                                directory,
+                                names,
+                                16000,
+                                out DurableFileSetVersion version,
+                                out Exception error
+                            ),
+                            error?.ToString()
+                        );
+                        _ = FileOperationQueue.Enqueue(directory, _ => release.Wait(WorkerTimeout));
+                        Dictionary<string, byte[]> replacements = new(StringComparer.Ordinal)
+                        {
+                            { First, Filled(length, ++fill) },
+                            { Second, Filled(length + 3, ++fill) },
+                        };
+                        saved.Add(replacements);
+                        exchanges.Add(version.CompareExchangeAsync(directory, replacements));
+                    }
+                }
+                finally
+                {
+                    release.Set();
+                }
+
+                for (int i = 0; i < directories.Length; ++i)
+                {
+                    Assert.IsTrue(exchanges[i].Wait(WorkerTimeout));
+                    Assert.AreEqual(
+                        DurableFileSetOutcome.Committed,
+                        exchanges[i].Result.Outcome,
+                        exchanges[i].Result.Error?.ToString()
+                    );
+                    foreach (KeyValuePair<string, byte[]> entry in saved[i])
+                    {
+                        CollectionAssert.AreEqual(
+                            entry.Value,
+                            File.ReadAllBytes(Path.Combine(directories[i], entry.Key)),
+                            $"{entry.Key} at length {length}"
+                        );
+                    }
+                }
+            }
+
+            static byte[] Filled(int length, byte value)
+            {
+                byte[] bytes = new byte[length];
+                Array.Fill(bytes, value);
+                return bytes;
+            }
+        }
+
+        [Test]
         public void CancellationInQueueRejectsBothReadsAndTheUpdate()
         {
             WriteOriginals();

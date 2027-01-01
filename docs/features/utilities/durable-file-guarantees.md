@@ -270,8 +270,9 @@ the only copy of an original file. A later successful read can include another w
   non-null arrays for every replacement. Omitted files and null values cause rejection.
   Keep collections and arrays stable during each call. Before returning a task, asynchronous
   methods copy the names and `CompareExchangeAsync` also copies every replacement byte on the
-  caller's thread. Budget for this copy and await each save before queueing more. The synchronous
-  writer borrows the arrays until it returns. Allow memory for the snapshot and the independent
+  caller's thread. Await each save before queueing more. The next save of a similar size then reuses
+  the copy's buffer instead of allocating one. Buffers of up to 4 MiB stay in memory for reuse. The
+  synchronous writer borrows the arrays until it returns. Allow memory for the snapshot and the independent
   copies returned by `TryGetBytes`. Capturing only a version avoids retaining the old payloads.
 - An unchanged file still gets a recovery copy and participates in conflict checks.
   The writer skips staging a second copy and replacing the live file.

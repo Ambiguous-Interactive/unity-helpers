@@ -78,8 +78,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
                 // Keep the version and the copy without rooting the caller's buffers in this closure.
                 DurableFileSetVersion version = this;
-                Dictionary<string, byte[]> updates = CaptureReplacements(replacements, copy: true);
-                return () => version.Exchange(updates);
+                Dictionary<string, ArraySegment<byte>> updates = CaptureReplacements(replacements);
+                byte[] copy = CopyReplacements(updates);
+                return () =>
+                {
+                    try
+                    {
+                        return version.Exchange(updates);
+                    }
+                    finally
+                    {
+                        // A request that never runs leaves its copy to the garbage collector.
+                        DurableFileJournal.PayloadPool.Return(copy);
+                    }
+                };
             }
         }
 
@@ -100,7 +112,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             out Exception error
         )
         {
-            Dictionary<string, byte[]> updates;
+            Dictionary<string, ArraySegment<byte>> updates;
             try
             {
                 string root = ResolveRoot(directory);
@@ -110,7 +122,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return DurableFileSetOutcome.Conflict;
                 }
 
-                updates = CaptureReplacements(replacements, copy: false);
+                updates = CaptureReplacements(replacements);
             }
             catch (Exception failure)
             {
@@ -124,7 +136,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
         private (DurableFileSetOutcome Outcome, Exception Error) Exchange(
-            Dictionary<string, byte[]> updates
+            Dictionary<string, ArraySegment<byte>> updates
         )
         {
             DurableFileSetOutcome outcome = DurableFileSetOutcome.RecoveryRequired;
@@ -148,9 +160,30 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return (outcome, problem);
         }
 
-        private Dictionary<string, byte[]> CaptureReplacements(
-            IReadOnlyDictionary<string, byte[]> replacements,
-            bool copy
+        private byte[] CopyReplacements(Dictionary<string, ArraySegment<byte>> updates)
+        {
+            int length = 0;
+            foreach (KeyValuePair<string, ArraySegment<byte>> entry in updates)
+            {
+                length += entry.Value.Count;
+            }
+
+            byte[] copy = DurableFileJournal.PayloadPool.Rent(length);
+            int offset = 0;
+            foreach (string name in _files.Keys)
+            {
+                if (updates.TryGetValue(name, out ArraySegment<byte> value))
+                {
+                    Buffer.BlockCopy(value.Array, value.Offset, copy, offset, value.Count);
+                    updates[name] = new ArraySegment<byte>(copy, offset, value.Count);
+                    offset += value.Count;
+                }
+            }
+            return copy;
+        }
+
+        private Dictionary<string, ArraySegment<byte>> CaptureReplacements(
+            IReadOnlyDictionary<string, byte[]> replacements
         )
         {
             if (replacements == null || replacements.Count != _files.Count)
@@ -161,7 +194,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 );
             }
             int remaining = _maximumBytes;
-            Dictionary<string, byte[]> updates = new(_files.Count, StringComparer.Ordinal);
+            Dictionary<string, ArraySegment<byte>> updates = new(
+                _files.Count,
+                StringComparer.Ordinal
+            );
             foreach (KeyValuePair<string, byte[]> entry in replacements)
             {
                 byte[] value = entry.Value;
@@ -177,8 +213,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         nameof(replacements)
                     );
                 }
-                byte[] payload = copy ? (byte[])value.Clone() : value;
-                updates.Add(entry.Key, payload);
+                updates.Add(entry.Key, new ArraySegment<byte>(value));
                 remaining -= value.Length;
             }
             if (updates.Count != _files.Count)
