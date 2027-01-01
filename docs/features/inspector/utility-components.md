@@ -549,44 +549,44 @@ metadata.PopColor(this);
 
 ### Stack Operations
 
-**Push/Pop (LIFO - Last In, First Out):**
+A push puts an owner's color on top. A pop removes that owner's color at any depth.
+`PushBackColor` moves the owner behind every other claim. Moving the top owner to the back
+reveals the next color, if there is one.
 
 ```csharp
-metadata.PushColor(owner, Color.red);    // Add to top of stack
-metadata.PopColor(owner);                 // Remove from top (must match owner)
-```
-
-**PushBack (add to bottom, lower priority):**
-
-```csharp
-metadata.PushBackColor(owner, Color.yellow);  // Added to bottom, doesn't change current color unless stack is empty
+metadata.PushColor(this, Color.red);
+metadata.PushColor(otherComponent, Color.blue);
+metadata.PushBackColor(otherComponent, Color.yellow); // Red shows again
+metadata.PopColor(otherComponent);                   // Red stays visible
+metadata.PopColor(this);                             // Original color
 ```
 
 ### Component Ownership
 
-Each color/material is tagged with the Component that pushed it:
+Each component can own one color and one material. A damage flash can end even while another effect covers it.
 
 ```csharp
 public class DamageFlash : MonoBehaviour
 {
-    void OnDamage()
+    [SerializeField]
+    private SpriteRendererMetadata metadata;
+
+    private void OnDamage()
     {
         metadata.PushColor(this, Color.red);
         Invoke(nameof(RemoveFlash), 0.1f);
     }
 
-    void RemoveFlash()
+    private void RemoveFlash()
     {
-        metadata.PopColor(this); // Only removes if this component owns top of stack
+        metadata.PopColor(this); // Remove this flash even if another color is on top
     }
 }
 ```
 
-This prevents Component A from accidentally removing Component B's color.
-
 ### Material Stacking
 
-Works identically for materials:
+`PopMaterial` also removes a claim at any depth. Effects owned by other components keep their order.
 
 ```csharp
 metadata.PushMaterial(this, glowMaterial);
@@ -594,11 +594,27 @@ metadata.PushMaterial(this, glowMaterial);
 metadata.PopMaterial(this);
 ```
 
-`SpriteRendererMetadata` owns the material copies it creates. It keeps a copy while the stack or
-disable/enable restoration needs it, then destroys it after the claim is removed. It also destroys
-its initial copy when the component is destroyed. Keep ownership of the source material you pass to
-`PushMaterial` or `PushBackMaterial`; do not destroy the returned copy yourself.
-Moving the current material to the back restores the previous top material immediately.
+Keep the source material you pass to `PushMaterial` or `PushBackMaterial` alive while it is in use.
+`SpriteRendererMetadata` owns its copies and destroys them when no claim needs them. Leave those
+copies to the metadata, including the initial one it releases when you destroy the component.
+When another material stays on top, `PushBackMaterial` returns the source. The queued material
+gets a copy when it becomes visible. Moving the top owner to the back reveals the next material
+if another owner has a claim.
+
+### Reusing a sprite
+
+Disabling the metadata or its GameObject restores the original color and material. Enabling it
+restores the highest priority claim whose owner still exists. A claim with a missing or destroyed owner expires on restore.
+A disabled owner still exists, so pop its claim when its effect ends. You can pop a claim even while
+the sprite is inactive.
+
+If you remove the renderer, you can still pop claims and release material copies. Add a replacement
+renderer and call `metadata.AssignSiblingComponents()` before pushing another effect. This extension
+is in `WallstopStudios.UnityHelpers.Core.Attributes`. Rebinding keeps the original color and material
+that the metadata recorded on the first renderer.
+
+For example, if a damage flash covers a blue shield and the flash owner disappears while the sprite
+is inactive, the shield shows again on reuse. Pop the shield too if the next use should start clean.
 
 ### Original State
 
@@ -612,11 +628,13 @@ Material currentMat = metadata.CurrentMaterial;
 
 ### Important Notes
 
-- Automatically detects and stores original color/material in `Awake()`
-- Survives enable/disable cycles
-- Priority is determined by push order (last push wins)
-- Cleanup happens automatically when a component is destroyed
-- If a non-owner tries to pop, the operation is ignored (defensive)
+- Add the `SpriteRenderer` first. The metadata records the original color and material in `Awake()` or on the first accepted push, whichever comes first. Read the original values after that point.
+- Pushing again for the same owner replaces its previous claim.
+- A forced push while disabled lasts until you enable the metadata again. This includes forced pushes before `Awake` and from another component's `OnDisable` as the sprite deactivates.
+- If you discard a sprite before its first activation, a later cleanup pass releases the material copies. A replacement metadata component on the same GameObject restores the original values before recording its own.
+- A push from another component's `OnEnable` takes effect immediately when the metadata is active, even if its own `OnEnable` has yet to run. You can pass `metadata.CurrentMaterial` directly to `PushMaterial` or `PushBackMaterial` to keep a temporary copy for the new owner.
+- If that sibling disables the metadata again before its own enable callback, Unity can skip both callbacks on the metadata. Initial setup suspends the claims in `Awake`. During reuse, the next cleanup pass for this sprite suspends them. The sprite can still draw the effect before that pass. Pop the effect explicitly if it must end immediately.
+- Pop effects that end while the sprite is visible. The metadata checks for destroyed owners on stack changes and restoration.
 
 ---
 
