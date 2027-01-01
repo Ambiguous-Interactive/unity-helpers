@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System.IO;
     using System.Threading;
     using System.Threading.Tasks;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>Runs every requested file operation in order for each path and reports each result.</summary>
     /// <remarks>
@@ -38,6 +39,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         );
 
 #if !SINGLE_THREADED && (!UNITY_WEBGL || UNITY_EDITOR)
+        private static readonly HashSet<Operation> Refusing = new();
         private static readonly TimeSpan MaximumWait = TimeSpan.FromMilliseconds(int.MaxValue);
 
         [ThreadStatic]
@@ -75,6 +77,17 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             Func<string, T> operation
         )
         {
+            return Enqueue(path, operation, static (value, error) =>
+                new FileOperationResult<T>(value, error)
+            );
+        }
+
+        private static Task<TResult> Enqueue<T, TResult>(
+            string path,
+            Func<string, T> operation,
+            Func<T, Exception, TResult> makeResult
+        )
+        {
             bool valid = TryValidate(path, operation, out string fullPath, out Exception error);
             if (valid && IsTask(typeof(T)))
             {
@@ -86,10 +99,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             if (!valid)
             {
-                FileOperationResult<T> refused = new(default, error);
-                return Task.FromResult(refused);
+                return Task.FromResult(makeResult(default, error));
             }
-            FunctionOperation<T> accepted = new(fullPath, operation);
+            FunctionOperation<T, TResult> accepted = new(fullPath, operation, makeResult);
             Accept(accepted);
             return accepted.source.Task;
         }
@@ -111,38 +123,112 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 return true;
             }
-            Operation last;
+#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
             lock (LastOperations)
             {
-                if (!LastOperations.TryGetValue(fullPath, out last))
+                return !LastOperations.ContainsKey(fullPath);
+            }
+#else
+            Task completion;
+            List<Task> overlapping = null;
+            lock (LastOperations)
+            {
+                completion = LastOperations.TryGetValue(fullPath, out Operation last)
+                    ? last.Completion
+                    : null;
+                foreach (Operation pending in Refusing)
                 {
-                    return true;
+                    if (LatestWriteFilePathOrder.PathComparer.Equals(fullPath, pending.path))
+                    {
+                        if (completion == null)
+                        {
+                            completion = pending.Completion;
+                        }
+                        else
+                        {
+                            overlapping ??= new List<Task> { completion };
+                            overlapping.Add(pending.Completion);
+                        }
+                    }
                 }
             }
-#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
-            return false;
-#else
+            if (completion == null)
+            {
+                return true;
+            }
             if (LatestWriteFilePathOrder.PathComparer.Equals(_runningPath, fullPath))
             {
                 return false;
             }
+            // Wait directly. A WhenAll continuation can be stuck behind blocked pool workers.
+            Task[] tasks = overlapping?.ToArray();
             if (limit == Timeout.InfiniteTimeSpan)
             {
-                return last.Completion.Wait(limit);
+                return Wait(limit);
             }
             // One wait cannot be longer than MaximumWait.
             long started = Stopwatch.GetTimestamp();
             TimeSpan remaining = limit;
             while (MaximumWait < remaining)
             {
-                if (last.Completion.Wait(MaximumWait))
+                if (Wait(MaximumWait))
                 {
                     return true;
                 }
                 remaining = limit - StopwatchTimestamp.Since(started);
             }
-            return last.Completion.Wait(remaining < TimeSpan.Zero ? TimeSpan.Zero : remaining);
+            return Wait(remaining < TimeSpan.Zero ? TimeSpan.Zero : remaining);
+
+            bool Wait(TimeSpan duration)
+            {
+                return tasks == null ? completion.Wait(duration) : Task.WaitAll(tasks, duration);
+            }
 #endif
+        }
+
+        internal static Task<FileOperationResult<T>> EnqueueWorker<T>(
+            string path,
+            CancellationToken cancellationToken,
+            Func<string, Func<T>> prepare
+        )
+        {
+            return EnqueueWorker(path, cancellationToken, prepare, static (value, error) =>
+                new FileOperationResult<T>(value, error)
+            );
+        }
+
+        // Complete the public result on the worker before path waiters can observe completion.
+        internal static Task<TResult> EnqueueWorker<T, TResult>(
+            string path,
+            CancellationToken cancellationToken,
+            Func<string, Func<T>> prepare,
+            Func<T, Exception, TResult> makeResult
+        )
+        {
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
+                throw new PlatformNotSupportedException("Background file access requires threads.");
+#else
+                // Bind relative paths and mutable inputs before returning. Only the queue key drops trailing separators.
+                string fullPath = LatestWriteFile.NormalizePath(path);
+                Func<T> operation = prepare(fullPath);
+                return Enqueue(
+                    fullPath,
+                    _ =>
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return operation();
+                    },
+                    makeResult
+                );
+#endif
+            }
+            catch (Exception error)
+            {
+                return Task.FromResult(makeResult(default, error));
+            }
         }
 
         private static bool IsTask(Type type)
@@ -233,23 +319,65 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 The thread pool runs an operation only when it has a free thread, so pool threads that
                 wait for an operation could keep it from starting. It is used only if no thread starts.
             */
-            if (!TryStartWorker(operation))
+            if (TryStartWorker(operation))
             {
-                ThreadPool.UnsafeQueueUserWorkItem(RunOperations, operation);
+                return;
+            }
+            Exception refusal;
+            try
+            {
+                if (ThreadPool.UnsafeQueueUserWorkItem(RunOperations, operation))
+                {
+                    return;
+                }
+                refusal = new InvalidOperationException("No worker accepted the file operation.");
+            }
+            catch (Exception error)
+            {
+                refusal = error;
+            }
+
+            // A retry can start as soon as the first refusal is observed. Waiters still need the old tail.
+            Operation lastRejected;
+            lock (LastOperations)
+            {
+                if (!LastOperations.Remove(operation.path, out lastRejected))
+                {
+                    lastRejected = operation;
+                }
+                Refusing.Add(lastRejected);
+            }
+            try
+            {
+                while (operation != null)
+                {
+                    Operation next = operation.next;
+                    operation.next = null;
+                    operation.Refuse(refusal);
+                    operation = next;
+                }
+            }
+            finally
+            {
+                lock (LastOperations)
+                {
+                    Refusing.Remove(lastRejected);
+                }
             }
         }
 
         private static bool TryStartWorker(Operation operation)
         {
             // A worker serves every caller of its path, so it must not carry the first one's async state.
-            bool restoreFlow = !ExecutionContext.IsFlowSuppressed();
-            if (restoreFlow)
-            {
-                ExecutionContext.SuppressFlow();
-            }
+            bool restoreFlow = false;
             try
             {
-                Thread worker = new(RunOperations)
+                if (!ExecutionContext.IsFlowSuppressed())
+                {
+                    ExecutionContext.SuppressFlow();
+                    restoreFlow = true;
+                }
+                Thread worker = new(RunDedicatedWorker)
                 {
                     IsBackground = true,
                     Name = nameof(FileOperationQueue),
@@ -267,6 +395,18 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     ExecutionContext.RestoreFlow();
                 }
+            }
+        }
+
+        private static void RunDedicatedWorker(object firstOperation)
+        {
+            try
+            {
+                RunOperations(firstOperation);
+            }
+            finally
+            {
+                DisposalLeases.ReturnThreadSlots();
             }
         }
 
@@ -309,6 +449,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             internal abstract void Run();
+
+            internal abstract void Refuse(Exception error);
         }
 
         private sealed class ActionOperation : Operation
@@ -343,39 +485,58 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
                 source.SetResult(result);
             }
+
+            internal override void Refuse(Exception error)
+            {
+                _action = null;
+                FileOperationResult result = new(error);
+                source.SetResult(result);
+            }
         }
 
-        private sealed class FunctionOperation<T> : Operation
+        private sealed class FunctionOperation<T, TResult> : Operation
         {
             internal override Task Completion => source.Task;
 
-            internal readonly TaskCompletionSource<FileOperationResult<T>> source = new(
+            internal readonly TaskCompletionSource<TResult> source = new(
                 TaskCreationOptions.RunContinuationsAsynchronously
             );
 
+            private readonly Func<T, Exception, TResult> _makeResult;
             private Func<string, T> _function;
 
-            internal FunctionOperation(string path, Func<string, T> function)
+            internal FunctionOperation(
+                string path,
+                Func<string, T> function,
+                Func<T, Exception, TResult> makeResult
+            )
                 : base(path)
             {
                 _function = function;
+                _makeResult = makeResult;
             }
 
             internal override void Run()
             {
                 Func<string, T> function = _function;
                 _function = null;
-                FileOperationResult<T> result;
+                T value;
                 try
                 {
-                    T value = function(path);
-                    result = new FileOperationResult<T>(value, null);
+                    value = function(path);
                 }
                 catch (Exception exception)
                 {
-                    result = new FileOperationResult<T>(default, exception);
+                    Refuse(exception);
+                    return;
                 }
-                source.SetResult(result);
+                source.SetResult(_makeResult(value, null));
+            }
+
+            internal override void Refuse(Exception error)
+            {
+                _function = null;
+                source.SetResult(_makeResult(default, error));
             }
         }
     }

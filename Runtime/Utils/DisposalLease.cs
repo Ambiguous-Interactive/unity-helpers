@@ -264,6 +264,30 @@ namespace WallstopStudios.UnityHelpers.Utils
             _freeHead = slot;
         }
 
+        /// <summary>Returns a retiring worker's free slots for reuse by other threads.</summary>
+        internal static void ReturnThreadSlots()
+        {
+            int head = _freeHead;
+            if (head == 0)
+            {
+                return;
+            }
+
+            int tail = head;
+            int next = FreeNextOf(tail);
+            while (next != 0)
+            {
+                tail = next;
+                next = FreeNextOf(tail);
+            }
+            lock (ForeignFreeGate)
+            {
+                _freeHead = 0;
+                SetFreeNext(tail, _foreignFreeHead);
+                _foreignFreeHead = head;
+            }
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static void ReleaseForeign(int slot)
         {

@@ -7,6 +7,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using System.Collections.Generic;
     using System.IO;
     using System.Runtime.InteropServices;
+    using System.Threading;
+    using System.Threading.Tasks;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using File = System.IO.File;
@@ -19,6 +21,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         private const string First = "first.bin";
         private const string Second = "second.bin";
         private const int Limit = 4;
+
+        private static readonly TimeSpan WorkerTimeout = TimeSpan.FromSeconds(20);
 
         private string _root;
         private string _directory;
@@ -388,6 +392,227 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             File.Delete(unknown);
             AssertOriginals(Read());
         }
+
+        [Test]
+        public void CancelledWorkerReadsLeaveTheDirectoryEmpty()
+        {
+            CancellationToken cancelled = new(true);
+            string[] names = { First, Second };
+            Task<FileOperationResult<DurableFileSet>> read = DurableFileSet.ReadAsync(
+                _directory,
+                names,
+                Limit,
+                cancelled
+            );
+            Task<FileOperationResult<DurableFileSetVersion>> version =
+                DurableFileSet.ReadVersionAsync(_directory, names, Limit, cancelled);
+            Assert.IsTrue(read.IsCompleted && version.IsCompleted);
+            Assert.IsTrue(read.Result.Error is OperationCanceledException);
+            Assert.IsTrue(version.Result.Error is OperationCanceledException);
+            Assert.IsTrue(read.Result.Value == null && version.Result.Value == null);
+            CollectionAssert.IsEmpty(Directory.GetFileSystemEntries(_directory));
+        }
+
+#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
+        [Test]
+        public void WorkerReadsRefuseInlineJournalAccess()
+        {
+            string[] names = { First, Second };
+            Task<FileOperationResult<DurableFileSet>> read = DurableFileSet.ReadAsync(
+                _directory,
+                names,
+                Limit
+            );
+            Task<FileOperationResult<DurableFileSetVersion>> version =
+                DurableFileSet.ReadVersionAsync(_directory, names, Limit);
+            Assert.IsTrue(read.IsCompleted && version.IsCompleted);
+            Assert.IsTrue(read.Result.Error is PlatformNotSupportedException);
+            Assert.IsTrue(version.Result.Error is PlatformNotSupportedException);
+            CollectionAssert.IsEmpty(Directory.GetFileSystemEntries(_directory));
+        }
+
+        [Test]
+        public void WorkerExchangesRefuseInlinePublication()
+        {
+            WriteOriginals();
+            DurableFileSet snapshot = Read();
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> full =
+                snapshot.CompareExchangeAsync(_directory, Replacement());
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> version =
+                snapshot.Version.CompareExchangeAsync(_directory, Replacement());
+            Assert.IsTrue(full.IsCompleted && version.IsCompleted);
+            Assert.AreEqual(DurableFileSetOutcome.Rejected, full.Result.Outcome);
+            Assert.AreEqual(DurableFileSetOutcome.Rejected, version.Result.Outcome);
+            Assert.IsTrue(full.Result.Error is PlatformNotSupportedException);
+            Assert.IsTrue(version.Result.Error is PlatformNotSupportedException);
+            AssertOriginals(Read());
+        }
+#else
+        [Test]
+        public void QueuedExchangeOwnsItsInputsAndStaleVersionsCannotOverwriteIt()
+        {
+            WriteOriginals();
+            DurableFileSet snapshot = Read();
+            string[] names = { First, Second };
+            Dictionary<string, byte[]> replacements = Replacement();
+            using ManualResetEventSlim release = new();
+            Task<FileOperationResult<bool>> blocker = FileOperationQueue.Enqueue(_directory, _ =>
+                release.Wait(WorkerTimeout)
+            );
+            Task<FileOperationResult<DurableFileSet>> read;
+            Task<FileOperationResult<DurableFileSetVersion>> version;
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> exchange;
+            Task<FileOperationResult<DurableFileSet>> latest;
+            try
+            {
+                read = DurableFileSet.ReadAsync(_directory, names, Limit);
+                version = DurableFileSet.ReadVersionAsync(_directory, names, Limit);
+                exchange = snapshot.CompareExchangeAsync(_directory, replacements);
+                latest = DurableFileSet.ReadAsync(_directory, names, Limit);
+                Assert.IsFalse(
+                    read.IsCompleted
+                        || version.IsCompleted
+                        || exchange.IsCompleted
+                        || latest.IsCompleted
+                );
+                names[0] = Second;
+                Assert.IsTrue(replacements.TryGetValue(First, out byte[] original));
+                original[0] = 99;
+                replacements.Clear();
+            }
+            finally
+            {
+                release.Set();
+            }
+            Assert.IsTrue(FileOperationQueue.TryWait(_directory, WorkerTimeout));
+            Assert.IsTrue(blocker.Result.Value);
+            Assert.IsTrue(read.Result.Succeeded, read.Result.Error?.ToString());
+            AssertOriginals(read.Result.Value);
+            Assert.IsTrue(exchange.Wait(WorkerTimeout));
+            Assert.AreEqual(
+                DurableFileSetOutcome.Committed,
+                exchange.Result.Outcome,
+                exchange.Result.Error?.ToString()
+            );
+            Assert.IsTrue(exchange.Result.Error == null);
+            Assert.IsTrue(latest.Result.Succeeded, latest.Result.Error?.ToString());
+            CollectionAssert.AreEqual(new byte[] { 3, 4 }, Bytes(latest.Result.Value, First));
+            CollectionAssert.AreEqual(new byte[] { 5, 6 }, Bytes(latest.Result.Value, Second));
+
+            Assert.IsTrue(version.Result.Succeeded, version.Result.Error?.ToString());
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> stale =
+                version.Result.Value.CompareExchangeAsync(_directory, Replacement());
+            Assert.IsTrue(stale.Wait(WorkerTimeout));
+            Assert.AreEqual(DurableFileSetOutcome.Conflict, stale.Result.Outcome);
+            Assert.IsTrue(stale.Result.Error == null);
+        }
+
+        [Test]
+        public void CancellationInQueueRejectsBothReadsAndTheUpdate()
+        {
+            WriteOriginals();
+            DurableFileSet snapshot = Read();
+            string[] names = { First, Second };
+            using CancellationTokenSource cancellation = new();
+            using ManualResetEventSlim release = new();
+            Task<FileOperationResult<bool>> blocker = FileOperationQueue.Enqueue(_directory, _ =>
+                release.Wait(WorkerTimeout)
+            );
+            Task<FileOperationResult<DurableFileSet>> read;
+            Task<FileOperationResult<DurableFileSetVersion>> version;
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> exchange;
+            try
+            {
+                read = DurableFileSet.ReadAsync(_directory, names, Limit, cancellation.Token);
+                version = DurableFileSet.ReadVersionAsync(
+                    _directory,
+                    names,
+                    Limit,
+                    cancellation.Token
+                );
+                exchange = snapshot.Version.CompareExchangeAsync(
+                    _directory,
+                    Replacement(),
+                    cancellation.Token
+                );
+                cancellation.Cancel();
+            }
+            finally
+            {
+                release.Set();
+            }
+            Assert.IsTrue(FileOperationQueue.TryWait(_directory, WorkerTimeout));
+            Assert.IsTrue(blocker.Result.Value);
+            Assert.IsTrue(exchange.Wait(WorkerTimeout));
+            Assert.AreEqual(DurableFileSetOutcome.Rejected, exchange.Result.Outcome);
+            Assert.IsTrue(exchange.Result.Error is OperationCanceledException);
+            Assert.IsTrue(read.Result.Error is OperationCanceledException);
+            Assert.IsTrue(version.Result.Error is OperationCanceledException);
+            AssertOriginals(Read());
+        }
+
+        [Test]
+        public void WorkerVersionSupportsMissingFilesAndDetectsDirectoryReplacement()
+        {
+            _ = Read();
+            string path = _directory + Path.DirectorySeparatorChar;
+            string[] names = { First, Second };
+            Task<FileOperationResult<DurableFileSetVersion>> read = DurableFileSet.ReadVersionAsync(
+                path,
+                names,
+                Limit
+            );
+            Assert.IsTrue(read.Wait(WorkerTimeout));
+            Assert.IsTrue(read.Result.Succeeded, read.Result.Error?.ToString());
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> save =
+                read.Result.Value.CompareExchangeAsync(path, Replacement());
+            Assert.IsTrue(save.Wait(WorkerTimeout));
+            Assert.AreEqual(
+                DurableFileSetOutcome.Committed,
+                save.Result.Outcome,
+                save.Result.Error?.ToString()
+            );
+            CollectionAssert.AreEqual(new byte[] { 3, 4 }, Bytes(Read(), First));
+
+            DurableFileSet snapshot = Read();
+            Directory.Move(_directory, Path.Combine(_root, "prior"));
+            Directory.CreateDirectory(_directory);
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> changed =
+                snapshot.CompareExchangeAsync(_directory, Replacement());
+            Assert.IsTrue(changed.Wait(WorkerTimeout));
+            Assert.AreEqual(DurableFileSetOutcome.Conflict, changed.Result.Outcome);
+            Assert.IsTrue(changed.Result.Error == null);
+            CollectionAssert.IsEmpty(Directory.GetFileSystemEntries(_directory));
+        }
+
+        [Test]
+        public void InvalidQueuedInputsFailBeforeAccess()
+        {
+            string[] names = { First, Second };
+            Task<FileOperationResult<DurableFileSet>> negative = DurableFileSet.ReadAsync(
+                _directory,
+                names,
+                -1
+            );
+            Task<FileOperationResult<DurableFileSetVersion>> duplicate =
+                DurableFileSet.ReadVersionAsync(_directory, new[] { First, First }, Limit);
+            Assert.IsTrue(negative.IsCompleted && duplicate.IsCompleted);
+            Assert.IsTrue(negative.Result.Error is ArgumentOutOfRangeException);
+            Assert.IsTrue(duplicate.Result.Error is ArgumentException);
+            CollectionAssert.IsEmpty(Directory.GetFileSystemEntries(_directory));
+
+            WriteOriginals();
+            DurableFileSet snapshot = Read();
+            Dictionary<string, byte[]> tooLarge = Replacement();
+            tooLarge[Second] = new byte[Limit];
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> rejected =
+                snapshot.CompareExchangeAsync(_directory, tooLarge);
+            Assert.IsTrue(rejected.IsCompleted);
+            Assert.AreEqual(DurableFileSetOutcome.Rejected, rejected.Result.Outcome);
+            Assert.IsTrue(rejected.Result.Error is ArgumentException);
+            AssertOriginals(Read());
+        }
+#endif
 
         private void WriteOriginals()
         {

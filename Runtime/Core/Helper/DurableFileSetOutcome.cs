@@ -18,7 +18,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>The directory or original contents changed. Read again and reconsider the update.</summary>
         Conflict = 2,
 
-        /// <summary>Invalid input prevented the exchange from starting.</summary>
+        /// <summary>Invalid input, cancellation or an unavailable worker prevented the exchange from starting.</summary>
         Rejected = 3,
 
         /// <summary>The exchange failed and recovery verified the entire original set.</summary>

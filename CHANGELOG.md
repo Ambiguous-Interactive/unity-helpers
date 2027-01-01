@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add [worker reads](./docs/features/utilities/helper-utilities.md#read-text-lines-and-bytes) and [awaitable file set updates](./docs/features/utilities/durable-file-guarantees.md#keep-disk-access-off-the-frame-loop) to keep disk access off the calling thread ([#1935](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1935)).
 - Add [`DurableFileSet`](./docs/features/utilities/durable-file-guarantees.md#recover-a-set-of-files) to recover related desktop files together after process interruption. All readers and writers must opt in, and writers can check versions without keeping the old contents ([#1354](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1354)).
 - Add [`PlayerLoopRegistration`](./docs/features/utilities/helper-utilities.md#register-player-loop-callbacks-together) to install callbacks together and remove them without disturbing other owners ([#1738](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1738)).
 - Add [canvas sizing for BC7 and DXT](./docs/features/editor-tools/editor-tools-guide.md#keep-sprites-eligible-for-compression) to Sprite Cropper and `SpriteCanvasAPI.Grow` for existing PNGs ([#1712](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1712)).

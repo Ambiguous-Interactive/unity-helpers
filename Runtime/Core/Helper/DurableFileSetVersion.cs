@@ -6,6 +6,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System;
     using System.Collections.Generic;
     using System.IO;
+    using System.Threading;
+    using System.Threading.Tasks;
     using DirectoryIdentity = System.ValueTuple<ulong, ulong, ulong>;
 
     /// <summary>Records the names, presence, lengths and digests of a set of files.</summary>
@@ -43,7 +45,44 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return Path.GetFullPath(directory);
         }
 
-        /// <summary>Replaces the complete selection only if it still matches this version.</summary>
+        /// <summary>Replaces the selected files on a worker if the version still matches.</summary>
+        /// <param name="directory">The same directory and path spelling used for the read.</param>
+        /// <param name="replacements">One array per selected name. Contents are copied before queueing.</param>
+        /// <param name="cancellationToken">Checked before queueing and when the worker starts.</param>
+        /// <returns>The outcome and any warning or error. A committed exchange can carry a warning.</returns>
+        /// <remarks>
+        /// A cancelled request reports <see cref="DurableFileSetOutcome.Rejected"/> and
+        /// <see cref="OperationCanceledException"/>. Once the worker starts the exchange, await its
+        /// actual result. Reopen before further changes. Never blindly replay an uncertain result.
+        /// </remarks>
+        public Task<(DurableFileSetOutcome Outcome, Exception Error)> CompareExchangeAsync(
+            string directory,
+            IReadOnlyDictionary<string, byte[]> replacements,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return FileOperationQueue.EnqueueWorker(
+                directory,
+                cancellationToken,
+                Prepare,
+                static (result, error) =>
+                    error == null ? result : (DurableFileSetOutcome.Rejected, error)
+            );
+
+            Func<(DurableFileSetOutcome, Exception)> Prepare(string root)
+            {
+                if (!string.Equals(_root, root, StringComparison.Ordinal))
+                {
+                    return static () => (DurableFileSetOutcome.Conflict, null);
+                }
+                // Keep the version and the copy without rooting the caller's buffers in this closure.
+                DurableFileSetVersion version = this;
+                Dictionary<string, byte[]> updates = CaptureReplacements(replacements, copy: true);
+                return () => version.Exchange(updates);
+            }
+        }
+
+        /// <summary>Synchronously replaces a matching version. Prefer <see cref="CompareExchangeAsync"/> on the main thread.</summary>
         /// <param name="directory">The same directory and path spelling supplied to <see cref="DurableFileSet.TryRead"/> or <see cref="DurableFileSet.TryReadVersion"/>.</param>
         /// <param name="replacements">One non-null array per selected name. Keep the arrays stable until this call returns.</param>
         /// <param name="error">Report any failure or warning, including on commit or conflict.</param>
@@ -60,8 +99,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             out Exception error
         )
         {
-            DurableFileSetOutcome outcome = DurableFileSetOutcome.Rejected;
-            Exception problem = null;
+            Dictionary<string, byte[]> updates;
             try
             {
                 string root = ResolveRoot(directory);
@@ -71,13 +109,31 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return DurableFileSetOutcome.Conflict;
                 }
 
-                Dictionary<string, byte[]> updates = CaptureReplacements(replacements);
-                outcome = DurableFileSetOutcome.RecoveryRequired;
-                using DurableFileJournal journal = DurableFileJournal.Open(root, _identity);
+                updates = CaptureReplacements(replacements, copy: false);
+            }
+            catch (Exception failure)
+            {
+                error = failure;
+                return DurableFileSetOutcome.Rejected;
+            }
+
+            (DurableFileSetOutcome outcome, Exception problem) = Exchange(updates);
+            error = problem;
+            return outcome;
+        }
+
+        private (DurableFileSetOutcome Outcome, Exception Error) Exchange(
+            Dictionary<string, byte[]> updates
+        )
+        {
+            DurableFileSetOutcome outcome = DurableFileSetOutcome.RecoveryRequired;
+            Exception problem = null;
+            try
+            {
+                using DurableFileJournal journal = DurableFileJournal.Open(_root, _identity);
                 if (journal == null)
                 {
-                    error = null;
-                    return DurableFileSetOutcome.Conflict;
+                    return (DurableFileSetOutcome.Conflict, null);
                 }
 
                 journal.Complete();
@@ -88,12 +144,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 problem = problem == null ? failure : new AggregateException(problem, failure);
             }
 
-            error = problem;
-            return outcome;
+            return (outcome, problem);
         }
 
         private Dictionary<string, byte[]> CaptureReplacements(
-            IReadOnlyDictionary<string, byte[]> replacements
+            IReadOnlyDictionary<string, byte[]> replacements,
+            bool copy
         )
         {
             if (replacements == null || replacements.Count != _files.Count)
@@ -120,7 +176,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         nameof(replacements)
                     );
                 }
-                updates.Add(entry.Key, value);
+                byte[] payload = copy ? (byte[])value.Clone() : value;
+                updates.Add(entry.Key, payload);
                 remaining -= value.Length;
             }
             if (updates.Count != _files.Count)

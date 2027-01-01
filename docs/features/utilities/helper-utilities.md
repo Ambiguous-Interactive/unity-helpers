@@ -1460,9 +1460,19 @@ await FileHelper.CopyFileAsync(
 
 ### Read text, lines and bytes
 
-`DurableFile` reads block the calling thread. Keep large reads off the frame loop. Each call
-reads one file of known length that fits in a byte array. A successful read returns `true`
-and a null error. The following calls give you a value you can keep. On failure they return
+Await `DurableFile.ReadAllTextAsync`, `ReadAllLinesAsync` or `ReadAllBytesOwnedAsync` to open,
+read and decode a file on a worker. Check `Succeeded` before using `Value`. On failure the result
+carries the exception in `Error`. Text and line reads use UTF-8 unless a byte order mark selects
+another encoding. The caller owns the returned value.
+
+The reads use [FileOperationQueue](#keep-every-file-operation-in-order) for the file path. Never block a queued
+operation on a later task for the same path. The optional cancellation token is checked before
+queueing and when the worker starts. A cancelled read reports `OperationCanceledException`.
+Web players and `SINGLE_THREADED` builds report `PlatformNotSupportedException` before opening
+the file. Await completion before shutdown.
+
+The synchronous calls below block the caller. All reads require a known length that fits in a
+byte array. A successful synchronous read returns `true` and a null error. On failure it returns
 `false`, a null value and the exception.
 
 | Call                                                                   | Result                                                |
@@ -1486,7 +1496,7 @@ decoder alone.
 Lines split at LF, CR or CRLF. A final line ending adds no extra line. An empty file gives an
 empty string or an empty array.
 
-Use `IsMissing` after a failed read. It recognizes `FileNotFoundException` and
+On a worker, use `IsMissing` after a failed read. It recognizes `FileNotFoundException` and
 `DirectoryNotFoundException`. It also checks whether a directory currently occupies the file
 path. A locked or unreadable file needs separate handling. Keep the exception for diagnostics.
 Its message can contain file paths or decoding details. Show players a fixed message instead.
@@ -1494,19 +1504,21 @@ Its message can contain file paths or decoding details. Show players a fixed mes
 <!-- doc-sample: compiles -->
 
 ```csharp
-using System;
+using System.IO;
+using System.Threading.Tasks;
 using WallstopStudios.UnityHelpers.Core.Helper;
 
 public static class NotesPreview
 {
-    public static string GetStatus(string path)
+    public static async Task<string> GetStatusAsync(string path)
     {
-        if (DurableFile.TryReadAllLines(path, out string[] lines, out Exception error))
+        FileOperationResult<string[]> read = await DurableFile.ReadAllLinesAsync(path);
+        if (read.Succeeded)
         {
-            return $"{lines.Length} saved lines";
+            return $"{read.Value.Length} saved lines";
         }
 
-        return DurableFile.IsMissing(path, error)
+        return read.Error is FileNotFoundException or DirectoryNotFoundException
             ? "No saved notes"
             : "Could not read saved notes";
     }
