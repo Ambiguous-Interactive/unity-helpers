@@ -17,6 +17,7 @@ Static helper classes and utilities that solve common programming problems witho
 - [Threading](#threading): Main thread dispatcher, single-threaded pool teardown
 - [Path & File Helpers](#path--file-helpers): Path resolution, file operations
 - [Scene Helpers](#scene-helpers) for scene ownership, queries and loading
+- [Register player loop callbacks together](#register-player-loop-callbacks-together)
 - [Advanced Utilities](#advanced-utilities): `RestorableGlobal<T>`, `BitOps`, statistics, null checks, hashing, SHA-256, formatting
 - [Texture and Sprite Pixel Helpers](#texture-and-sprite-pixel-helpers): Rotation and sprite-region extraction
 - [Stopwatch Timestamps](#stopwatch-timestamps): Elapsed time and exact duration-to-counter conversions
@@ -2156,6 +2157,84 @@ disposal of copies still runs each action once, but ordering across threads is u
 The scope itself does not allocate after its lease slots have warmed up. Reuse noncapturing delegates
 when an allocation-free call site matters; a capturing lambda can allocate when it creates its
 delegate.
+
+---
+
+### Register player loop callbacks together
+
+Use `PlayerLoopRegistration` when a callback would be unsafe or useless without its partner.
+This sampler times the interval from just before `TimeUpdate` until just before
+`PostLateUpdate.FinishFrameRendering`. If the current loop lacks either step, sampling stays
+off and normal rendering continues.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System.Diagnostics;
+using UnityEngine;
+using UnityEngine.PlayerLoop;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public sealed class FrameSampler : MonoBehaviour
+{
+    public long LastIntervalTicks { get; private set; }
+
+    private PlayerLoopRegistration _registration;
+    private long _start;
+
+    private void OnEnable()
+    {
+        _registration?.Dispose();
+        LoopEntry begin = LoopEntry.Before<TimeUpdate, BeginSample>(StartSample);
+        LoopEntry end = LoopEntry.Before<PostLateUpdate.FinishFrameRendering, EndSample>(FinishSample);
+        if (PlayerLoopRegistration.TryInstall(out PlayerLoopRegistration current, begin, end))
+        {
+            _registration = current;
+            return;
+        }
+
+        enabled = false;
+    }
+
+    private void OnDisable()
+    {
+        _registration?.Dispose();
+    }
+
+    private void StartSample()
+    {
+        _start = Stopwatch.GetTimestamp();
+    }
+
+    private void FinishSample()
+    {
+        LastIntervalTicks = Stopwatch.GetTimestamp() - _start;
+    }
+
+    private readonly struct BeginSample { }
+
+    private readonly struct EndSample { }
+}
+```
+
+Use `LoopEntry.After<TimeUpdate, BeginSample>(StartSample)` to start after that step instead.
+Each anchor must identify exactly one child in the current loop. Choose an unused marker type
+for each callback. Empty requests, null callbacks, missing or ambiguous anchors and marker
+collisions make `TryInstall` return `false` with a null registration. Callbacks on the same side
+of one anchor run in the order you requested.
+
+Install and dispose on Unity's main thread. Call from `OnEnable` or later. The package
+must first identify the main thread. It does this at `SubsystemRegistration` in a player.
+The Editor can identify it earlier. A worker cannot install or release a registration.
+
+Installation and removal allocate. Dispatch adds one delegate call per entry and needs
+no per-frame allocation.
+
+Disposal leaves other owners' callbacks in place and is safe to repeat. If another package
+resets the loop, install again after the reset. The old handle can no longer remove a newer
+registration, even when it uses the same markers and callbacks. If Unity throws while removing
+a registration, its callbacks stop immediately. The package logs the exception. Keep the
+handle and call `Dispose` again to retry removal.
 
 ---
 
