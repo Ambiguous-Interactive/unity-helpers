@@ -1767,8 +1767,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             }
         }
 
-        [Test]
-        public void FailedGrowthLeavesEarlierUndoAndRedoIntact()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FailedGrowthLeavesEarlierUndoAndRedoIntact(bool importFlushesUndo)
         {
             string path = $"{Root}/failed-undo.png";
             TextureImporter importer = WriteCanvas(path, 65, 71, false);
@@ -1784,6 +1785,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 Undo.FlushUndoRecordObjects();
                 Undo.IncrementCurrentGroup();
                 LogAssert.Expect(LogType.Error, SpriteCanvasImportFailure.Arm(path, null));
+                SpriteCanvasImportFailure.FlushUndo = importFlushesUndo;
                 SpriteCanvasResult result = SpriteCanvasAPI.Grow(
                     new[] { path },
                     SpriteCanvasSize.Automatic,
