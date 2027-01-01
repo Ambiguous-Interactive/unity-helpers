@@ -229,7 +229,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             metadata.gameObject.SetActive(false);
             bool ranBeforeRestore = false;
             Material acquired = null;
-            early.OnNextEnable = () =>
+            early.onNextEnable = () =>
             {
                 ranBeforeRestore =
                     metadata.enabled
@@ -322,7 +322,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             bool ranBeforeRestore = false;
             Material exposed = null;
             Color visible = default;
-            early.OnNextEnable = () =>
+            early.onNextEnable = () =>
             {
                 ranBeforeRestore =
                     !metadata.TryGetMaterial(renderer, out _)
@@ -375,7 +375,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             bool sawPrior = false;
             Material temporary = null;
-            early.OnNextDisable = OverrideWhileHidden;
+            early.onNextDisable = OverrideWhileHidden;
             go.SetActive(false);
             Assert.That(sawPrior, Is.EqualTo(ownerFirst));
             Assert.That(temporary != null && temporary != source, Is.True);
@@ -445,7 +445,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             bool ranBeforeRestore = false;
             Material acquired = null;
-            early.OnNextEnable = () =>
+            early.onNextEnable = () =>
             {
                 ranBeforeRestore =
                     metadata.CurrentMaterial == temporary
@@ -495,7 +495,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Material acquired = null;
             int pending = 0;
             bool beforeAwake = false;
-            early.OnNextAwake = () =>
+            early.onNextAwake = () =>
             {
                 beforeAwake = go.activeInHierarchy && !metadata.Materials.Any();
                 acquired = metadata.PushMaterial(early, source);
@@ -524,6 +524,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 metadata = go.AddComponent<SpriteRendererMetadata>();
             }
             Assert.That(metadata.Materials, Is.Empty);
+            Assert.That(metadata.CurrentMaterial, Is.Null);
+            Assert.That(metadata.OriginalMaterial, Is.Null);
+            Assert.That(metadata.CurrentColor, Is.EqualTo(default(Color)));
+            Assert.That(metadata.OriginalColor, Is.EqualTo(default(Color)));
             go.SetActive(false);
             SpriteRenderer renderer = go.AddComponent<SpriteRenderer>();
             metadata.AssignSiblingComponents();
@@ -673,6 +677,151 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [UnityTest]
+        public IEnumerator UnownedLookupsDoNotReturnClaimsFromDestroyedOwners()
+        {
+            SpriteRendererMetadata metadata = CreateMetadata();
+            Material source = CreateMaterial();
+            GameObject go = NewGameObject();
+            Component lost = go.transform;
+            Material copy = metadata.PushMaterial(lost, source);
+            metadata.PushColor(lost, Color.red);
+            Object.Destroy(go); // UNH-SUPPRESS: Keep the wrapper after its owner is gone.
+            yield return null;
+
+            Assert.That(lost == null, Is.True);
+            Assert.That(metadata.TryGetColor(null, out _), Is.False);
+            Assert.That(metadata.TryGetMaterial(null, out _), Is.False);
+            Assert.That(metadata.TryGetColor(lost, out Color color), Is.True);
+            Assert.That(color, Is.EqualTo(Color.red));
+            Assert.That(metadata.TryGetMaterial(lost, out Material old), Is.True);
+            Assert.That(old, Is.SameAs(copy));
+
+            metadata.PushColor(null, Color.green);
+            Material current = metadata.PushMaterial(null, source);
+            Assert.That(metadata.TryGetColor(lost, out _), Is.False);
+            Assert.That(metadata.TryGetMaterial(lost, out _), Is.False);
+            Assert.That(metadata.TryGetColor(null, out color), Is.True);
+            Assert.That(color, Is.EqualTo(Color.green));
+            Assert.That(metadata.TryGetMaterial(null, out Material found), Is.True);
+            Assert.That(found, Is.SameAs(current));
+            yield return null;
+            Assert.That(copy == null && current != null && source != null, Is.True);
+        }
+
+#if UNITY_EDITOR
+        [UnityTest]
+        public IEnumerator ScriptReloadReleasesCopiesAndRecapturesTheOriginalSlots(
+            [Values] bool disableFirst
+        )
+        {
+            GameObject go = NewGameObject();
+            SpriteRenderer renderer = go.AddComponent<SpriteRenderer>();
+            renderer.color = Color.green;
+            Material source = CreateMaterial();
+            renderer.sharedMaterial = source;
+            SpriteRendererMetadata metadata = go.AddComponent<SpriteRendererMetadata>();
+            Material original = metadata.OriginalMaterial;
+            metadata.PushColor(go.transform, Color.red);
+            metadata.PushColor(renderer, Color.blue);
+            Material first = metadata.PushMaterial(go.transform, source);
+            Material second = metadata.PushMaterial(renderer, source);
+            if (disableFirst)
+            {
+                metadata.enabled = false;
+            }
+
+            metadata.ReleaseForEditorReload();
+            Assert.That(metadata.OriginalColor, Is.EqualTo(Color.green));
+            Assert.That(metadata.CurrentColor, Is.EqualTo(Color.green));
+            Assert.That(metadata.OriginalMaterial, Is.SameAs(source));
+            Assert.That(metadata.CurrentMaterial, Is.SameAs(source));
+            Assert.That(renderer.color, Is.EqualTo(Color.green));
+            Assert.That(renderer.sharedMaterial, Is.SameAs(source));
+            metadata.enabled = false;
+            metadata.enabled = true;
+            Assert.That(metadata.OriginalColor, Is.EqualTo(Color.green));
+            Assert.That(metadata.OriginalMaterial != null, Is.True);
+            metadata.PushColor(renderer, Color.yellow);
+            metadata.PushMaterial(renderer, source);
+            metadata.PopColor(renderer);
+            metadata.PopMaterial(renderer);
+            Assert.That(renderer.color, Is.EqualTo(Color.green));
+            Assert.That(renderer.sharedMaterial, Is.SameAs(metadata.OriginalMaterial));
+            yield return null;
+            Assert.That(original == null && first == null && second == null, Is.True);
+            Assert.That(metadata.OriginalMaterial != null && source != null, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator EarlyEnableCanReadAndPushTheCurrentMaterialAfterScriptReload()
+        {
+            GameObject go = NewGameObject();
+            SpriteRenderer renderer = go.AddComponent<SpriteRenderer>();
+            Material source = CreateMaterial();
+            renderer.sharedMaterial = source;
+            SpriteMetadataEarlyOwner early = go.AddComponent<SpriteMetadataEarlyOwner>();
+            SpriteRendererMetadata metadata = go.AddComponent<SpriteRendererMetadata>();
+            go.SetActive(false);
+            metadata.ReleaseForEditorReload();
+
+            Material observed = null;
+            Material acquired = null;
+            early.onNextEnable = () =>
+            {
+                observed = metadata.CurrentMaterial;
+                acquired = metadata.PushMaterial(early, observed);
+            };
+            go.SetActive(true);
+            Assert.That(observed, Is.SameAs(source));
+            Assert.That(acquired != null && acquired != source, Is.True);
+            Assert.That(renderer.sharedMaterial, Is.SameAs(acquired));
+            metadata.PopMaterial(early);
+            Assert.That(renderer.sharedMaterial, Is.SameAs(metadata.OriginalMaterial));
+            yield return null;
+            Assert.That(acquired == null && source != null, Is.True);
+        }
+
+        [UnityTest]
+        public IEnumerator EditorResetReleasesPendingCopiesAndAllowsRecapture()
+        {
+            GameObject go = NewGameObject();
+            go.SetActive(false);
+            SpriteRenderer renderer = go.AddComponent<SpriteRenderer>();
+            renderer.color = Color.green;
+            Material source = CreateMaterial();
+            renderer.sharedMaterial = source;
+            SpriteRendererMetadata metadata = go.AddComponent<SpriteRendererMetadata>();
+            metadata.PushColor(renderer, Color.red, force: true);
+            Material original = metadata.OriginalMaterial;
+            Material temporary = metadata.PushMaterial(renderer, source, force: true);
+            Assert.That(
+                SpriteRendererMetadata.TryGetPendingOwner(go, out SpriteRendererMetadata pending),
+                Is.True
+            );
+            Assert.That(pending, Is.SameAs(metadata));
+
+            SpriteRendererMetadata.ReleasePendingHosts();
+            SpriteRendererMetadata.ReleasePendingHosts();
+            Assert.That(SpriteRendererMetadata.TryGetPendingOwner(go, out _), Is.False);
+            Assert.That(PendingChecksFor(metadata), Is.Zero);
+            Assert.That(renderer.color, Is.EqualTo(Color.green));
+            Assert.That(renderer.sharedMaterial, Is.SameAs(source));
+
+            renderer.color = Color.blue;
+            metadata.PushColor(renderer, Color.red, force: true);
+            Assert.That(SpriteRendererMetadata.TryGetPendingOwner(go, out _), Is.True);
+            go.SetActive(true);
+            Assert.That(SpriteRendererMetadata.TryGetPendingOwner(go, out _), Is.False);
+            Assert.That(PendingChecksFor(metadata), Is.Zero);
+            Assert.That(renderer.color, Is.EqualTo(Color.blue));
+            Assert.That(renderer.sharedMaterial, Is.SameAs(metadata.OriginalMaterial));
+            yield return null;
+            Assert.That(original == null && temporary == null && source != null, Is.True);
+            Assert.That(metadata.OriginalMaterial != null, Is.True);
+        }
+#endif
+
+        [UnityTest]
         public IEnumerator DiscardingAnInactiveSpriteBeforeAwakeReleasesOwnedCopies()
         {
             GameObject go = NewGameObject();
@@ -693,6 +842,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             yield return null;
             yield return null;
             Assert.That(metadata == null, Is.True);
+            Assert.That(SpriteRendererMetadata.TryGetPendingOwner(go, out _), Is.False);
             Assert.That(PendingChecksFor(metadata), Is.Zero);
             Assert.That(original == null && temporary == null, Is.True);
             Assert.That(source != null, Is.True);
@@ -731,6 +881,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 Assert.That(temporary != null, Is.True);
                 Assert.That(renderer.sharedMaterial, Is.SameAs(temporary));
                 Assert.That(discarded.OriginalColor, Is.EqualTo(Color.green));
+                Assert.That(
+                    SpriteRendererMetadata.TryGetPendingOwner(go, out SpriteRendererMetadata owner),
+                    Is.True
+                );
+                Assert.That(owner, Is.SameAs(discarded));
                 Object.DestroyImmediate(discarded); // UNH-SUPPRESS: Replace before the next cleanup poll.
                 Assert.That(discarded == null, Is.True);
             }
@@ -741,6 +896,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 replacement.PushBackColor(renderer, Color.blue, force: true);
             }
             go.SetActive(true);
+            Assert.That(SpriteRendererMetadata.TryGetPendingOwner(go, out _), Is.False);
             Assert.That(replacement.OriginalColor, Is.EqualTo(Color.green));
             Assert.That(replacement.OriginalMaterial, Is.Not.SameAs(temporary));
             Material acquired = replacement.PushMaterial(renderer, other);
@@ -1378,6 +1534,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             );
         }
 
+#if UNITY_EDITOR
+        [UnityTest]
+        public IEnumerator DisablingBeforeEnableAfterScriptReloadSuspendsEarlyClaims(
+            [Values] bool forceAfterDisable,
+            [Values] bool ownerExpires
+        )
+        {
+            return DisableDuringActivation(
+                fromAwake: false,
+                reused: true,
+                forceAfterDisable,
+                ownerExpires,
+                afterReload: true
+            );
+        }
+#endif
+
         [UnityTest]
         public IEnumerator ResumingBeforeMaintenanceDiscardsExpiredClaims(
             [Values] bool queued,
@@ -1399,7 +1572,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Material expectedMaterial = metadata.CurrentMaterial;
             Material acquired = null;
             go.SetActive(false);
-            early.OnNextEnable = () =>
+            early.onNextEnable = () =>
             {
                 if (queued)
                 {
@@ -1448,7 +1621,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 retained = metadata.PushMaterial(go.transform, source);
             }
             go.SetActive(false);
-            early.OnNextEnable = () =>
+            early.onNextEnable = () =>
             {
                 metadata.PushColor(early, Color.red);
                 acquired = metadata.PushMaterial(early, source);
@@ -1525,7 +1698,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             SpriteMetadataEarlyOwner early = go.AddComponent<SpriteMetadataEarlyOwner>();
             Material source = CreateMaterial();
             Material acquired = null;
-            early.OnNextEnable = () =>
+            early.onNextEnable = () =>
             {
                 metadata.PushColor(early, Color.red);
                 acquired = metadata.PushMaterial(early, source);
@@ -1561,7 +1734,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Color original = metadata.OriginalColor;
 
             go.SetActive(false);
-            early.OnNextEnable = () =>
+            early.onNextEnable = () =>
             {
                 metadata.PushColor(early, Color.red);
                 acquired = metadata.PushMaterial(early, source);
@@ -1626,7 +1799,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             bool fromAwake,
             bool reused,
             bool forceAfterDisable,
-            bool ownerExpires
+            bool ownerExpires,
+            bool afterReload = false
         )
         {
             GameObject go = NewGameObject();
@@ -1640,6 +1814,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 go.SetActive(true);
                 metadata.PushColor(renderer, Color.green);
                 go.SetActive(false);
+#if UNITY_EDITOR
+                if (afterReload)
+                {
+                    metadata.ReleaseForEditorReload();
+                }
+#endif
             }
 
             Material source = CreateMaterial();
@@ -1649,11 +1829,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             bool applied = false;
             if (fromAwake)
             {
-                early.OnNextAwake = ClaimAndDisable;
+                early.onNextAwake = ClaimAndDisable;
             }
             else
             {
-                early.OnNextEnable = ClaimAndDisable;
+                early.onNextEnable = ClaimAndDisable;
             }
             go.SetActive(true);
             Assert.That(beforeEnable && applied, Is.True);
@@ -1677,7 +1857,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             }
 
             metadata.enabled = true;
-            Color underneath = reused ? Color.green : Color.white;
+            Color underneath = reused && !afterReload ? Color.green : Color.white;
             Assert.That(renderer.color, Is.EqualTo(ownerExpires ? underneath : Color.red));
             Assert.That(
                 renderer.sharedMaterial,

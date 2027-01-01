@@ -29,6 +29,55 @@ namespace WallstopStudios.UnityHelpers.Utils
             _instance = owner.AddComponent<PoolMaintenanceRunner>();
         }
 
+        internal static void RequestPendingChecks()
+        {
+            if (OnBeforeMaintenance == null || _instance != null || !Application.isPlaying)
+            {
+                return;
+            }
+
+            // Defer creation until destruction has finished and recheck for a cancelled watch.
+#if UNITY_EDITOR
+            // A script reload during play can discard the captured Unity context.
+            UnityEditor.EditorApplication.delayCall -= ResumePendingChecks;
+            UnityEditor.EditorApplication.delayCall += ResumePendingChecks;
+#endif
+            Core.Helper.UnityMainThreadGuard.RunOnMainThread(ResumePendingChecks);
+        }
+
+        private static void ResumePendingChecks()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.delayCall -= ResumePendingChecks;
+#endif
+            if (
+                OnBeforeMaintenance != null
+                && Application.isPlaying
+                && !RuntimeSingletonRegistry.IsApplicationQuitting
+            )
+            {
+                Initialize();
+            }
+        }
+
+        private void OnEnable()
+        {
+            // Script reload can clear the static reference while the runner survives.
+            if (_instance == null)
+            {
+                _instance = this;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (ReferenceEquals(_instance, this))
+            {
+                _instance = null;
+                RequestPendingChecks();
+            }
+        }
+
         private void Update()
         {
             OnBeforeMaintenance?.Invoke();

@@ -9,28 +9,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     [DefaultExecutionOrder(-1)]
     public sealed class SpriteMetadataEarlyOwner : MonoBehaviour
     {
-        internal Action OnNextAwake;
-        internal Action OnNextEnable;
-        internal Action OnNextDisable;
+        internal Action onNextAwake;
+        internal Action onNextEnable;
+        internal Action onNextDisable;
 
         private void Awake()
         {
-            Action callback = OnNextAwake;
-            OnNextAwake = null;
+            Action callback = onNextAwake;
+            onNextAwake = null;
             callback?.Invoke();
         }
 
         private void OnEnable()
         {
-            Action callback = OnNextEnable;
-            OnNextEnable = null;
+            Action callback = onNextEnable;
+            onNextEnable = null;
             callback?.Invoke();
         }
 
         private void OnDisable()
         {
-            Action callback = OnNextDisable;
-            OnNextDisable = null;
+            Action callback = onNextDisable;
+            onNextDisable = null;
             callback?.Invoke();
         }
     }

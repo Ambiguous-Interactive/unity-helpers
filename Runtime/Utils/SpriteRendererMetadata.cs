@@ -19,13 +19,23 @@ namespace WallstopStudios.UnityHelpers.Utils
     {
         private static Dictionary<GameObject, SpriteRendererMetadata> _pendingByHost;
 
-        public Color OriginalColor => _colorStack[0].color;
+#if UNITY_EDITOR
+        private static bool _reloadingScripts;
+#endif
 
-        public Color CurrentColor => _colorStack[ActiveColorCount - 1].color;
+        // A sibling can read the original values before our first enable after a script reload.
+        public Color OriginalColor => _colorStack.Count != 0 ? _colorStack[0].color : RendererColor;
 
-        public Material OriginalMaterial => _materialStack[0].material;
+        public Color CurrentColor =>
+            ActiveColorCount != 0 ? _colorStack[ActiveColorCount - 1].color : RendererColor;
 
-        public Material CurrentMaterial => _materialStack[ActiveMaterialCount - 1].material;
+        public Material OriginalMaterial =>
+            _materialStack.Count != 0 ? _materialStack[0].material : RendererMaterial;
+
+        public Material CurrentMaterial =>
+            ActiveMaterialCount != 0
+                ? _materialStack[ActiveMaterialCount - 1].material
+                : RendererMaterial;
 
         public IEnumerable<Material> Materials
         {
@@ -49,6 +59,10 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
         }
 
+        private Color RendererColor => _spriteRenderer != null ? _spriteRenderer.color : default;
+        private Material RendererMaterial =>
+            _spriteRenderer != null ? _spriteRenderer.sharedMaterial : null;
+
         private bool Enabled => enabled && gameObject.activeInHierarchy;
 
         private int ActiveColorCount => _colorStack.Count - _suspendedColors;
@@ -67,12 +81,100 @@ namespace WallstopStudios.UnityHelpers.Utils
         private (GameObject host, LinkedListNode<Action> check) _pendingCleanup;
 
         private bool _receivedAwake;
+
+        [NonSerialized]
         private bool _resolvingRenderer;
 
-        // Suspended claims follow the original and temporary forced claims in each list.
+        /*
+            Suspended claims follow the original and temporary forced claims in each list.
+            Their offsets must reset with the readonly stacks on script reload.
+        */
+        [NonSerialized]
         private bool _suspended;
+
+        [NonSerialized]
         private int _suspendedColors;
+
+        [NonSerialized]
         private int _suspendedMaterials;
+
+        internal static bool TryGetPendingOwner(GameObject host, out SpriteRendererMetadata owner)
+        {
+            owner = null;
+            return _pendingByHost != null && _pendingByHost.TryGetValue(host, out owner);
+        }
+
+#if UNITY_EDITOR
+        internal static void ReleasePendingHosts()
+        {
+            Dictionary<GameObject, SpriteRendererMetadata> pending = _pendingByHost;
+            if (pending == null)
+            {
+                return;
+            }
+
+            // Detach first so each release can unlink its check without modifying this collection.
+            ClearPendingIndex();
+            foreach (SpriteRendererMetadata owner in pending.Values)
+            {
+                owner.ReleaseForEditorReload();
+            }
+        }
+
+        [UnityEditor.InitializeOnLoadMethod]
+        private static void RegisterForScriptReload()
+        {
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= BeforeScriptReload;
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += BeforeScriptReload;
+        }
+
+        private static void BeforeScriptReload()
+        {
+            // Later callbacks must not recreate copies. The new domain resets this flag.
+            _reloadingScripts = true;
+
+            // Pending wrappers can outlive their native object and disappear from Unity searches.
+            ReleasePendingHosts();
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            // Search only on reload. Avoid holding every sprite in another static collection.
+            foreach (
+                SpriteRendererMetadata owner in Resources.FindObjectsOfTypeAll<SpriteRendererMetadata>()
+            )
+            {
+                if (
+                    owner != null
+                    && owner._materialStack.Count != 0
+                    && Application.IsPlaying(owner)
+                )
+                {
+                    owner.ReleaseForEditorReload();
+                }
+            }
+        }
+
+        private static void OnPlayModeChanged(UnityEditor.PlayModeStateChange state)
+        {
+            if (
+                state == UnityEditor.PlayModeStateChange.ExitingPlayMode
+                || state == UnityEditor.PlayModeStateChange.EnteredEditMode
+            )
+            {
+                ReleasePendingHosts();
+            }
+        }
+#endif
+
+        private static void ClearPendingIndex()
+        {
+            _pendingByHost = null;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+#endif
+        }
 
         private static bool IsMaterialInStack(
             List<(Component component, Material material)> stack,
@@ -101,7 +203,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             for (int i = count - 1; 1 <= i; --i)
             {
                 Component owner = stack[i].component;
-                if (owner == component || owner == null)
+                // Identity selects a claim. Unity's null check also retires destroyed owners.
+                if (ReferenceEquals(owner, component) || owner == null)
                 {
                     if (active <= i)
                     {
@@ -158,7 +261,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             for (int i = 0, count = ActiveColorCount; i < count; ++i)
             {
                 (Component component, Color color) entry = _colorStack[i];
-                if (entry.component == component)
+                if (ReferenceEquals(entry.component, component))
                 {
                     color = entry.color;
                     return true;
@@ -273,7 +376,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             for (int i = 0, count = ActiveMaterialCount; i < count; ++i)
             {
                 (Component component, Material material) entry = _materialStack[i];
-                if (entry.component == component)
+                if (ReferenceEquals(entry.component, component))
                 {
                     material = entry.material;
                     return true;
@@ -283,6 +386,20 @@ namespace WallstopStudios.UnityHelpers.Utils
             material = default;
             return false;
         }
+
+#if UNITY_EDITOR
+        internal void ReleaseForEditorReload()
+        {
+            ReleaseResources();
+            // A never-active object may survive when scene and domain reload are disabled.
+            _colorStack.Clear();
+            _materialStack.Clear();
+            _originalSharedMaterial = null;
+            _suspendedColors = 0;
+            _suspendedMaterials = 0;
+            _suspended = false;
+        }
+#endif
 
         private void ApplyCurrentMaterial()
         {
@@ -337,6 +454,12 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private bool PreparePush(Component component, bool force)
         {
+#if UNITY_EDITOR
+            if (_reloadingScripts)
+            {
+                return false;
+            }
+#endif
             if (component == this || (!force && !Enabled))
             {
                 return false;
@@ -369,11 +492,22 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 WatchUntilAwake();
             }
+            else if (_receivedAwake && !_suspended)
+            {
+                // A sibling can interrupt the first enable after a script reload.
+                WatchPendingActivation();
+            }
             return true;
         }
 
         private bool TryCaptureOriginal()
         {
+#if UNITY_EDITOR
+            if (_reloadingScripts)
+            {
+                return false;
+            }
+#endif
             if (_spriteRenderer == null && !TryGetComponent(out _spriteRenderer))
             {
                 if (!TryResolveMissingRenderer())
@@ -428,6 +562,18 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private void OnEnable()
         {
+#if UNITY_EDITOR
+            // Unity calls OnEnable without another Awake after a script reload.
+            if (
+                _receivedAwake
+                && _materialStack.Count == 0
+                && _spriteRenderer != null
+                && Application.isPlaying
+            )
+            {
+                TryCaptureOriginal();
+            }
+#endif
             if (_pendingCleanup.check?.List != null)
             {
                 CancelPendingCleanup();
@@ -546,9 +692,16 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private void WatchUntilAwake()
         {
-            _pendingByHost ??= new Dictionary<GameObject, SpriteRendererMetadata>(
-                ReferenceIdentityComparer<GameObject>.Instance
-            );
+            if (_pendingByHost == null)
+            {
+                _pendingByHost = new Dictionary<GameObject, SpriteRendererMetadata>(
+                    ReferenceIdentityComparer<GameObject>.Instance
+                );
+#if UNITY_EDITOR
+                UnityEditor.EditorApplication.playModeStateChanged += OnPlayModeChanged;
+#endif
+            }
+
             // The renderer may be replaced before Awake, but the component's host is stable.
             GameObject host = gameObject;
             _pendingByHost[host] = this;
@@ -587,15 +740,14 @@ namespace WallstopStudios.UnityHelpers.Utils
             _pendingCleanup.host = null;
             if (
                 !ReferenceEquals(host, null)
-                && _pendingByHost != null
-                && _pendingByHost.TryGetValue(host, out SpriteRendererMetadata owner)
+                && TryGetPendingOwner(host, out SpriteRendererMetadata owner)
                 && ReferenceEquals(owner, this)
             )
             {
                 _pendingByHost.Remove(host);
                 if (_pendingByHost.Count == 0)
                 {
-                    _pendingByHost = null;
+                    ClearPendingIndex();
                 }
             }
         }

@@ -630,6 +630,10 @@ Material currentMat = metadata.CurrentMaterial;
 
 - Add the `SpriteRenderer` first. The metadata records the original color and material in `Awake()` or on the first accepted push, whichever comes first. Read the original values after that point.
 - Pushing again for the same owner replaces its previous claim.
+- `TryGetColor` and `TryGetMaterial` look up the exact owner reference. Passing `null` finds only an unowned claim, even when a destroyed owner still has a claim.
+- The editor releases pending pre-activation effects when play ends. Loading another scene keeps live claims on persistent sprites.
+- Reloading scripts clears the runtime stacks and releases their material copies. Once cleanup starts, pushes are ignored until the new scripts load. Reapply effects after the reload.
+- With empty stacks, the original and current properties read the assigned renderer's color and shared material without creating copies. If no renderer is assigned, they return the default color and a null material.
 - A forced push while disabled lasts until you enable the metadata again. This includes forced pushes before `Awake` and from another component's `OnDisable` as the sprite deactivates.
 - If you discard a sprite before its first activation, a later cleanup pass releases the material copies. A replacement metadata component on the same GameObject restores the original values before recording its own.
 - A push from another component's `OnEnable` takes effect immediately when the metadata is active, even if its own `OnEnable` has yet to run. You can pass `metadata.CurrentMaterial` directly to `PushMaterial` or `PushBackMaterial` to keep a temporary copy for the new owner.
