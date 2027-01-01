@@ -322,7 +322,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             byte[] payload = { 1, 2, 3 };
             using (FileStream stream = DurableFile.OpenStagingStream(staged, useAsync: false))
             {
-                Assert.AreEqual(staged, stream.Name);
+                Assert.AreEqual(Path.GetFullPath(staged), stream.Name);
                 stream.Write(payload, 0, payload.Length);
                 if (
                     NativePlatform.IsOSPlatform(OSPlatform.Linux)
