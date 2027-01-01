@@ -53,6 +53,63 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
+        public void IncompleteSaveDoesNotReturnTheFirstRecord()
+        {
+            byte[] first = { 1, 2, 3, 4 };
+            byte[] both = { 1, 2, 3, 4, 5, 6 };
+            string encoded = Ascii85.Encode(both);
+            string complete = Ascii85.Encode(first);
+            string unfinished = encoded.Substring(0, complete.Length + 1);
+
+            Assert.IsFalse(Ascii85.TryDecode(unfinished, out byte[] partial));
+            CollectionAssert.IsEmpty(partial);
+            CollectionAssert.IsEmpty(Ascii85.Decode(unfinished));
+            CollectionAssert.AreEqual(first, Ascii85.Decode(complete));
+            CollectionAssert.AreEqual(both, Ascii85.Decode(encoded));
+        }
+
+        [TestCase("!", TestName = "Ascii85.SingleDigit")]
+        [TestCase("z!", TestName = "Ascii85.DigitAfterZero")]
+        [TestCase("!!z!!!!", TestName = "Ascii85.DanglingDigitAfterExpandedZero")]
+        [TestCase("!!!!! !!", TestName = "Ascii85.SpaceInsideData")]
+        [TestCase("z!v", TestName = "Ascii85.AboveLastDigit")]
+        [TestCase("!\u0100", TestName = "Ascii85.NonAsciiDigit")]
+        [TestCase("s8W-\"", TestName = "Ascii85.FirstValueAboveUInt32")]
+        [TestCase("z!!!!!uuuuu", TestName = "Ascii85.OverflowAfterValidGroups")]
+        [TestCase("uu", TestName = "Ascii85.OverflowInShortGroup")]
+        public void InvalidTextReturnsNoBytes(string text)
+        {
+            Assert.IsFalse(Ascii85.TryDecode(text, out byte[] result));
+            CollectionAssert.IsEmpty(result);
+            CollectionAssert.IsEmpty(Ascii85.Decode(text));
+        }
+
+        [TestCase("rr", 1)]
+        [TestCase("s8N", 2)]
+        [TestCase("s8W*", 3)]
+        [TestCase("s8W-!", 4)]
+        public void MaximumBytesRoundTripAtEveryGroupLength(string encoded, int length)
+        {
+            byte[] expected = new byte[length];
+            Array.Fill(expected, byte.MaxValue);
+
+            Assert.AreEqual(encoded, Ascii85.Encode(expected));
+            Assert.IsTrue(Ascii85.TryDecode(encoded, out byte[] decoded));
+            CollectionAssert.AreEqual(expected, decoded);
+            CollectionAssert.AreEqual(expected, Ascii85.Decode(encoded));
+        }
+
+        [TestCase(null, TestName = "Ascii85.Null")]
+        [TestCase("", TestName = "Ascii85.Empty")]
+        [TestCase(" \t\n", TestName = "Ascii85.Blank")]
+        public void BlankTextSucceedsWithNoBytes(string text)
+        {
+            Assert.IsTrue(Ascii85.TryDecode(text, out byte[] decoded));
+            CollectionAssert.IsEmpty(decoded);
+            CollectionAssert.IsEmpty(Ascii85.Decode(text));
+        }
+
+        [Test]
         public void DecodeHandlesExpandedZ()
         {
             byte[] decoded = Ascii85.Decode("!!!!!");

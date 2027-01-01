@@ -331,12 +331,6 @@
     "reason": "Tag keys are exact strings; whitespace-only keys are valid distinct tags by contract."
   },
   {
-    "path": "Runtime/Utils/Ascii85.cs",
-    "sites": ["encoded"],
-    "category": "payload",
-    "reason": "Encoded text is opaque payload and is decoded verbatim."
-  },
-  {
     "path": "Runtime/Utils/SceneCanonicalizer.Automatic.cs",
     "sites": ["stored"],
     "category": "serialized",

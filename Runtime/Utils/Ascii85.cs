@@ -87,7 +87,12 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// Decodes Ascii85 <paramref name="encoded"/> text back into its binary representation.
         /// </summary>
         /// <param name="encoded">Ascii85 encoded text. Blank strings yield an empty byte array.</param>
-        /// <returns>The decoded byte array. Returns an empty array when the input is null or empty, or cannot be decoded.</returns>
+        /// <returns>The decoded bytes, or an empty array for blank or invalid text.</returns>
+        /// <remarks>
+        /// Use <see cref="TryDecode"/> to distinguish invalid input from an empty payload.
+        /// A shorter string can still encode valid bytes. Check the expected length or record
+        /// fields before replacing a save.
+        /// </remarks>
         public static byte[] Decode(string encoded)
         {
             if (!TryDecode(encoded, out byte[] decoded))
@@ -98,40 +103,59 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>
-        /// Attempts to decode Ascii85 <paramref name="encoded"/> text back into its binary
-        /// representation without throwing for oversized or malformed lengths.
+        /// Decodes all of the supplied Ascii85 text or returns no bytes.
         /// </summary>
         /// <param name="encoded">Ascii85 encoded text. Blank strings succeed with an empty byte array.</param>
-        /// <param name="decoded">
-        /// The decoded byte array, or an empty array when the input is null, empty, or exceeds the
-        /// supported decoded length.
-        /// </param>
+        /// <param name="decoded">The decoded bytes, or an empty array on failure.</param>
         /// <returns>
-        /// <c>true</c> when the input is null, empty, or successfully decoded; <c>false</c> when
-        /// the expanded length exceeds <see cref="int.MaxValue"/>.
+        /// <c>false</c> for an invalid digit, a group larger than four bytes, a single
+        /// trailing digit, or an expanded length above <see cref="int.MaxValue"/>.
+        /// Null, blank and valid inputs return <c>true</c>.
         /// </returns>
+        /// <remarks>
+        /// Each <c>z</c> still expands to five zero digits, even across group boundaries.
+        /// Groups use digits from <c>!</c> through <c>u</c>. The last group can have two,
+        /// three or four digits to represent one, two or three bytes.
+        /// </remarks>
         public static bool TryDecode(string encoded, out byte[] decoded)
         {
-            if (string.IsNullOrEmpty(encoded))
+            if (string.IsNullOrWhiteSpace(encoded))
             {
                 decoded = Array.Empty<byte>();
                 return true;
             }
 
             int encodedLength = encoded.Length;
-            long expandedLength = 0;
+            long expandedLength = encodedLength;
             for (int i = 0; i < encodedLength; ++i)
             {
-                expandedLength += encoded[i] == 'z' ? 5 : 1;
+                char digit = encoded[i];
+                if (digit == 'z')
+                {
+                    expandedLength += 4;
+                }
+                else if (digit < '!' || 'u' < digit)
+                {
+                    decoded = Array.Empty<byte>();
+                    return false;
+                }
             }
             if (int.MaxValue < expandedLength)
             {
                 decoded = Array.Empty<byte>();
                 return false;
             }
+
             int logicalLength = (int)expandedLength;
-            int outputLength = logicalLength / 5 * 4;
             int remainder = logicalLength % 5;
+            if (remainder == 1)
+            {
+                // A single digit cannot encode a byte. Never return just the preceding groups.
+                decoded = Array.Empty<byte>();
+                return false;
+            }
+
+            int outputLength = logicalLength / 5 * 4;
             if (1 < remainder)
             {
                 outputLength += remainder - 1;
@@ -143,10 +167,9 @@ namespace WallstopStudios.UnityHelpers.Utils
             int outputIndex = 0;
             int index = 0;
             char[] chunk = EncodedCache.Value;
-            byte[] decodedBytes = ChunkCache.Value;
             while (index < logicalLength)
             {
-                Array.Fill(chunk, (char)117);
+                Array.Fill(chunk, 'u');
                 int chunkLen = 0;
 
                 for (int i = 0; i < 5 && index < logicalLength; ++i)
@@ -171,21 +194,23 @@ namespace WallstopStudios.UnityHelpers.Utils
                     ++index;
                 }
 
-                uint val = 0;
+                // Five base-85 digits can represent more than a 32-bit word.
+                ulong value = 0;
                 for (int i = 0; i < 5; ++i)
                 {
-                    val += (uint)(chunk[i] - '!') * Pow85[i];
+                    value += (ulong)(chunk[i] - '!') * Pow85[i];
                 }
-
-                decodedBytes[0] = (byte)(val >> 24);
-                decodedBytes[1] = (byte)(val >> 16);
-                decodedBytes[2] = (byte)(val >> 8);
-                decodedBytes[3] = (byte)val;
+                if (uint.MaxValue < value)
+                {
+                    decoded = Array.Empty<byte>();
+                    return false;
+                }
 
                 int bytesToWrite = chunkLen - 1;
                 for (int i = 0; i < bytesToWrite; ++i)
                 {
-                    result[outputIndex++] = decodedBytes[i];
+                    int shift = (3 - i) * 8;
+                    result[outputIndex++] = (byte)((value >> shift) & byte.MaxValue);
                 }
             }
             decoded = result;
