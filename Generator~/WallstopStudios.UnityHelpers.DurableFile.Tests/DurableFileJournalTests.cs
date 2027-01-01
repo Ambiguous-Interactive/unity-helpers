@@ -30,6 +30,8 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         private const string Write = "write";
         private const string Recover = "recover";
         private const string Limit = "limit";
+        private const string NestedAccess = "nested-access";
+        private const string LimitedExchange = "limited-exchange";
         private const string DifferentRoots = "different-roots";
         private const string Ready = "ready";
         private const string First = "first.save";
@@ -51,6 +53,10 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             if (string.Equals(operation, DifferentRoots, StringComparison.Ordinal))
             {
                 return OpenDistinctRoots(root);
+            }
+            if (operation is NestedAccess or LimitedExchange)
+            {
+                return ExchangeInWorker(root, operation);
             }
             int steps = int.Parse(checkpoint, CultureInfo.InvariantCulture);
             bool limit = string.Equals(operation, Limit, StringComparison.Ordinal);
@@ -89,6 +95,47 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 Console.Error.WriteLine(exception);
                 return Program.OwnershipRefused;
             }
+        }
+
+        private static int ExchangeInWorker(string root, string operation)
+        {
+            string[] names = { First, New };
+            if (!DurableFileSet.TryRead(root, names, 1024, out DurableFileSet snapshot, out _))
+            {
+                return 8;
+            }
+            Dictionary<string, byte[]> changes = Changes();
+            changes.Remove(Removed);
+            if (string.Equals(operation, LimitedExchange, StringComparison.Ordinal))
+            {
+                if (!Program.TrySetFileSizeLimit(64))
+                {
+                    return 9;
+                }
+                DurableFileSetOutcome outcome = snapshot.CompareExchange(
+                    root,
+                    changes,
+                    out Exception issue
+                );
+                return outcome == DurableFileSetOutcome.RolledBack && issue != null ? 0 : 10;
+            }
+            using DurableFileJournal owner = DurableFileJournal.Open(root);
+            owner.Complete();
+            if (
+                DurableFileSet.TryRead(root, names, 1024, out _, out Exception readProblem)
+                || readProblem is not IOException
+            )
+            {
+                return 11;
+            }
+            DurableFileSetOutcome result = snapshot.CompareExchange(
+                root,
+                changes,
+                out Exception writeProblem
+            );
+            return result == DurableFileSetOutcome.RecoveryRequired && writeProblem is IOException
+                ? 0
+                : 12;
         }
 
         private static int OpenDistinctRoots(string root)
@@ -290,6 +337,84 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             AssertSaveSet(committed: true);
             CrashAt(Recover, steps);
             RecoverAndAssert(committed: false);
+        }
+
+        [Test]
+        public void SnapshotOpensAfterWriterTermination([Range(0, 13)] int steps)
+        {
+            CrashAt(Write, steps);
+            AssertRecoveredSnapshot(CommitMarkerPublished <= steps);
+        }
+
+        [Test]
+        public void SnapshotOpensAfterRepeatedInterruption([Range(0, 7)] int steps)
+        {
+            CrashAt(Write, ReplacedCreatedAndDeleted);
+            CrashAt(Recover, steps);
+            AssertRecoveredSnapshot(committed: false);
+        }
+
+        [TestCase(NestedAccess)]
+        [TestCase(LimitedExchange)]
+        public void RejectedExchangeReleasesOwnershipAndKeepsOriginals(string operation)
+        {
+            if (
+                string.Equals(operation, LimitedExchange, StringComparison.Ordinal)
+                && (!OperatingSystem.IsLinux() || !Environment.Is64BitProcess)
+            )
+            {
+                Assert.Ignore("Requires the Linux 64-bit RLIMIT_FSIZE ABI.");
+            }
+            using Process worker = StartWorker(operation, 0);
+            try
+            {
+                Assert.IsTrue(worker.WaitForExit(TimeoutMilliseconds));
+                Assert.AreEqual(0, worker.ExitCode, worker.StandardError.ReadToEnd());
+            }
+            finally
+            {
+                KillAndReap(worker);
+            }
+            AssertRecoveredSnapshot(committed: false);
+        }
+
+        [Test]
+        public void PublicReadAndExchangeRefuseAnotherProcessDuringPartialPublication()
+        {
+            string[] names = { First, New };
+            Assert.IsTrue(
+                DurableFileSet.TryRead(_root, names, 1024, out DurableFileSet snapshot, out _)
+            );
+            using Process writer = StartWorker(Write, 5);
+            try
+            {
+                RequireCheckpoint(writer);
+                Assert.IsFalse(
+                    DurableFileSet.TryRead(
+                        _root,
+                        names,
+                        1024,
+                        out DurableFileSet pending,
+                        out Exception readProblem
+                    )
+                );
+                Assert.IsTrue(pending == null);
+                Assert.IsTrue(readProblem != null);
+                Dictionary<string, byte[]> changes = Changes();
+                changes.Remove(Removed);
+                Assert.AreEqual(
+                    DurableFileSetOutcome.RecoveryRequired,
+                    snapshot.CompareExchange(_root, changes, out Exception writeProblem)
+                );
+                Assert.IsTrue(writeProblem != null);
+                Assert.AreEqual(UpdatedFirst, Read(First));
+                Assert.IsTrue(Read(New) == null);
+            }
+            finally
+            {
+                KillAndReap(writer);
+            }
+            AssertRecoveredSnapshot(committed: false);
         }
 
         [Test]
@@ -1275,6 +1400,32 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
 
             RealFile.Delete(Path.Combine(_root, name));
             RecoverAndAssert(committed: false);
+        }
+
+        private void AssertRecoveredSnapshot(bool committed)
+        {
+            string[] names = { First, New, Removed };
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                bool success = DurableFileSet.TryRead(
+                    _root,
+                    names,
+                    1024,
+                    out DurableFileSet snapshot,
+                    out Exception error
+                );
+                Assert.IsTrue(success, error?.ToString());
+                AssertSaveSet(committed);
+                foreach (string name in names)
+                {
+                    Assert.IsTrue(snapshot.TryGetBytes(name, out byte[] bytes));
+                    Assert.AreEqual(
+                        Read(name),
+                        bytes == null ? null : Encoding.UTF8.GetString(bytes)
+                    );
+                }
+                AssertWorkspaceClean();
+            }
         }
 
         private void RecoverAndAssert(bool committed)

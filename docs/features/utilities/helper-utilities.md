@@ -1634,7 +1634,9 @@ that final check can still publish the complete new file. Appending records has 
 cancelled append may have written part of its new record.
 
 [Durable File Guarantees](./durable-file-guarantees.md) records the platform matrix and the failure
-model.
+model. If related files must agree after process interruption, review the
+[`DurableFileSet` participation rules](./durable-file-guarantees.md#recover-a-set-of-files)
+before adopting it for every reader and writer in the directory.
 
 **What it promises:**
 

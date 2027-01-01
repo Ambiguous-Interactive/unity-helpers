@@ -999,9 +999,10 @@ def test_windows_publication_formatting_and_file_sharing_keep_the_sdk_guard() ->
     assert journal == {
         **windows_command(
             'dotnet test "Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests" '
-            '-c Release --nologo --filter "FullyQualifiedName~DurableFileJournalTests|'
+            '-c Release --nologo --filter ("FullyQualifiedName~DurableFileJournalTests|'
+            'FullyQualifiedName~DurableFileSet|" + "'
             "FullyQualifiedName~DurableFileWindowsBackupTests|FullyQualifiedName~WindowsReplacementReturns|"
-            'FullyQualifiedName~CopyKeepsItsSnapshot"'
+            'FullyQualifiedName~CopyKeepsItsSnapshot")'
         ),
         "env": {"DOTNET_ROLL_FORWARD": "Major"},
     }

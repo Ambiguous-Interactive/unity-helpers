@@ -1,6 +1,6 @@
 # Durable File Guarantees
 
-This page defines what `DurableFile` promises and what it does not promise.
+Choose `DurableFile` for individual files and `DurableFileSet` for a set that must recover together.
 
 ## Contents
 
@@ -8,6 +8,7 @@ This page defines what `DurableFile` promises and what it does not promise.
 - [Definitions](./durable-file-guarantees.md#definitions)
 - [Current guarantees](./durable-file-guarantees.md#current-guarantees)
 - [Platform matrix](./durable-file-guarantees.md#platform-matrix)
+- [Recover a set of files](./durable-file-guarantees.md#recover-a-set-of-files)
 - [Odin migration backups](./durable-file-guarantees.md#odin-migration-backups)
 - [Failure model](./durable-file-guarantees.md#failure-model)
 
@@ -37,8 +38,9 @@ atomic or replace your save format.
 
 For a single file, a successful publication is atomic on supported local file systems, with optional
 directory-entry durability. A failed Windows restoration can leave the destination absent with only
-the named backup, so a failure is not an old-or-new atomic outcome. For several files, the current
-API provides ordered moves, not atomicity.
+the named backup, so a failure is not an old-or-new atomic outcome. The group move methods on `DurableFile` order the
+moves. To publish several related files together, use a
+[participating file set](./durable-file-guarantees.md#recover-a-set-of-files).
 
 ## Current guarantees
 
@@ -100,22 +102,152 @@ It does not provide:
 
 ## Platform matrix
 
+The first four capability columns describe `DurableFile`. The last column describes where
+callers can opt into [coordinated recovery](./durable-file-guarantees.md#recover-a-set-of-files)
+with `DurableFileSet`. Ordinary writes to several files remain independent.
+
 `Supported` means the behavior is verified on that platform and file system. `Best effort` means the
 API reports failure rather than claiming the guarantee, but the path is not verified on every
 runtime and file system. `Unqualified` means the path is untested.
 
-| Platform                                    | Single-file replace                                                                              | File-data barrier                                       | Directory barrier                                        | Cross-process lock              | Multi-file transaction |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | -------------------------------------------------------- | ------------------------------- | ---------------------- |
-| Windows Editor/Standalone (local NTFS/ReFS) | Supported, with backup and immediate contention reporting                                        | Supported                                               | Supported with `syncParentDirectory: true` on local NTFS | Supported on local file systems | Not provided           |
-| Linux Editor/Standalone (ext4/XFS/Btrfs)    | Supported; `File.Replace` for existing files, `renameat2(RENAME_NOREPLACE)` for exclusive create | Supported                                               | Supported with `syncParentDirectory: true`               | Supported on local file systems | Not provided           |
-| macOS Editor/Standalone (APFS/HFS+)         | Supported; `File.Replace` for existing files, `renamex_np(RENAME_EXCL)` for exclusive create     | Supported with a hardware flush where the volume allows | Unqualified; `syncParentDirectory` is unavailable        | Supported on local file systems | Not provided           |
-| Android (ext4/F2FS)                         | Best effort; Unix rename semantics                                                               | Best effort                                             | Unqualified                                              | Unqualified                     | Not provided           |
-| iOS (APFS)                                  | Best effort; Unix rename semantics                                                               | Best effort                                             | Unqualified                                              | Unqualified                     | Not provided           |
-| WebGL (browser file-system shim)            | Best effort; replacement may be unsupported                                                      | Best effort                                             | Unqualified                                              | Not applicable                  | Not provided           |
+| Platform                                    | Single-file replace                                                                                     | File-data barrier                                       | Directory barrier                                        | Cross-process lock              | File set recovery           |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- | -------------------------------------------------------- | ------------------------------- | --------------------------- |
+| Windows Editor/Standalone (local NTFS/ReFS) | Supported, with backup and immediate contention reporting                                               | Supported                                               | Supported with `syncParentDirectory: true` on local NTFS | Supported on local file systems | Fixed local NTFS            |
+| Linux Editor/Standalone (ext4/XFS/Btrfs)    | Supported with `File.Replace` for existing files and `renameat2(RENAME_NOREPLACE)` for exclusive create | Supported                                               | Supported with `syncParentDirectory: true`               | Supported on local file systems | Local storage only          |
+| macOS Editor/Standalone (APFS/HFS+)         | Supported with `File.Replace` for existing files and `renamex_np(RENAME_EXCL)` for exclusive create     | Supported with a hardware flush where the volume allows | Unqualified with `syncParentDirectory` unavailable       | Supported on local file systems | Local APFS on Apple Silicon |
+| Android (ext4/F2FS)                         | Best effort with Unix rename semantics                                                                  | Best effort                                             | Unqualified                                              | Unqualified                     | Not provided                |
+| iOS (APFS)                                  | Best effort with Unix rename semantics                                                                  | Best effort                                             | Unqualified                                              | Unqualified                     | Not provided                |
+| WebGL (browser file-system shim)            | Best effort where replacement is supported                                                              | Best effort                                             | Unqualified                                              | Not applicable                  | Not provided                |
 
 The matrix intentionally separates file-data and directory-entry durability. A successful
 `Flush(true)` does not prove that the directory entry survived a power loss. Only a platform and
 file system that honor both barriers can make that claim.
+
+## Recover a set of files
+
+Use `DurableFileSet` when several small files must agree after a process exits unexpectedly.
+Participating readers see the complete old set or the complete committed set. If recovery or a
+read fails, they get no snapshot. Existing files keep their names and byte formats.
+
+### Adopt the directory together
+
+1. Choose an existing, stable, writable directory with access restricted to the application.
+   Even without an interrupted update, the first `TryRead` can create the journal workspace
+   `.wallstop-durable-journal` and the lock file `.wallstop-durable-journal-lock`. Reserve both
+   names. Keep the directory and its parents in place. Make sure the process and directory
+   permissions protect new files, including staged copies. A replacement or rollback can
+   create a file with different permissions. Avoid this API when per-file permissions,
+   access control lists, ownership, timestamps or other metadata must survive. Make a backup
+   and check existing files before switching callers.
+   The first snapshot accepts existing bytes as they are, including any earlier inconsistencies.
+2. Move every reader and writer to this protocol. During recovery even a read can write files.
+   Opening a path directly can expose a partial update. Single-file helpers use separate locks.
+   Keep directory scans, older builds and other tools out until a successful recovery and all
+   participating operations have stopped. Enumerate only your own data names.
+3. Call `TryRead` once for the complete selection. Use that snapshot for every related read,
+   including later reads for the same decision. Validate the data before using it.
+4. Prepare every replacement before calling `CompareExchange`. Supply the original directory
+   and every selected name with the same spelling. A changed path, directory identity, file
+   presence or content can cause a conflict. Comparison uses content digests, so replacing a
+   file with identical bytes is indistinguishable from leaving it alone.
+5. Check the outcome and report any error, including a warning on a commit or a conflict.
+   Reopen through `TryRead` before making another decision. If the process stops without
+   a result, inspect a fresh snapshot before retrying.
+
+The following example gives the caller both previous values to validate before saving.
+`TryGetBytes` returns true for a selected name, with null for an absent file and an owned array
+for a present one. A zero-length array represents an empty file. An unselected name returns
+false. Mutating a returned array cannot change the snapshot.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using System.Collections.Generic;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public static class SettingsPair
+{
+    public static string Save(
+        string directory,
+        byte[] display,
+        byte[] controls,
+        Func<byte[], byte[], bool> approve
+    )
+    {
+        const string Display = "display.bin";
+        const string Controls = "controls.bin";
+        string[] names = { Display, Controls };
+        if (!DurableFileSet.TryRead(directory, names, 65536, out DurableFileSet files, out Exception error))
+        {
+            return $"Could not open settings. {error.Message}";
+        }
+
+        if (!files.TryGetBytes(Display, out byte[] oldDisplay)
+            || !files.TryGetBytes(Controls, out byte[] oldControls)
+            || !approve(oldDisplay, oldControls))
+        {
+            return "Update cancelled.";
+        }
+
+        Dictionary<string, byte[]> changes = new()
+        {
+            { Display, display },
+            { Controls, controls }
+        };
+        DurableFileSetOutcome outcome = files.CompareExchange(directory, changes, out error);
+        string message = outcome switch
+        {
+            DurableFileSetOutcome.Committed when error == null => "Saved.",
+            DurableFileSetOutcome.Committed => "Saved. Check the warning and reopen before continuing.",
+            DurableFileSetOutcome.Conflict => "Reopen and review the changed settings.",
+            DurableFileSetOutcome.Rejected => "Check the proposed update.",
+            DurableFileSetOutcome.RolledBack => "Original settings restored.",
+            _ => "Keep the directory intact and retry recovery."
+        };
+        return error == null ? message : $"{message} {error.Message}";
+    }
+}
+```
+
+### Interpret the outcome
+
+| Result             | What to do                                                                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Committed`        | The new set committed. Report any warning and reopen. Never repeat the update because of a warning.                                           |
+| `Conflict`         | This exchange published nothing. Read again and reconsider the change.                                                                        |
+| `Rejected`         | The exchange could not start. Correct the input before continuing.                                                                            |
+| `RolledBack`       | Recovery verified the original bytes and absences. Address the failure before proposing a new update.                                         |
+| `RecoveryRequired` | A lock, storage failure or damaged journal prevented a safe decision. Preserve the directory and retry `TryRead` after resolving the problem. |
+
+If flushing the directory fails after publication of the commit marker, recovery can verify
+the marker and all new file contents and return `Committed` with the error. A failure to remove
+staged files after detecting a stale snapshot can return `Conflict` with the error. Neither
+warning authorizes another write.
+
+If recovery finds conflicting data, keep the journal for inspection. Deleting it can discard
+the only copy of an original file. A later successful read can include another writer's update.
+
+### Limits and costs
+
+- Choose 1 to 64 distinct names of up to 96 ASCII characters each. Use letters, digits,
+  underscores, hyphens and single interior periods. Avoid device names such as `CON.txt`
+  and names differing only by case. Subdirectories and links are outside the contract.
+- `maximumBytes` bounds the sum of selected payload lengths per generation. The caller supplies
+  non-null arrays for every replacement. Omitted files and null values cause rejection.
+  Hold collections and arrays stable during each call. Allow memory for the snapshot, copies
+  returned by `TryGetBytes` and the copy of the proposed update.
+- Recovery can restore a larger previous generation before a smaller read limit rejects it.
+  Budget disk space for copies of both generations, the journal records and a temporary file
+  as large as the largest original. Repeated flushes and verification reads can be slow.
+  Schedule this synchronous work away from time-sensitive frames.
+- Cooperating threads serialize on directory identity. A nested call by the owning thread
+  fails. A competing process can receive an ownership error and must reopen later.
+- Use local Linux storage, a fixed NTFS drive on Windows or local APFS on Apple Silicon.
+  File and directory flushes must succeed. On Apple Silicon both require `F_FULLFSYNC`.
+  On Linux the caller must verify that storage is local. The helper does not detect network
+  mounts. Keep network volumes, Intel Mac, mobile and browser storage outside this protocol.
+  Physical power loss remains unverified.
 
 ## Odin migration backups
 
@@ -138,6 +270,9 @@ individual files or ordered moves.
 
 ## Failure model
 
+The following table covers `DurableFile`. For `DurableFileSet`, follow the
+[exchange outcomes](./durable-file-guarantees.md#interpret-the-outcome).
+
 | Boundary                                | Observed or possible state                                                                                                                | Reader behavior                                                                                                           | Recovery                                                                                   |
 | --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Before staging                          | Destination is unchanged                                                                                                                  | Old document                                                                                                              | Retry                                                                                      |
@@ -149,8 +284,7 @@ individual files or ordered moves.
 | During a recovery group move            | A caught failure restores every file or lists those left at recovery names in `DisplacedPaths`; a crash has no automatic recovery         | Mixed group after a crash                                                                                                 | Open nothing while `DisplacedPaths` has entries; a crash needs caller reconciliation       |
 | Browser quota or persistence failure    | Publication may fail after the stage is written                                                                                           | Old document or a reported failure                                                                                        | Report failure; do not claim durability                                                    |
 
-The supported failure model is fail-closed: an operation that cannot establish the promised state
-returns `false` or an exception object and keeps the previous destination where possible. A Windows
-replacement failure can name a retained backup; a staging cleanup failure can leave a sibling stage
-without a path in the returned error. A caller must treat a failed multi-file operation as a
-reconciliation problem, not as an automatic rollback.
+A `DurableFile` operation that cannot establish the promised state returns `false` or an exception
+object and keeps the previous destination where possible. A Windows replacement failure can name
+a retained backup. A staging cleanup failure can leave a sibling stage without a path in the
+returned error. Reconcile all paths after a failed group move.

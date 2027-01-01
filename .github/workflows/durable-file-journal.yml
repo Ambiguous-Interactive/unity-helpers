@@ -6,6 +6,7 @@ on:
       - .github/workflows/durable-file-journal.yml
       - Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests/**
       - Runtime/Core/Helper/DurableFile*.cs
+      - Tests/Runtime/Helper/DurableFileSetTests.cs
       - Runtime/Core/Helper/Sha256Digest.cs
 
 permissions:
@@ -49,7 +50,7 @@ jobs:
           hdiutil attach -nobrowse -noverify -mountpoint "$WALLSTOP_JOURNAL_TEST_VOLUME" "$scratch/test.sparseimage"
           trap 'hdiutil detach "$WALLSTOP_JOURNAL_TEST_VOLUME" && rm -f "$scratch/test.sparseimage"' EXIT
           dotnet test 'Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests' \
-            -c Release --nologo --filter FullyQualifiedName~DurableFileJournalTests \
+            -c Release --nologo --filter 'FullyQualifiedName~DurableFileJournalTests|FullyQualifiedName~DurableFileSet' \
             --logger 'console;verbosity=normal' --logger "trx;LogFileName=$RUNNER_TEMP/journal.trx"
           hdiutil detach "$WALLSTOP_JOURNAL_TEST_VOLUME"
           trap - EXIT
@@ -68,6 +69,15 @@ jobs:
             MacJournalLeavesPublicDirectorySynchronizationUnavailable = 1
             MacJournalCannotDowngradeTheHardwareBarrier = 5
             FullApfsImagePreservesOriginalsAcrossRetry = 2
+            SnapshotOpensAfterWriterTermination = 14
+            SnapshotOpensAfterRepeatedInterruption = 8
+            ConditionalReplacementPreservesOldSnapshotsAndUnrelatedFiles = 1
+            RecoveryCompletesEvenWhenTheNewReaderHasASmallerBudget = 3
+            FailureAfterPublicationVerifiesTheCompleteRollback = 2
+            ConflictReportsTheFailureToCleanUpStaging = 1
+            CommitBarrierFailureRequiresVerificationBeforeReportingSuccess = 2
+            CleanupFailureCannotTurnACommitIntoARollback = 1
+            OnlyOneWriterCanReplaceASharedSnapshot = 2
           }
           foreach ($name in $required.Keys) {
             $count = @($passed.testName -like "$name*").Count

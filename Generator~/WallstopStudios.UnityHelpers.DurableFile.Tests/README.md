@@ -76,11 +76,11 @@ released needs a precise garbage collector, so it compiles only outside Unity.
 
 ## Rollback journal
 
-Run the internal v1 journal tests on Linux, local Windows NTFS or local Apple Silicon APFS
+Run the public file set and internal v1 journal tests on Linux, local Windows NTFS or local Apple Silicon APFS
 with a writable temporary directory on that file system.
 
 ```bash
-npm run test:durable-file -- --filter FullyQualifiedName~DurableFileJournalTests
+npm run test:durable-file -- --filter "FullyQualifiedName~DurableFileJournalTests|FullyQualifiedName~DurableFileSet"
 ```
 
 Each writer and recovery checkpoint uses a separate process. Termination tests check that reopening
@@ -88,6 +88,15 @@ recovers a complete old or committed set and that another interruption during ro
 They do not simulate loss of power. Keep the owned root and its ancestors stable throughout a
 transaction. The process gate uses the open directory's file identity, so alternate spellings of
 the same root wait together. Other processes still contend on the writer file.
+
+The public file set tests reopen interrupted journals through the snapshot API. They check
+the original bytes after a failed publication, the committed bytes after a cleanup failure,
+blocked recovery when another writer changed a file, and competing writers sharing one snapshot.
+The host fixture forces read failures at specific publication and cleanup steps. It also
+uses the platform shim to refuse opening the directory for synchronization after the commit
+marker appears. Recovery must verify the marker and all published data before reporting a
+commit with a warning. A conflict can also carry a warning if removing its staged files fails.
+These simulations complement the real process and file size controls.
 
 The Apple Silicon journal requires a local APFS mount and a successful hardware flush
 (`F_FULLFSYNC`) on files and directories. A rejected root barrier stops opening before publication.

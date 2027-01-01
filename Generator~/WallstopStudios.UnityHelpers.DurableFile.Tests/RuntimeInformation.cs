@@ -3,6 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Core.Helper
 {
+    using System;
     using System.Runtime.InteropServices;
     using HostRuntimeInformation = System.Runtime.InteropServices.RuntimeInformation;
 
@@ -12,9 +13,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             HostRuntimeInformation.ProcessArchitecture;
 
         internal static OSPlatform? SimulatedPlatform { get; set; }
+        internal static Action<OSPlatform> BeforePlatformCheck { get; set; }
 
         internal static bool IsOSPlatform(OSPlatform platform)
         {
+            BeforePlatformCheck?.Invoke(platform);
             if (SimulatedPlatform is OSPlatform simulated)
             {
                 return platform == simulated;
