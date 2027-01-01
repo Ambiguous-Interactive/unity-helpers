@@ -33,7 +33,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int MaximumManifestBytes = 12 * 1024;
         private const int PayloadBufferSize = 64 * 1024;
 
-        internal DirectoryIdentity Identity => _gate.Identity;
+        internal DirectoryIdentity Identity => _gate.identity;
         internal int PendingFileCount => _entries.Count;
 
         private readonly string _root;
@@ -996,14 +996,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             private static readonly Dictionary<DirectoryIdentity, RootGate> Gates = new();
 
-            internal readonly DirectoryIdentity Identity;
+            internal readonly DirectoryIdentity identity;
             private readonly SemaphoreSlim _semaphore = new(1, 1);
             private int _ownerThread;
             private int _users;
 
             private RootGate(DirectoryIdentity key)
             {
-                Identity = key;
+                identity = key;
             }
 
             internal static RootGate Enter(DirectoryIdentity key)
@@ -1057,7 +1057,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     if (--_users == 0)
                     {
-                        Gates.Remove(Identity);
+                        Gates.Remove(identity);
                         _semaphore.Dispose();
                     }
                 }
