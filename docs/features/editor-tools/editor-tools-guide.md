@@ -302,7 +302,7 @@ pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combinat
 > _Before and after: transparent padding removed while preserving sprite content and pivot_
 
 Cropping first also makes [Sprite Atlas Generator](#sprite-atlas-generator) pack tighter. If an outline or
-glow shader draws the sprite, [keep two clear pixels around the art](#leave-room-for-outline-and-glow-shaders).
+glow shader draws the sprite, [leave clear pixels around the art](#leave-room-for-outline-and-glow-shaders).
 Crop output reuses dynamically sized pixel buffers, so repeated work does not retain one permanent
 pool bucket for every texture size. Folder and file-extension filtering scans directly without
 building temporary iterator chains during large asset searches.
@@ -1442,8 +1442,11 @@ into the atlas padding.
 
 Each value is the shortest distance in texels from a sprite to another sprite's pixels, for 48 sprites
 in one atlas in Unity 6000.6.7f1. Turning off **Enable Tight Packing** did not help at 16 or 32.
-Set all four paddings in [Sprite Cropper](#sprite-cropper) to 2, then choose a **Padding** at least as
-large as the distance the shader reads. Check the packed atlas on your Unity version.
+
+1. In [Sprite Cropper](#sprite-cropper), set all four paddings to the width of the outline or glow, and to
+   at least 2. The sprite cannot draw an outline wider than the clear space around its art.
+2. In the atlas config, set **Padding** to at least the distance the shader reads.
+3. Check the packed atlas on your Unity version.
 
 #### Pack in batch mode
 

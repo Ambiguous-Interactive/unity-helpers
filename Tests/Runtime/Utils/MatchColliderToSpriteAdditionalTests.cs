@@ -27,13 +27,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             PolygonCollider2D polygon,
             BoxCollider2D box,
             bool moveToIsland,
-            Action restorePaths
+            Action restorePaths,
+            Action assertNoContact
         )
         {
             const int maxSteps = 2;
             Rigidbody2D body = box.attachedRigidbody;
             body.position = new Vector2(100, 100);
             Assert.IsFalse(Touches());
+            assertNoContact();
             Physics2D.IgnoreCollision(polygon, box);
             Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
             restorePaths();
@@ -41,6 +43,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             body.position = Vector2.one;
             Assert.IsTrue(polygon.OverlapPoint(body.position));
             Assert.IsFalse(Touches());
+            assertNoContact();
             Physics2D.IgnoreCollision(polygon, box, false);
             Assert.IsFalse(Physics2D.GetIgnoreCollision(polygon, box));
             if (moveToIsland)
@@ -424,11 +427,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsTrue(polygon.IsTouching(box));
             Step(false, 2, 2);
 
-            int steps = StepsToRestoreIgnoredPair(world, polygon, box, moveToIsland, () =>
-            {
-                renderer.sprite = first;
-                matcher.RebuildCollider();
-            });
+            int steps = StepsToRestoreIgnoredPair(
+                world,
+                polygon,
+                box,
+                moveToIsland,
+                () =>
+                {
+                    renderer.sprite = first;
+                    matcher.RebuildCollider();
+                },
+                () =>
+                {
+                    Assert.AreEqual(2, entries);
+                    Assert.AreEqual(2, exits);
+                }
+            );
             Assert.AreEqual(3, entries);
             Assert.AreEqual(2, exits);
 
@@ -458,7 +472,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 control,
                 controlBox,
                 moveToIsland,
-                () => SetPaths(control, first)
+                () => SetPaths(control, first),
+                () => Assert.IsFalse(control.IsTouching(controlBox))
             );
             Assert.AreEqual(controlSteps, steps);
 #if UNITY_2022_3_OR_NEWER

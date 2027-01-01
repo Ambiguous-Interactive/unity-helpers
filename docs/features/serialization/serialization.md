@@ -1113,11 +1113,12 @@ In your `Assets` folder (or any subfolder), create `link.xml` to preserve your P
 
 **When you might not need link.xml:**
 
-- Your JSON types all use [generated code](#generated-json-code) through `[WJsonContract]`
+- Every JSON call uses [generated code](#generated-json-code). Calls with custom options
+  [can still use reflection](#check-that-it-is-used), so preserve the types they save
 - Already preserving entire assembly with `preserve="all"`
 - Using a custom IL2CPP link file that preserves everything
 
-Other JSON types use reflection. Medium and High managed stripping can remove properties and constructors
+Other JSON calls use reflection. Medium and High managed stripping can remove properties and constructors
 that only the serializer uses. Values then load as defaults, saves leave them out, or the load
 fails. Use generated code for these types, or preserve them in `link.xml` as shown above. A type that
 reports `WJSON001` has no generated code and still needs `link.xml`.
