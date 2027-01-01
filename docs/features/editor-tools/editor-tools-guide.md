@@ -301,7 +301,8 @@ pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combinat
 >
 > _Before and after: transparent padding removed while preserving sprite content and pivot_
 
-Cropping first also makes [Sprite Atlas Generator](#sprite-atlas-generator) pack tighter.
+Cropping first also makes [Sprite Atlas Generator](#sprite-atlas-generator) pack tighter. If an outline or
+glow shader draws the sprite, [keep two clear pixels around the art](#leave-room-for-outline-and-glow-shaders).
 Crop output reuses dynamically sized pixel buffers, so repeated work does not retain one permanent
 pool bucket for every texture size. Folder and file-extension filtering scans directly without
 building temporary iterator chains during large asset searches.
@@ -1425,6 +1426,26 @@ configs, and `TryFindDrift` reports the shared path as a difference. Paths that 
 case or separators count as the same file. A config that is not an asset, for example a copy that a
 build script makes to change one setting, is not compared and updates the atlas as before.
 An output path must be under `Assets`, and no folder or file name in it can start with a dot.
+
+#### Leave room for outline and glow shaders
+
+These shaders read texels outside the sprite. In an atlas they can pick up the sprite next to it, and
+the editor hides this when it does not pack. **Padding** alone may not prevent it. When the art touches
+the edge of its sprite rectangle, as it does after a crop without padding, Unity copies the edge pixels
+into the atlas padding.
+
+| **Padding** | Art touches the edge | Two clear pixels around the art |
+| ----------: | -------------------: | ------------------------------: |
+|           4 |                  0.4 |                               7 |
+|          16 |                  4.8 |                              19 |
+|          32 |                 10.7 |                              35 |
+
+Each value is the shortest distance in texels from a sprite to another sprite's pixels, for 48 sprites
+in one atlas in Unity 6000.6.7f1. Turning off **Enable Tight Packing** did not help at 16 or 32.
+Set all four paddings in [Sprite Cropper](#sprite-cropper) to 2, then choose a **Padding** at least as
+large as the distance the shader reads. Check the packed atlas on your Unity version.
+
+#### Pack in batch mode
 
 To regenerate and pack in Unity batch
 mode, use `-executeMethod WallstopStudios.UnityHelpers.Editor.Sprites.ScriptableSpriteAtlasGenerator.GenerateAndPackAllForBatch`.

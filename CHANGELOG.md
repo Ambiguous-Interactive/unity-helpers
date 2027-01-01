@@ -229,6 +229,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Explain in the [Sprite Atlas Generator guide](./docs/features/editor-tools/editor-tools-guide.md#leave-room-for-outline-and-glow-shaders) why packed sprites can sit closer together than the padding, and how to keep outline shaders clear of the next sprite.
 - Speed up the first use of [`SpriteRendererMetadata`](./docs/features/inspector/utility-components.md#spriterenderermetadata) and repeated disable and enable cycles ([#1713](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1713)).
 - Speed up [parent component searches](./docs/features/utilities/helper-utilities.md#parent-traversal) that reuse a list.
 - Speed up [sprite collider updates](./docs/features/inspector/utility-components.md#matchcollidertosprite) in `MatchColliderToSprite` and `Helpers.UpdateShapeToSprite` on Unity 6.3 and later ([#1711](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1711)).
