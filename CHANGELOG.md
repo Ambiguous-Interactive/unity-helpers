@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix [`DurableFile` writes, copies and deletes](./docs/features/utilities/durable-file-guarantees.md#platform-matrix) failing with a bad file descriptor in Linux IL2CPP players ([#1938](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1938)).
 - Fix [sprites showing a stale tint or material](./docs/features/inspector/utility-components.md#reusing-a-sprite) when a claim owner was destroyed before the sprite became active again. Effects added from another component's `OnEnable` survive reuse, and removing the renderer no longer interrupts cleanup.
 - Fix missing or repeated fields in [nested WGroup sections](./docs/features/inspector/inspector-grouping-attributes.md#nested-groups) with inherited fields, repeated declarations or a shared first field. Group boxes no longer dim labels and controls ([#1886](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1886)).
 - Fix the Inspector keeping old [WGroup defaults](./docs/features/inspector/inspector-settings.md#wgroup-settings) after you change which fields to include or whether groups start collapsed. Foldouts you opened or closed keep their state ([#1888](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1888)).

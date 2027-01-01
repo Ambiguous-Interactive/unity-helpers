@@ -42,7 +42,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// Cooperating writes, appends, and deletes serialize per destination in this process.
     /// On supported local Windows, macOS, and Linux filesystems, processes using the same ownership
     /// protocol refuse concurrent ownership. A stopped process releases its lock even if the
-    /// sibling lock file remains.
+    /// sibling lock file remains. IL2CPP players need access to <c>/proc/self/fd</c> on Linux
+    /// and <c>/dev/fd</c> on macOS to lock and flush the same files as the managed streams.
     /// </para>
     /// <para>
     /// <see cref="TryAppendAllText"/> leaves previous bytes in place. An interrupted append can
@@ -1801,14 +1802,16 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         // Only a successful exclusive staging open establishes cleanup ownership; failed opens may name another writer.
         /// <summary>Creates a new staging file exclusively for writing.</summary>
-        internal static FileStream OpenStagingStream(string temporaryPath, bool useAsync)
+        internal static FileStream OpenStagingStream(
+            string temporaryPath,
+            bool useAsync,
+            int bufferSize = DefaultBufferSize
+        )
         {
-            return new FileStream(
+            return DurableFileOwnershipStream.OpenWriter(
                 temporaryPath,
                 FileMode.CreateNew,
-                FileAccess.Write,
-                FileShare.None,
-                DefaultBufferSize,
+                bufferSize,
                 useAsync
             );
         }
@@ -3492,11 +3495,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private static FileStream OpenAppendStream(string path, bool useAsync)
         {
             // FileShare.Read rejects other writers so cross-process appends fail rather than overwrite records.
-            return new FileStream(
+            return DurableFileOwnershipStream.OpenWriter(
                 path,
                 FileMode.Append,
-                FileAccess.Write,
-                FileShare.Read,
                 DefaultBufferSize,
                 useAsync
             );
