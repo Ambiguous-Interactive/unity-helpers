@@ -319,7 +319,10 @@ def test_every_checkout_can_retry_a_stalled_fetch() -> None:
     assert found
 
 
-def test_windows_checkout_bounds_fetch_and_releases_its_helper(repository: Path) -> None:
+@pytest.mark.parametrize("block_template_cache", [False, True])
+def test_windows_checkout_bounds_fetch_and_releases_its_helper(
+    repository: Path, block_template_cache: bool
+) -> None:
     steps = yaml.safe_load(
         (ROOT / ".github/workflows/local-gates.yml").read_text(encoding="utf-8")
     )["jobs"]["windows-tool-phases"]["steps"]
@@ -330,6 +333,12 @@ def test_windows_checkout_bounds_fetch_and_releases_its_helper(repository: Path)
     temp = repository / "runner temp"
     temp.mkdir()
     env = {**os.environ, "GITHUB_OUTPUT": str(output), "RUNNER_TEMP": str(temp)}
+    if block_template_cache:
+        # The runner must be able to check out the repository even when the SDK cannot scan templates.
+        home = repository / "CLI home"
+        home.mkdir()
+        (home / ".templateengine").touch()
+        env["DOTNET_CLI_HOME"] = str(home)
     shell = shutil.which("pwsh")
     assert shell
     subprocess.run(
