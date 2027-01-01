@@ -22,7 +22,7 @@ set -euo pipefail
 
 # Configuration
 REPO_START_YEAR=2023
-CURRENT_YEAR=$(date +%Y)
+CURRENT_YEAR=$(date -u +%Y)
 
 # Parse arguments
 OUTPUT_MODE="default"
@@ -77,9 +77,10 @@ source "$SCRIPT_DIR/license-year-lib.sh"
 license_year_init "$REPO_ROOT" "$REPO_START_YEAR" "$CURRENT_YEAR"
 
 # --- Cache setup ---
-CACHE_FILE=$(git rev-parse --git-path license-year-cache 2>/dev/null || true)
+# Keep author-local years from older checkouts out of UTC results.
+CACHE_FILE=$(git rev-parse --git-path license-year-cache-utc 2>/dev/null || true)
 if [[ -z "$CACHE_FILE" ]]; then
-    CACHE_FILE="$REPO_ROOT/.git/license-year-cache"
+    CACHE_FILE="$REPO_ROOT/.git/license-year-cache-utc"
 elif [[ "$CACHE_FILE" != /* ]]; then
     CACHE_FILE="$REPO_ROOT/$CACHE_FILE"
 fi

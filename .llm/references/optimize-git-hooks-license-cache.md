@@ -7,7 +7,7 @@ O(N) git invocations for N files. A whole-tree run instead primes ONE history wa
 
 **Cache design:**
 
-- Location: `.git/license-year-cache` (inside `.git/`, never tracked)
+- Location: `.git/license-year-cache-utc` (inside `.git/`, never tracked)
 - Format: `<relative-path>\t<creation-year>` (tab-separated, one per line)
 - Loaded into bash associative array at startup for O(1) lookups
 - Written atomically via `mktemp` + `mv` with `trap EXIT` safety

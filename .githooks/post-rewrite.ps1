@@ -8,7 +8,7 @@ if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($repoRoot)) {
 }
 
 $repoRoot = ([string]$repoRoot).Trim()
-$cachePath = (& git -C $repoRoot rev-parse --git-path license-year-cache 2>$null)
+$cachePath = (& git -C $repoRoot rev-parse --git-path license-year-cache-utc 2>$null)
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($cachePath)) {
     exit 0
 }

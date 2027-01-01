@@ -160,7 +160,7 @@ shift 2
 # shellcheck source=/dev/null
 source "$lib_path"
 
-license_year_init "$repo_root" "2023" "$(date +%Y)"
+license_year_init "$repo_root" "2023" "$(date -u +%Y)"
 license_year_prime
 
 for rel in "$@"; do

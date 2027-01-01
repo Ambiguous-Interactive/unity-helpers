@@ -1200,7 +1200,7 @@ function Test-LicensePipeDrain {
         $directory = Join-Path $repoPath $directoryName
         New-Item -ItemType Directory -Path $directory -Force | Out-Null
         $paths = [System.Collections.Generic.List[string]]::new()
-        $currentYear = (Get-Date).Year
+        $currentYear = [DateTime]::UtcNow.Year
         for ($index = 0; $index -lt $fileCount; ++$index) {
             $className = 'PipeDrain' + $index
             $fileName = ('x' * 60) + $index.ToString('D4') + '.cs'
@@ -1530,7 +1530,7 @@ foreach ($sampleDirectory in @('Editor/Nested', 'Samples~/Example')) {
 # Test 3.1: Git-discovered paths with embedded newlines must not be split
 $repo3Newline = New-TestRepo -ConfigurePushDefaults
 try {
-    $currentYear = (Get-Date).Year
+    $currentYear = [DateTime]::UtcNow.Year
     $runtimeDir = Join-Path $repo3Newline 'Runtime'
     New-Item -ItemType Directory -Path $runtimeDir -Force | Out-Null
     $newlineFileName = "New`nLine.cs"
@@ -2243,7 +2243,7 @@ $licenseReaderControls = {
 Write-Host "`nTest group: license header auto-fix" -ForegroundColor Magenta
 $repo10cLicense = New-TestRepo -ConfigurePushDefaults
 try {
-    $currentYear = (Get-Date).Year
+    $currentYear = [DateTime]::UtcNow.Year
     $filePath = Join-Path $repo10cLicense 'Loose.cs'
     Set-Content -Path $filePath -Value @'
 // MIT License - Copyright (c) 2025 wallstop
@@ -2286,7 +2286,7 @@ finally {
 Write-Host "`nTest group: test null assertion auto-fix staging" -ForegroundColor Magenta
 $repo10cNullFix = New-TestRepo -ConfigurePushDefaults
 try {
-    $currentYear = (Get-Date).Year
+    $currentYear = [DateTime]::UtcNow.Year
     $testDir = Join-Path $repo10cNullFix 'Tests/Runtime'
     New-Item -ItemType Directory -Path $testDir -Force | Out-Null
     $testPath = Join-Path $testDir 'NullAssertionTests.cs'
@@ -2343,7 +2343,7 @@ finally {
 # Test 10e.1: staged renamed files must be re-staged after null assertion fixes
 $repo10cRenamedNullFix = New-TestRepo -ConfigurePushDefaults
 try {
-    $currentYear = (Get-Date).Year
+    $currentYear = [DateTime]::UtcNow.Year
     $testDir = Join-Path $repo10cRenamedNullFix 'Tests/Runtime'
     New-Item -ItemType Directory -Path $testDir -Force | Out-Null
     $oldTestPath = Join-Path $testDir 'OldNullAssertionTests.cs'
@@ -2397,7 +2397,7 @@ finally {
 # Test 10e.2: region guard must inspect staged C# blobs, not only worktree files
 $repo10cStagedRegion = New-TestRepo -ConfigurePushDefaults
 try {
-    $currentYear = (Get-Date).Year
+    $currentYear = [DateTime]::UtcNow.Year
     $stagedRegionPath = Join-Path $repo10cStagedRegion 'StagedRegion.cs'
     Set-Content -Path $stagedRegionPath -Value @"
 // MIT License - Copyright (c) $currentYear wallstop
@@ -2439,7 +2439,7 @@ finally {
 Write-Host "`nTest group: partial staging auto-fix guard" -ForegroundColor Magenta
 $repo10cPartial = New-TestRepo -ConfigurePushDefaults
 try {
-    $currentYear = (Get-Date).Year
+    $currentYear = [DateTime]::UtcNow.Year
     $previousYear = $currentYear - 1
     $partialPath = Join-Path $repo10cPartial 'Partial.cs'
     Set-Content -Path $partialPath -Value @"
@@ -2482,7 +2482,7 @@ finally {
 # Test 10f.1: null-assertion fixer must also refuse before mutating a partially staged test
 $repo10cPartialNull = New-TestRepo -ConfigurePushDefaults
 try {
-    $currentYear = (Get-Date).Year
+    $currentYear = [DateTime]::UtcNow.Year
     $testDir = Join-Path $repo10cPartialNull 'Tests/Runtime'
     New-Item -ItemType Directory -Path $testDir -Force | Out-Null
     $testPath = Join-Path $testDir 'PartialNullAssertionTests.cs'
@@ -2530,7 +2530,7 @@ finally {
 # Test 10f.2: EOL fixer plans modified paths before writing partially staged files
 $repo10cPartialEol = New-TestRepo -ConfigurePushDefaults
 try {
-    $currentYear = (Get-Date).Year
+    $currentYear = [DateTime]::UtcNow.Year
     $eolPartialPath = Join-Path $repo10cPartialEol 'EolPartial.cs'
     [System.IO.File]::WriteAllBytes(
         $eolPartialPath,
@@ -2668,7 +2668,7 @@ exit 0
 Write-Host "`nTest group: path-list recovery from clean worktree" -ForegroundColor Magenta
 $repo10d = New-TestRepo -ConfigurePushDefaults
 try {
-    $currentYear = (Get-Date).Year
+    $currentYear = [DateTime]::UtcNow.Year
     $previousYear = $currentYear - 1
     $filePath = Join-Path $repo10d 'CommittedBad.cs'
     Set-Content -Path $filePath -Value @"
@@ -3272,7 +3272,7 @@ foreach ($scenario in $renameSelections) {
         $selection = $destination
         if ($scenario.Selection -eq 'Owner') {
             $selection = $destination -replace '\.meta$', ''
-            $year = (Get-Date).Year
+            $year = [DateTime]::UtcNow.Year
             [IO.File]::WriteAllText((Join-Path $renameRepo $selection), "// MIT License - Copyright (c) $year wallstop`r`n// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE`r`n`r`nnamespace WallstopStudios.UnityHelpers.Probes`r`n{`r`n    internal sealed class Relocated {}`r`n}`r`n")
             & git -C $renameRepo add -- $selection
         }

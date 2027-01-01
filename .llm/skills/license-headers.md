@@ -39,10 +39,10 @@ Every `.cs` file MUST start with exactly these two lines:
 | Existing file          | Year the file was **first committed** to git |
 | File not yet committed | Current calendar year                        |
 
-The audit script determines the git creation year via:
+Use UTC for the current year and for the author date of the first commit. The audit checks individual paths with this command.
 
 ```bash
-git log --follow --diff-filter=A --format=%ad --date=format:%Y -- <file>
+TZ=UTC0 git log --follow --diff-filter=A --format=%ad --date=format-local:%Y -- <file>
 ```
 
 ### Common Mistakes
@@ -119,7 +119,7 @@ For individual files, edit line 1:
 Use the git creation year:
 
 ```bash
-git log --follow --diff-filter=A --format=%ad --date=format:%Y -- path/to/File.cs
+TZ=UTC0 git log --follow --diff-filter=A --format=%ad --date=format-local:%Y -- path/to/File.cs
 ```
 
 ---

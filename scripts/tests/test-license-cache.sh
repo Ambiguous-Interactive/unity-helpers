@@ -60,7 +60,7 @@ install_audit_script() {
 }
 
 cd "$REPO_ROOT"
-CACHE_FILE="$(git rev-parse --git-path license-year-cache)"
+CACHE_FILE="$(git rev-parse --git-path license-year-cache-utc)"
 case "$CACHE_FILE" in
     /*) ;;
     *) CACHE_FILE="$REPO_ROOT/$CACHE_FILE" ;;
@@ -94,24 +94,24 @@ else
 fi
 
 run_test
-if grep -q 'license-year-cache' "$AUDIT_SCRIPT"; then
+if grep -q 'license-year-cache-utc' "$AUDIT_SCRIPT"; then
     pass "Cache file path defined"
 else
-    fail "Cache file path defined" "license-year-cache path" "not found"
+    fail "Cache file path defined" "license-year-cache-utc path" "not found"
 fi
 
 run_test
-if grep -q 'git rev-parse --git-path license-year-cache' "$AUDIT_SCRIPT" && grep -q 'rev-parse --git-path license-year-cache' "$POST_REWRITE_IMPL"; then
+if grep -q 'git rev-parse --git-path license-year-cache-utc' "$AUDIT_SCRIPT" && grep -q 'rev-parse --git-path license-year-cache-utc' "$POST_REWRITE_IMPL"; then
     pass "License cache path is worktree-safe"
 else
-    fail "License cache path is worktree-safe" "git rev-parse --git-path license-year-cache" "not found"
+    fail "License cache path is worktree-safe" "git rev-parse --git-path license-year-cache-utc" "not found"
 fi
 
 run_test
-if grep -q 'CURRENT_YEAR=$(date +%Y)' "$AUDIT_SCRIPT" && grep -q 'CURRENT_YEAR=$(date +%Y)' "$REPO_ROOT/scripts/update-license-headers.sh"; then
+if grep -q 'CURRENT_YEAR=$(date -u +%Y)' "$AUDIT_SCRIPT" && grep -q 'CURRENT_YEAR=$(date -u +%Y)' "$REPO_ROOT/scripts/update-license-headers.sh"; then
     pass "License scripts compute current year dynamically"
 else
-    fail "License scripts compute current year dynamically" 'CURRENT_YEAR=$(date +%Y)' "not found"
+    fail "License scripts compute current year dynamically" 'CURRENT_YEAR=$(date -u +%Y)' "not found"
 fi
 
 # Two scripts asking git the same question their own way is what #668 was: the fixer wrote a year
@@ -200,7 +200,7 @@ fi
 
 # The library is what preflight forks, so it has to answer when run directly as well as sourced.
 run_test
-LIBRARY_BATCH=$(printf 'scripts/license-year-lib.sh\0' | bash "$LIBRARY_SCRIPT" --repo-root "$REPO_ROOT" --start-year 2023 --current-year "$(date +%Y)" | tr '\0' '\n' | head -1)
+LIBRARY_BATCH=$(printf 'scripts/license-year-lib.sh\0' | bash "$LIBRARY_SCRIPT" --repo-root "$REPO_ROOT" --start-year 2023 --current-year "$(date -u +%Y)" | tr '\0' '\n' | head -1)
 if printf '%s\n' "$LIBRARY_BATCH" | awk -F'\t' '
     NF == 3 &&
     $1 == "scripts/license-year-lib.sh" &&
@@ -278,9 +278,9 @@ if [ -n "$CS_FILE" ]; then
     TMP_WORKTREE="$TMP_PARENT/worktree"
     if git worktree add -q "$TMP_WORKTREE" HEAD >/dev/null 2>&1; then
         install_audit_script "$TMP_WORKTREE/scripts"
-        expected_year=$(git -C "$TMP_WORKTREE" log --follow --diff-filter=A --format=%ad --date=format:%Y -- "$CS_FILE" | tail -1)
+        expected_year=$(TZ=UTC0 git -C "$TMP_WORKTREE" log --follow --diff-filter=A --format=%ad --date=format-local:%Y -- "$CS_FILE" | tail -1)
         if [ -z "$expected_year" ]; then
-            expected_year=$(date +%Y)
+            expected_year=$(date -u +%Y)
         elif [ "$expected_year" -lt 2023 ]; then
             expected_year=2023
         fi
@@ -348,7 +348,7 @@ if [ -n "$CS_FILE" ]; then
     TMP_WORKTREE="$TMP_PARENT/worktree"
     if git worktree add -q "$TMP_WORKTREE" HEAD >/dev/null 2>&1; then
         install_audit_script "$TMP_WORKTREE/scripts"
-        WORKTREE_CACHE=$(git -C "$TMP_WORKTREE" rev-parse --git-path license-year-cache)
+        WORKTREE_CACHE=$(git -C "$TMP_WORKTREE" rev-parse --git-path license-year-cache-utc)
         case "$WORKTREE_CACHE" in
             /*) ;;
             *) WORKTREE_CACHE="$TMP_WORKTREE/$WORKTREE_CACHE" ;;
@@ -409,10 +409,10 @@ else
 fi
 
 run_test
-if grep -q 'license-year-cache' "$POST_REWRITE_IMPL"; then
+if grep -q 'license-year-cache-utc' "$POST_REWRITE_IMPL"; then
     pass "post-rewrite references cache file"
 else
-    fail "post-rewrite references cache file" "license-year-cache" "not found"
+    fail "post-rewrite references cache file" "license-year-cache-utc" "not found"
 fi
 
 # Simulate cache invalidation

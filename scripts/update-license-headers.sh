@@ -23,7 +23,7 @@ set -euo pipefail
 
 # Configuration
 REPO_START_YEAR=2023
-CURRENT_YEAR=$(date +%Y)
+CURRENT_YEAR=$(date -u +%Y)
 COPYRIGHT_HOLDER="wallstop"
 LICENSE_URL="https://github.com/wallstop/unity-helpers/blob/main/LICENSE"
 
@@ -277,7 +277,7 @@ else
     # ~95% of a ten-minute full run (#674). The --paths branch above deliberately does not
     # prime: a changed-file set is a handful of paths, and the walk costs more than they do.
     #
-    # Nothing here reads or writes .git/license-year-cache. That cache is the audit's, it is
+    # Nothing here reads or writes .git/license-year-cache-utc. That cache is the audit's, it is
     # keyed by path, and it outlives the index -- #668 concluded a staged-rename answer must
     # never be written there, and a second writer is one more chance to write one. Priming in
     # memory costs one walk per run and leaves the fixer read-only with respect to that state.
