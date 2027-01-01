@@ -23,6 +23,22 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         private string _directory;
         private string _path;
 
+        private static void RefuseWork(Action beforeRefusal, Exception poolFailure)
+        {
+            SimulatedThread.BeforeStart = () =>
+            {
+                beforeRefusal?.Invoke();
+                throw new OutOfMemoryException("No thread.");
+            };
+            SimulatedThreadPool.AcceptsWork = () => poolFailure == null ? false : throw poolFailure;
+        }
+
+        private static void AcceptWork()
+        {
+            SimulatedThread.BeforeStart = null;
+            SimulatedThreadPool.AcceptsWork = null;
+        }
+
         [SetUp]
         public void SetUp()
         {
@@ -188,22 +204,6 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 retry.Result.Error?.ToString()
             );
             CollectionAssert.AreEqual(replacement, RealFile.ReadAllBytes(file));
-        }
-
-        private static void RefuseWork(Action beforeRefusal, Exception poolFailure)
-        {
-            SimulatedThread.BeforeStart = () =>
-            {
-                beforeRefusal?.Invoke();
-                throw new OutOfMemoryException("No thread.");
-            };
-            SimulatedThreadPool.AcceptsWork = () => poolFailure == null ? false : throw poolFailure;
-        }
-
-        private static void AcceptWork()
-        {
-            SimulatedThread.BeforeStart = null;
-            SimulatedThreadPool.AcceptsWork = null;
         }
     }
 }

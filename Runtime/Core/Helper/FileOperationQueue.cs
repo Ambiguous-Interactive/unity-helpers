@@ -82,30 +82,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             );
         }
 
-        private static Task<TResult> Enqueue<T, TResult>(
-            string path,
-            Func<string, T> operation,
-            Func<T, Exception, TResult> makeResult
-        )
-        {
-            bool valid = TryValidate(path, operation, out string fullPath, out Exception error);
-            if (valid && IsTask(typeof(T)))
-            {
-                valid = false;
-                error = new ArgumentException(
-                    "A queued file operation must be synchronous.",
-                    nameof(operation)
-                );
-            }
-            if (!valid)
-            {
-                return Task.FromResult(makeResult(default, error));
-            }
-            FunctionOperation<T, TResult> accepted = new(fullPath, operation, makeResult);
-            Accept(accepted);
-            return accepted.source.Task;
-        }
-
         /// <summary>Waits until every operation already accepted for the path has finished.</summary>
         /// <param name="path">Any spelling of the path. Nothing can be queued for an invalid path.</param>
         /// <param name="limit">
@@ -231,6 +207,30 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 return Task.FromResult(makeResult(default, error));
             }
+        }
+
+        private static Task<TResult> Enqueue<T, TResult>(
+            string path,
+            Func<string, T> operation,
+            Func<T, Exception, TResult> makeResult
+        )
+        {
+            bool valid = TryValidate(path, operation, out string fullPath, out Exception error);
+            if (valid && IsTask(typeof(T)))
+            {
+                valid = false;
+                error = new ArgumentException(
+                    "A queued file operation must be synchronous.",
+                    nameof(operation)
+                );
+            }
+            if (!valid)
+            {
+                return Task.FromResult(makeResult(default, error));
+            }
+            FunctionOperation<T, TResult> accepted = new(fullPath, operation, makeResult);
+            Accept(accepted);
+            return accepted.source.Task;
         }
 
         private static bool IsTask(Type type)
