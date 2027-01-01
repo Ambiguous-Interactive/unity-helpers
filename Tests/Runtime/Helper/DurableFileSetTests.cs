@@ -515,8 +515,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             string[] directories = { _directory, Path.Combine(_root, "others") };
             Directory.CreateDirectory(directories[1]);
             byte fill = 0;
-            // Later rounds are shorter, so a reused buffer still holds bytes past their end.
-            foreach (int length in new[] { 4000, 40, 0, 7 })
+            /* The first three rounds share one 64 KiB pool bucket with the journal's read buffer. A copy
+               returned early or twice is overwritten, and a shorter round leaves old bytes past its end. */
+            foreach (int length in new[] { 30000, 20000, 17000, 0, 7 })
             {
                 using ManualResetEventSlim release = new();
                 List<Dictionary<string, byte[]>> saved = new();
@@ -529,7 +530,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                             DurableFileSet.TryReadVersion(
                                 directory,
                                 names,
-                                16000,
+                                70000,
                                 out DurableFileSetVersion version,
                                 out Exception error
                             ),

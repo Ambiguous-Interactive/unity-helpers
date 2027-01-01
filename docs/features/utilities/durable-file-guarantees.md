@@ -271,9 +271,10 @@ the only copy of an original file. A later successful read can include another w
   Keep collections and arrays stable during each call. Before returning a task, asynchronous
   methods copy the names and `CompareExchangeAsync` also copies every replacement byte on the
   caller's thread. Await each save before queueing more. The next save of a similar size then reuses
-  the copy's buffer instead of allocating one. Buffers of up to 4 MiB stay in memory for reuse. The
-  synchronous writer borrows the arrays until it returns. Allow memory for the snapshot and the independent
-  copies returned by `TryGetBytes`. Capturing only a version avoids retaining the old payloads.
+  the copy's buffer instead of allocating one. Up to two buffers of each size stay in memory for reuse,
+  16 MiB in total at most, and none larger than 4 MiB. The synchronous writer borrows the arrays
+  until it returns. Allow memory for the snapshot and the independent copies returned by
+  `TryGetBytes`. Capturing only a version avoids retaining the old payloads.
 - An unchanged file still gets a recovery copy and participates in conflict checks.
   The writer skips staging a second copy and replacing the live file.
 - Recovery can restore a larger previous generation before a smaller read limit rejects it.

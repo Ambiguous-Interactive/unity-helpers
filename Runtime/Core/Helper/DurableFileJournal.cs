@@ -35,7 +35,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int MaximumPooledBytes = 4 * 1024 * 1024;
 
         /* A file worker exits when its queue drains and takes the buffers that ArrayPool.Shared keeps
-           for that thread with it. This pool works across threads, and only the journal rents from it. */
+           for that thread with it. This pool works across threads, and only file sets rent from it. */
         internal static readonly ArrayPool<byte> PayloadPool = ArrayPool<byte>.Create(
             MaximumPooledBytes,
             2
