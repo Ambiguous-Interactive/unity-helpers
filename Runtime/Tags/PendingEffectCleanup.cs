@@ -31,6 +31,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             if (Pending.Count == 1)
             {
                 PoolMaintenanceRunner.OnBeforeMaintenance += CheckPending;
+                PoolMaintenanceRunner.RequestPendingChecks();
 #if UNITY_EDITOR
                 // Play mode can end without a domain reload while a target is pending.
                 if (!_editorSubscribed)

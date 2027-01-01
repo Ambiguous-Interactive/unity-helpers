@@ -3,30 +3,45 @@
 
 namespace WallstopStudios.UnityHelpers.Utils
 {
+    using System;
     using System.Collections.Generic;
     using Core.Attributes;
     using Core.Helper;
+    using Tags;
     using UnityEngine;
 
     /// <summary>
-    ///     Keeps stack-like track of Colors and Materials of SpriteRenderers
+    ///     Tracks sprite colors and materials by owner. Disabling suspends claims until the
+    ///     next enable, when claims from destroyed components are discarded.
     /// </summary>
     [DisallowMultipleComponent]
     public sealed class SpriteRendererMetadata : MonoBehaviour
     {
-        public Color OriginalColor => _colorStack[0].color;
+        private static Dictionary<GameObject, SpriteRendererMetadata> _pendingByHost;
 
-        public Color CurrentColor => _colorStack[^1].color;
+#if UNITY_EDITOR
+        private static bool _reloadingScripts;
+#endif
 
-        public Material OriginalMaterial => _materialStack[0].material;
+        // A sibling can read the original values before our first enable after a script reload.
+        public Color OriginalColor => _colorStack.Count != 0 ? _colorStack[0].color : RendererColor;
 
-        public Material CurrentMaterial => _materialStack[^1].material;
+        public Color CurrentColor =>
+            ActiveColorCount != 0 ? _colorStack[ActiveColorCount - 1].color : RendererColor;
+
+        public Material OriginalMaterial =>
+            _materialStack.Count != 0 ? _materialStack[0].material : RendererMaterial;
+
+        public Material CurrentMaterial =>
+            ActiveMaterialCount != 0
+                ? _materialStack[ActiveMaterialCount - 1].material
+                : RendererMaterial;
 
         public IEnumerable<Material> Materials
         {
             get
             {
-                for (int i = _materialStack.Count - 1; 0 <= i; --i)
+                for (int i = ActiveMaterialCount - 1; 0 <= i; --i)
                 {
                     yield return _materialStack[i].material;
                 }
@@ -37,38 +52,138 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             get
             {
-                for (int i = _colorStack.Count - 1; 0 <= i; --i)
+                for (int i = ActiveColorCount - 1; 0 <= i; --i)
                 {
                     yield return _colorStack[i].color;
                 }
             }
         }
 
+        private Color RendererColor => _spriteRenderer != null ? _spriteRenderer.color : default;
+        private Material RendererMaterial =>
+            _spriteRenderer != null ? _spriteRenderer.sharedMaterial : null;
+
         private bool Enabled => enabled && gameObject.activeInHierarchy;
+
+        private int ActiveColorCount => _colorStack.Count - _suspendedColors;
+        private int ActiveMaterialCount => _materialStack.Count - _suspendedMaterials;
 
         private readonly List<(Component component, Color color)> _colorStack = new();
         private readonly List<(Component component, Material material)> _materialStack = new();
 
-        private readonly List<(Component component, Color color)> _colorStackCache = new();
-        private readonly List<(Component component, Material material)> _materialStackCache = new();
         private readonly List<Material> _ownedMaterials = new();
 
         [SiblingComponent]
         [SerializeField]
         private SpriteRenderer _spriteRenderer;
 
-        private bool _enabled;
-        private bool _restoringMaterials;
         private Material _originalSharedMaterial;
+        private (GameObject host, LinkedListNode<Action> check) _pendingCleanup;
+
+        private bool _receivedAwake;
+
+        [NonSerialized]
+        private bool _resolvingRenderer;
+
+        /*
+            Suspended claims follow the original and temporary forced claims in each list.
+            Their offsets must reset with the readonly stacks on script reload.
+        */
+        [NonSerialized]
+        private bool _suspended;
+
+        [NonSerialized]
+        private int _suspendedColors;
+
+        [NonSerialized]
+        private int _suspendedMaterials;
+
+        internal static bool TryGetPendingOwner(GameObject host, out SpriteRendererMetadata owner)
+        {
+            owner = null;
+            return _pendingByHost != null && _pendingByHost.TryGetValue(host, out owner);
+        }
+
+#if UNITY_EDITOR
+        internal static void ReleasePendingHosts()
+        {
+            Dictionary<GameObject, SpriteRendererMetadata> pending = _pendingByHost;
+            if (pending == null)
+            {
+                return;
+            }
+
+            // Detach first so each release can unlink its check without modifying this collection.
+            ClearPendingIndex();
+            foreach (SpriteRendererMetadata owner in pending.Values)
+            {
+                owner.ReleaseForEditorReload();
+            }
+        }
+
+        [UnityEditor.InitializeOnLoadMethod]
+        private static void RegisterForScriptReload()
+        {
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= BeforeScriptReload;
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += BeforeScriptReload;
+        }
+
+        private static void BeforeScriptReload()
+        {
+            // Later callbacks must not recreate copies. The new domain resets this flag.
+            _reloadingScripts = true;
+
+            // Pending wrappers can outlive their native object and disappear from Unity searches.
+            ReleasePendingHosts();
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            // Search only on reload. Avoid holding every sprite in another static collection.
+            foreach (
+                SpriteRendererMetadata owner in Resources.FindObjectsOfTypeAll<SpriteRendererMetadata>()
+            )
+            {
+                if (
+                    owner != null
+                    && owner._materialStack.Count != 0
+                    && Application.IsPlaying(owner)
+                )
+                {
+                    owner.ReleaseForEditorReload();
+                }
+            }
+        }
+
+        private static void OnPlayModeChanged(UnityEditor.PlayModeStateChange state)
+        {
+            if (
+                state == UnityEditor.PlayModeStateChange.ExitingPlayMode
+                || state == UnityEditor.PlayModeStateChange.EnteredEditMode
+            )
+            {
+                ReleasePendingHosts();
+            }
+        }
+#endif
+
+        private static void ClearPendingIndex()
+        {
+            _pendingByHost = null;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.playModeStateChanged -= OnPlayModeChanged;
+#endif
+        }
 
         private static bool IsMaterialInStack(
             List<(Component component, Material material)> stack,
             Material material
         )
         {
-            foreach ((Component component, Material material) entry in stack)
+            for (int i = 0, count = stack.Count; i < count; ++i)
             {
-                if (ReferenceEquals(entry.material, material))
+                if (ReferenceEquals(stack[i].material, material))
                 {
                     return true;
                 }
@@ -77,33 +192,50 @@ namespace WallstopStudios.UnityHelpers.Utils
             return false;
         }
 
+        private static void RemoveClaims<T>(
+            List<(Component component, T value)> stack,
+            Component component,
+            ref int suspended
+        )
+        {
+            int count = stack.Count;
+            int active = count - suspended;
+            for (int i = count - 1; 1 <= i; --i)
+            {
+                Component owner = stack[i].component;
+                // Identity selects a claim. Unity's null check also retires destroyed owners.
+                if (ReferenceEquals(owner, component) || owner == null)
+                {
+                    if (active <= i)
+                    {
+                        --suspended;
+                    }
+                    stack.RemoveAt(i);
+                }
+            }
+        }
+
         public void PushColor(Component component, Color color, bool force = false)
         {
-            if (component == this)
+            if (!PreparePush(component, force))
             {
                 return;
             }
 
-            if (!force && !Enabled)
-            {
-                return;
-            }
-
-            InternalPushColor(component, color);
+            RestoreIfActive();
+            RemoveColor(component);
+            _colorStack.Insert(ActiveColorCount, (component, color));
+            _spriteRenderer.color = color;
         }
 
         public void PushBackColor(Component component, Color color, bool force = false)
         {
-            if (component == this)
+            if (!PreparePush(component, force))
             {
                 return;
             }
 
-            if (!force && !Enabled)
-            {
-                return;
-            }
-
+            RestoreIfActive();
             RemoveColor(component);
             _colorStack.Insert(1, (component, color));
             _spriteRenderer.color = CurrentColor;
@@ -111,15 +243,25 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         public void PopColor(Component component)
         {
+            if (_colorStack.Count == 0)
+            {
+                return;
+            }
+
+            RestoreIfActive();
             RemoveColor(component);
-            _spriteRenderer.color = CurrentColor;
+            if (_spriteRenderer != null)
+            {
+                _spriteRenderer.color = CurrentColor;
+            }
         }
 
         public bool TryGetColor(Component component, out Color color)
         {
-            foreach ((Component component, Color color) entry in _colorStack)
+            for (int i = 0, count = ActiveColorCount; i < count; ++i)
             {
-                if (entry.component == component)
+                (Component component, Color color) entry = _colorStack[i];
+                if (ReferenceEquals(entry.component, component))
                 {
                     color = entry.color;
                     return true;
@@ -140,12 +282,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <remarks>The metadata owns any material copy returned by this method.</remarks>
         public Material PushMaterial(Component component, Material material, bool force = false)
         {
-            if (component == this)
-            {
-                return null;
-            }
-
-            if (!force && !Enabled)
+            if (!PreparePush(component, force))
             {
                 return null;
             }
@@ -156,7 +293,28 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return null;
             }
 #endif
-            return InternalPushMaterial(component, material);
+            // Check before restoring. A temporary copy can still be awaiting transfer.
+            int ownedCount = _ownedMaterials.Count;
+            if (
+                _materialStack.Count == 1
+                && (
+                    ownedCount == 0
+                    || (ownedCount == 1 && ReferenceEquals(_ownedMaterials[0], OriginalMaterial))
+                )
+            )
+            {
+                RestoreIfActive();
+                Material first = ApplyMaterial(material);
+                _materialStack.Add((component, first));
+                return first;
+            }
+
+            RestoreIfActive(deferMaterialRelease: true);
+            RemoveMaterial(component);
+            Material instanced = ApplyMaterial(material);
+            _materialStack.Insert(ActiveMaterialCount, (component, instanced));
+            ReleaseUnusedMaterials();
+            return instanced;
         }
 
         /// <summary>
@@ -169,12 +327,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <remarks>The metadata owns any material copy returned by this method.</remarks>
         public Material PushBackMaterial(Component component, Material material, bool force = false)
         {
-            if (component == this)
-            {
-                return null;
-            }
-
-            if (!force && !Enabled)
+            if (!PreparePush(component, force))
             {
                 return null;
             }
@@ -186,14 +339,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 #endif
 
+            RestoreIfActive(deferMaterialRelease: true);
             RemoveMaterial(component);
             _materialStack.Insert(1, (component, material));
-            Material current = CurrentMaterial;
-            if (!ReferenceEquals(_spriteRenderer.sharedMaterial, current))
+            if (!ReferenceEquals(_spriteRenderer.sharedMaterial, CurrentMaterial))
             {
-                Material instanced = ApplyMaterial(current);
-                Component currentComponent = _materialStack[^1].component;
-                _materialStack[^1] = (currentComponent, instanced);
+                ApplyCurrentMaterial();
             }
 
             ReleaseUnusedMaterials();
@@ -209,18 +360,23 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 #endif
 
+            if (_materialStack.Count == 0)
+            {
+                return;
+            }
+
+            RestoreIfActive();
             RemoveMaterial(component);
-            Material instanced = ApplyMaterial(CurrentMaterial);
-            Component currentComponent = _materialStack[^1].component;
-            _materialStack[^1] = (currentComponent, instanced);
+            ApplyCurrentMaterial();
             ReleaseUnusedMaterials();
         }
 
         public bool TryGetMaterial(Component component, out Material material)
         {
-            foreach ((Component component, Material material) entry in _materialStack)
+            for (int i = 0, count = ActiveMaterialCount; i < count; ++i)
             {
-                if (entry.component == component)
+                (Component component, Material material) entry = _materialStack[i];
+                if (ReferenceEquals(entry.component, component))
                 {
                     material = entry.material;
                     return true;
@@ -231,20 +387,34 @@ namespace WallstopStudios.UnityHelpers.Utils
             return false;
         }
 
-        private void InternalPushColor(Component component, Color color)
+#if UNITY_EDITOR
+        internal void ReleaseForEditorReload()
         {
-            RemoveColor(component);
-            _colorStack.Add((component, color));
-            _spriteRenderer.color = CurrentColor;
+            ReleaseResources();
+            // A never-active object may survive when scene and domain reload are disabled.
+            _colorStack.Clear();
+            _materialStack.Clear();
+            _originalSharedMaterial = null;
+            _suspendedColors = 0;
+            _suspendedMaterials = 0;
+            _suspended = false;
         }
+#endif
 
-        private Material InternalPushMaterial(Component component, Material material)
+        private void ApplyCurrentMaterial()
         {
-            RemoveMaterial(component);
-            Material instanced = ApplyMaterial(material);
-            _materialStack.Add((component, instanced));
-            ReleaseUnusedMaterials();
-            return instanced;
+            if (_spriteRenderer == null)
+            {
+                return;
+            }
+
+            int index = ActiveMaterialCount - 1;
+            (Component owner, Material material) = _materialStack[index];
+            Material applied = ApplyMaterial(material);
+            if (!ReferenceEquals(applied, material))
+            {
+                _materialStack[index] = (owner, applied);
+            }
         }
 
         private Material ApplyMaterial(Material material)
@@ -263,124 +433,345 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private void Awake()
         {
-            if (_spriteRenderer == null)
+            _receivedAwake = true;
+            if (_materialStack.Count == 0)
             {
-                this.AssignSiblingComponents();
+                if (!TryCaptureOriginal())
+                {
+                    // A repair can arrive before our first enable.
+                    _suspended = true;
+                }
+            }
+            else if (!Enabled)
+            {
+                CancelPendingCleanup();
+                if (!_suspended)
+                {
+                    SuspendClaims();
+                }
+            }
+        }
+
+        private bool PreparePush(Component component, bool force)
+        {
+#if UNITY_EDITOR
+            if (_reloadingScripts)
+            {
+                return false;
+            }
+#endif
+            if (component == this || (!force && !Enabled))
+            {
+                return false;
             }
 
-            InternalPushColor(this, _spriteRenderer.color);
-            _colorStackCache.AddRange(_colorStack);
+            if (_materialStack.Count != 0)
+            {
+                // A sibling may force a temporary claim before our OnDisable runs.
+                if (force)
+                {
+                    SuspendIfInactive();
+                }
+                return _spriteRenderer != null;
+            }
+
+#if UNITY_EDITOR
+            if (!Application.isPlaying)
+            {
+                return false;
+            }
+#endif
+
+            if (!TryCaptureOriginal() || (!force && !Enabled))
+            {
+                return false;
+            }
+
+            // Unity can skip OnDestroy for a claim made before our first Awake.
+            if (!_receivedAwake && _pendingCleanup.check == null)
+            {
+                WatchUntilAwake();
+            }
+            else if (_receivedAwake && !_suspended)
+            {
+                // A sibling can interrupt the first enable after a script reload.
+                WatchPendingActivation();
+            }
+            return true;
+        }
+
+        private bool TryCaptureOriginal()
+        {
+#if UNITY_EDITOR
+            if (_reloadingScripts)
+            {
+                return false;
+            }
+#endif
+            if (_spriteRenderer == null && !TryGetComponent(out _spriteRenderer))
+            {
+                if (!TryResolveMissingRenderer())
+                {
+                    return false;
+                }
+
+                // A diagnostic callback may have repaired the reference and pushed a claim.
+                if (_materialStack.Count != 0)
+                {
+                    SuspendIfInactive();
+                    return true;
+                }
+            }
+
+            // A replacement can arrive on the same object before the next cleanup poll.
+            if (
+                _pendingByHost != null
+                && _pendingByHost.TryGetValue(gameObject, out SpriteRendererMetadata pending)
+            )
+            {
+                pending.CheckPendingActivation();
+            }
+
+            // Preserve a pending enable if this is a repair after a failed capture.
+            _suspended = _suspended || !Enabled;
+            _colorStack.Add((this, _spriteRenderer.color));
             _originalSharedMaterial = _spriteRenderer.sharedMaterial;
             Material originalMaterial = _spriteRenderer.material;
             TrackMaterialCopy(_originalSharedMaterial, originalMaterial);
-            _ = InternalPushMaterial(this, originalMaterial);
-            _materialStackCache.AddRange(_materialStack);
+            _materialStack.Add((this, originalMaterial));
+            return true;
+        }
+
+        private bool TryResolveMissingRenderer()
+        {
+            if (_resolvingRenderer)
+            {
+                return false;
+            }
+            _resolvingRenderer = true;
+            try
+            {
+                this.AssignSiblingComponents();
+                return this != null && _spriteRenderer != null;
+            }
+            finally
+            {
+                _resolvingRenderer = false;
+            }
         }
 
         private void OnEnable()
         {
-            // Ignore the OnEnable call from when the object is first initialized
-            if (!_enabled)
+#if UNITY_EDITOR
+            // Unity calls OnEnable without another Awake after a script reload.
+            if (
+                _receivedAwake
+                && _materialStack.Count == 0
+                && _spriteRenderer != null
+                && Application.isPlaying
+            )
             {
-                _enabled = true;
-                return;
+                TryCaptureOriginal();
             }
-
-            _colorStack.Clear();
-            if (0 < _colorStackCache.Count)
+#endif
+            if (_pendingCleanup.check?.List != null)
             {
-                _colorStack.Add(_colorStackCache[0]);
-            }
-
-            using PooledResource<List<(Component component, Color color)>> colorBufferResource =
-                Buffers<(Component component, Color color)>.List.Get(
-                    out List<(Component component, Color color)> colorBuffer
-                );
-            colorBuffer.AddRange(_colorStackCache);
-            int colorBufferCount = colorBuffer.Count;
-            for (int i = 1; i < colorBufferCount; ++i)
-            {
-                (Component component, Color color) entry = colorBuffer[i];
-                PushColor(entry.component, entry.color, force: true);
-            }
-
-            bool wasRestoringMaterials = _restoringMaterials;
-            _restoringMaterials = true;
-            try
-            {
-                _materialStack.Clear();
-                if (0 < _materialStackCache.Count)
+                CancelPendingCleanup();
+                if (!_suspended)
                 {
-                    _materialStack.Add(_materialStackCache[0]);
-                }
-
-                using PooledResource<
-                    List<(Component component, Material material)>
-                > materialBufferResource = Buffers<(
-                    Component component,
-                    Material material
-                )>.List.Get(out List<(Component component, Material material)> materialBuffer);
-                materialBuffer.AddRange(_materialStackCache);
-                int materialBufferCount = materialBuffer.Count;
-                for (int i = 1; i < materialBufferCount; ++i)
-                {
-                    (Component component, Material material) entry = materialBuffer[i];
-                    PushMaterial(entry.component, entry.material, force: true);
+                    // A sibling may have replaced the renderer or lost an owner since the push.
+                    MarkClaimsSuspended();
                 }
             }
-            finally
+            if (_suspended && Enabled)
             {
-                _restoringMaterials = wasRestoringMaterials;
+                RestoreClaims(deferMaterialRelease: false);
             }
-            ReleaseUnusedMaterials();
+        }
+
+        private void RestoreIfActive(bool deferMaterialRelease = false)
+        {
+            // A sibling can push or pop from its OnEnable before ours runs.
+            if (_suspended && Enabled)
+            {
+                RestoreClaims(deferMaterialRelease);
+                // Disabling us in that callback can suppress both OnEnable and OnDisable.
+                if (_receivedAwake)
+                {
+                    WatchPendingActivation();
+                }
+            }
+        }
+
+        private void RestoreClaims(bool deferMaterialRelease)
+        {
+            // Update both stacks even if the renderer was removed while disabled.
+            _suspended = false;
+            bool restoreColor = 1 < _colorStack.Count;
+            bool restoreMaterial = 1 < _materialStack.Count;
+            if (restoreColor)
+            {
+                int temporary = ActiveColorCount - 1;
+                if (0 < temporary)
+                {
+                    _colorStack.RemoveRange(1, temporary);
+                }
+                _suspendedColors = 0;
+                RemoveColor(null);
+            }
+
+            if (restoreMaterial)
+            {
+                int temporary = ActiveMaterialCount - 1;
+                if (0 < temporary)
+                {
+                    _materialStack.RemoveRange(1, temporary);
+                }
+                _suspendedMaterials = 0;
+                RemoveMaterial(null);
+            }
+
+            if (restoreColor && _spriteRenderer != null)
+            {
+                _spriteRenderer.color = CurrentColor;
+            }
+
+            if (restoreMaterial)
+            {
+                ApplyCurrentMaterial();
+                // A push can claim the temporary copy before releasing unused materials.
+                if (!deferMaterialRelease)
+                {
+                    ReleaseUnusedMaterials();
+                }
+            }
+        }
+
+        private void SuspendIfInactive()
+        {
+            // Unity can skip OnDisable if a callback disables us before the first OnEnable.
+            if (!_suspended && !Enabled)
+            {
+                SuspendClaims();
+            }
         }
 
         private void OnDisable()
         {
-            using PooledResource<List<(Component component, Color color)>> colorBufferResource =
-                Buffers<(Component component, Color color)>.List.Get(
-                    out List<(Component component, Color color)> colorBuffer
+            if (!_suspended)
+            {
+                SuspendClaims();
+            }
+        }
+
+        private void MarkClaimsSuspended()
+        {
+            _suspended = true;
+            _suspendedColors = Mathf.Max(0, _colorStack.Count - 1);
+            _suspendedMaterials = Mathf.Max(0, _materialStack.Count - 1);
+        }
+
+        private void SuspendClaims()
+        {
+            MarkClaimsSuspended();
+            if (_spriteRenderer == null)
+            {
+                return;
+            }
+
+            if (0 < _suspendedColors)
+            {
+                _spriteRenderer.color = OriginalColor;
+            }
+
+            if (0 < _suspendedMaterials)
+            {
+                _spriteRenderer.sharedMaterial = OriginalMaterial;
+            }
+        }
+
+        private void WatchUntilAwake()
+        {
+            if (_pendingByHost == null)
+            {
+                _pendingByHost = new Dictionary<GameObject, SpriteRendererMetadata>(
+                    ReferenceIdentityComparer<GameObject>.Instance
                 );
-            colorBuffer.AddRange(_colorStack);
-            for (int i = colorBuffer.Count - 1; 1 <= i; --i)
-            {
-                PopColor(colorBuffer[i].component);
+#if UNITY_EDITOR
+                UnityEditor.EditorApplication.playModeStateChanged += OnPlayModeChanged;
+#endif
             }
 
-            _colorStackCache.Clear();
-            _colorStackCache.AddRange(colorBuffer);
+            // The renderer may be replaced before Awake, but the component's host is stable.
+            GameObject host = gameObject;
+            _pendingByHost[host] = this;
+            _pendingCleanup.host = host;
+            WatchPendingActivation();
+        }
 
-            using PooledResource<
-                List<(Component component, Material material)>
-            > materialBufferResource = Buffers<(Component component, Material material)>.List.Get(
-                out List<(Component component, Material material)> materialBuffer
-            );
-            materialBuffer.AddRange(_materialStack);
+        private void WatchPendingActivation()
+        {
+            _pendingCleanup.check ??= new LinkedListNode<Action>(CheckPendingActivation);
+            PendingEffectCleanup.Watch(_pendingCleanup.check);
+        }
 
-            bool wasRestoringMaterials = _restoringMaterials;
-            _restoringMaterials = true;
-            try
+        private void CheckPendingActivation()
+        {
+            if (this == null)
             {
-                for (int i = materialBuffer.Count - 1; 1 <= i; --i)
+                ReleaseResources();
+            }
+            else if (_receivedAwake)
+            {
+                CancelPendingCleanup();
+                SuspendIfInactive();
+            }
+        }
+
+        private void CancelPendingCleanup()
+        {
+            if (_pendingCleanup.check == null)
+            {
+                return;
+            }
+
+            PendingEffectCleanup.Cancel(_pendingCleanup.check);
+            GameObject host = _pendingCleanup.host;
+            _pendingCleanup.host = null;
+            if (
+                !ReferenceEquals(host, null)
+                && TryGetPendingOwner(host, out SpriteRendererMetadata owner)
+                && ReferenceEquals(owner, this)
+            )
+            {
+                _pendingByHost.Remove(host);
+                if (_pendingByHost.Count == 0)
                 {
-                    PopMaterial(materialBuffer[i].component);
+                    ClearPendingIndex();
                 }
-
-                _materialStackCache.Clear();
-                _materialStackCache.AddRange(materialBuffer);
             }
-            finally
-            {
-                _restoringMaterials = wasRestoringMaterials;
-            }
-            ReleaseUnusedMaterials();
         }
 
         private void OnDestroy()
         {
-            if (_spriteRenderer != null && IsOwnedMaterial(_spriteRenderer.sharedMaterial))
+            ReleaseResources();
+        }
+
+        private void ReleaseResources()
+        {
+            CancelPendingCleanup();
+            _pendingCleanup = default;
+            if (_spriteRenderer != null)
             {
-                _spriteRenderer.sharedMaterial = _originalSharedMaterial;
+                if (1 < ActiveColorCount && _spriteRenderer.color == CurrentColor)
+                {
+                    _spriteRenderer.color = OriginalColor;
+                }
+
+                if (IsOwnedMaterial(_spriteRenderer.sharedMaterial))
+                {
+                    _spriteRenderer.sharedMaterial = _originalSharedMaterial;
+                }
             }
 
             foreach (Material material in _ownedMaterials)
@@ -415,11 +806,6 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private void ReleaseUnusedMaterials()
         {
-            if (_restoringMaterials)
-            {
-                return;
-            }
-
             Material current = _spriteRenderer != null ? _spriteRenderer.sharedMaterial : null;
             for (int i = _ownedMaterials.Count - 1; 0 <= i; --i)
             {
@@ -427,7 +813,6 @@ namespace WallstopStudios.UnityHelpers.Utils
                 if (
                     ReferenceEquals(material, current)
                     || IsMaterialInStack(_materialStack, material)
-                    || IsMaterialInStack(_materialStackCache, material)
                 )
                 {
                     continue;
@@ -440,54 +825,12 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private void RemoveColor(Component component)
         {
-            if (component == this)
-            {
-                return;
-            }
-
-            for (int i = _colorStack.Count - 1; 0 <= i; --i)
-            {
-                (Component component, Color color) stackEntry = _colorStack[i];
-                if (stackEntry.component == component || stackEntry.component == null)
-                {
-                    _colorStack.RemoveAt(i);
-                }
-            }
-
-            for (int i = _colorStackCache.Count - 1; 0 <= i; --i)
-            {
-                (Component component, Color color) stackEntry = _colorStackCache[i];
-                if (stackEntry.component == component || stackEntry.component == null)
-                {
-                    _colorStackCache.RemoveAt(i);
-                }
-            }
+            RemoveClaims(_colorStack, component, ref _suspendedColors);
         }
 
         private void RemoveMaterial(Component component)
         {
-            if (component == this)
-            {
-                return;
-            }
-
-            for (int i = _materialStack.Count - 1; 0 <= i; --i)
-            {
-                (Component component, Material material) stackEntry = _materialStack[i];
-                if (stackEntry.component == component || stackEntry.component == null)
-                {
-                    _materialStack.RemoveAt(i);
-                }
-            }
-
-            for (int i = _materialStackCache.Count - 1; 0 <= i; --i)
-            {
-                (Component component, Material material) stackEntry = _materialStackCache[i];
-                if (stackEntry.component == component || stackEntry.component == null)
-                {
-                    _materialStackCache.RemoveAt(i);
-                }
-            }
+            RemoveClaims(_materialStack, component, ref _suspendedMaterials);
         }
     }
 }

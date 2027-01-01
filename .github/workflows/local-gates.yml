@@ -487,8 +487,17 @@ jobs:
           # Build an app host with the installed SDK and no package sources or shell argument expansion.
           $null = New-Item -ItemType Directory -Path $guard
           Set-Location -LiteralPath $guard
-          dotnet new console --name git --output . --no-restore --no-update-check
-          if ($LASTEXITCODE) { throw 'Cannot create the checkout helper' }
+          # Use the SDK's own target framework without scanning the runner's template packs.
+          @'
+          <Project Sdk="Microsoft.NET.Sdk">
+            <PropertyGroup>
+              <OutputType>Exe</OutputType>
+              <TargetFramework>net$(BundledNETCoreAppTargetFrameworkVersion)</TargetFramework>
+              <ImplicitUsings>enable</ImplicitUsings>
+              <Nullable>enable</Nullable>
+            </PropertyGroup>
+          </Project>
+          '@ | Set-Content -LiteralPath git.csproj -Encoding utf8
           @'
           using System.Diagnostics;
           string root = AppContext.BaseDirectory;

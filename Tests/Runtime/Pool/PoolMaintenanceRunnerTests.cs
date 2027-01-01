@@ -4,10 +4,12 @@
 namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
 {
     using System.Collections;
+    using System.Collections.Generic;
     using System.Diagnostics;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Utils;
 
     [TestFixture]
@@ -33,6 +35,49 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             Assert.AreSame(initial[0], runners[0]);
             Assert.AreEqual(HideFlags.HideInHierarchy, runners[0].gameObject.hideFlags);
             Assert.IsTrue(runners[0].enabled);
+        }
+
+        [UnityTest]
+        public IEnumerator PendingCleanupResumesAfterRunnerLoss([Values] bool watchFirst)
+        {
+            int calls = 0;
+            LinkedListNode<System.Action> check = new(() => ++calls);
+            try
+            {
+                PoolMaintenanceRunner.Initialize();
+                if (watchFirst)
+                {
+                    PendingEffectCleanup.Watch(check);
+                }
+                foreach (
+                    PoolMaintenanceRunner runner in Resources.FindObjectsOfTypeAll<PoolMaintenanceRunner>()
+                )
+                {
+                    Object.Destroy(runner.gameObject); // UNH-SUPPRESS: Simulate loss of the update owner.
+                }
+                yield return null;
+                if (!watchFirst)
+                {
+                    PendingEffectCleanup.Watch(check);
+                }
+
+                int afterLoss = calls;
+                Stopwatch deadline = Stopwatch.StartNew();
+                while (calls == afterLoss && deadline.Elapsed.TotalSeconds < 5)
+                {
+                    yield return null;
+                }
+                Assert.That(calls, Is.GreaterThan(afterLoss));
+                Assert.That(
+                    Resources.FindObjectsOfTypeAll<PoolMaintenanceRunner>(),
+                    Has.Length.EqualTo(1)
+                );
+            }
+            finally
+            {
+                PendingEffectCleanup.Cancel(check);
+                PoolMaintenanceRunner.Initialize();
+            }
         }
 
         [UnityTest]

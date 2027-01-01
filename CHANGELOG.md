@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix [sprites showing a stale tint or material](./docs/features/inspector/utility-components.md#reusing-a-sprite) when a claim owner was destroyed before the sprite became active again. Effects added from another component's `OnEnable` survive reuse, and removing the renderer no longer interrupts cleanup.
 - Fix missing or repeated fields in [nested WGroup sections](./docs/features/inspector/inspector-grouping-attributes.md#nested-groups) with inherited fields, repeated declarations or a shared first field. Group boxes no longer dim labels and controls ([#1886](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1886)).
 - Fix the Inspector keeping old [WGroup defaults](./docs/features/inspector/inspector-settings.md#wgroup-settings) after you change which fields to include or whether groups start collapsed. Foldouts you opened or closed keep their state ([#1888](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1888)).
 - Fix [`WUH006` and `WUH007`](./docs/features/analyzers.md#wuh006-a-discarded-effecthandle) missing discarded handles on conditional calls and warning when an assignment or conversion uses the handle ([#1882](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1882)).
@@ -223,6 +224,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Speed up the first use of [`SpriteRendererMetadata`](./docs/features/inspector/utility-components.md#spriterenderermetadata) and repeated disable and enable cycles ([#1713](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1713)).
 - Speed up [parent component searches](./docs/features/utilities/helper-utilities.md#parent-traversal) that reuse a list.
 - Speed up [sprite collider updates](./docs/features/inspector/utility-components.md#matchcollidertosprite) in `MatchColliderToSprite` and `Helpers.UpdateShapeToSprite` on Unity 6.3 and later ([#1711](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1711)).
 - Reduce allocations when [tracking delayed callbacks](./docs/features/utilities/helper-utilities.md#delayed-execution). Invalid requests no longer allocate callback state.
