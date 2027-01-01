@@ -119,9 +119,9 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </remarks>
         public static bool TryDecode(string encoded, out byte[] decoded)
         {
-            decoded = Array.Empty<byte>();
             if (string.IsNullOrWhiteSpace(encoded))
             {
+                decoded = Array.Empty<byte>();
                 return true;
             }
 
@@ -136,11 +136,13 @@ namespace WallstopStudios.UnityHelpers.Utils
                 }
                 else if (digit < '!' || 'u' < digit)
                 {
+                    decoded = Array.Empty<byte>();
                     return false;
                 }
             }
             if (int.MaxValue < expandedLength)
             {
+                decoded = Array.Empty<byte>();
                 return false;
             }
 
@@ -149,6 +151,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             if (remainder == 1)
             {
                 // A single digit cannot encode a byte. Never return just the preceding groups.
+                decoded = Array.Empty<byte>();
                 return false;
             }
 
@@ -199,6 +202,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 }
                 if (uint.MaxValue < value)
                 {
+                    decoded = Array.Empty<byte>();
                     return false;
                 }
 
