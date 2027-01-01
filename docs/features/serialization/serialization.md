@@ -1113,9 +1113,13 @@ In your `Assets` folder (or any subfolder), create `link.xml` to preserve your P
 
 **When you might not need link.xml:**
 
-- Only using JSON serialization (source-generated, no reflection)
+- Your JSON types all use [generated code](#generated-json-code) through `[WJsonContract]`
 - Already preserving entire assembly with `preserve="all"`
 - Using a custom IL2CPP link file that preserves everything
+
+Other JSON types use reflection. Medium and High managed stripping can remove properties and constructors
+that only the serializer uses. Values then load as defaults, saves leave them out, or the load
+fails. Add `[WJsonContract]` to these types or preserve them in `link.xml` as shown above.
 
 ### Advanced: Preserve only what's needed
 
