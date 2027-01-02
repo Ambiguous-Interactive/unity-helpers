@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using System.Buffers;
     using System.IO;
     using System.Text;
+    using System.Threading;
     using System.Threading.Tasks;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Helper;
@@ -18,6 +19,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     [NUnit.Framework.Category("Fast")]
     public sealed class DurableFileReadTests
     {
+        private static readonly TimeSpan WorkerTimeout = TimeSpan.FromSeconds(20);
+
         private string _directory;
         private string _path;
 
@@ -131,6 +134,116 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         {
             Directory.Delete(_directory, recursive: true);
         }
+
+        [Test]
+        public void WorkerReadsHonorCancellationBeforeValidation()
+        {
+            CancellationToken cancelled = new(true);
+            Task<FileOperationResult<byte[]>> bytes = DurableFile.ReadAllBytesOwnedAsync(
+                null,
+                cancelled
+            );
+            Task<FileOperationResult<string>> text = DurableFile.ReadAllTextAsync(null, cancelled);
+            Task<FileOperationResult<string[]>> lines = DurableFile.ReadAllLinesAsync(
+                null,
+                cancelled
+            );
+            Assert.IsTrue(bytes.IsCompleted && text.IsCompleted && lines.IsCompleted);
+            Assert.IsTrue(bytes.Result.Error is OperationCanceledException);
+            Assert.IsTrue(text.Result.Error is OperationCanceledException);
+            Assert.IsTrue(lines.Result.Error is OperationCanceledException);
+            Assert.IsTrue(
+                bytes.Result.Value == null
+                    && text.Result.Value == null
+                    && lines.Result.Value == null
+            );
+        }
+
+#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
+        [Test]
+        public void WorkerReadsRefuseUnsupportedBuildsBeforeOpeningFiles()
+        {
+            Task<FileOperationResult<byte[]>> bytes = DurableFile.ReadAllBytesOwnedAsync(_path);
+            Task<FileOperationResult<string>> text = DurableFile.ReadAllTextAsync(_path);
+            Task<FileOperationResult<string[]>> lines = DurableFile.ReadAllLinesAsync(_path);
+            Assert.IsTrue(bytes.IsCompleted && text.IsCompleted && lines.IsCompleted);
+            Assert.IsTrue(bytes.Result.Error is PlatformNotSupportedException);
+            Assert.IsTrue(text.Result.Error is PlatformNotSupportedException);
+            Assert.IsTrue(lines.Result.Error is PlatformNotSupportedException);
+            Assert.IsFalse(File.Exists(_path));
+        }
+#else
+        [TestCase("")]
+        [TestCase("first\r\nsecond\nthird")]
+        public void WorkerReadsWaitForQueuedWritesAndHonorByteOrderMarks(string original)
+        {
+            using ManualResetEventSlim release = new();
+            Task<FileOperationResult> write = FileOperationQueue.Enqueue(_path, path =>
+            {
+                if (!release.Wait(WorkerTimeout))
+                {
+                    throw new TimeoutException();
+                }
+                File.WriteAllText(path, original, Encoding.Unicode);
+            });
+            Task<FileOperationResult<byte[]>> bytes;
+            Task<FileOperationResult<string>> text;
+            Task<FileOperationResult<string[]>> lines;
+            try
+            {
+                bytes = DurableFile.ReadAllBytesOwnedAsync(_path);
+                text = DurableFile.ReadAllTextAsync(_path);
+                lines = DurableFile.ReadAllLinesAsync(_path);
+                Assert.IsFalse(bytes.IsCompleted || text.IsCompleted || lines.IsCompleted);
+            }
+            finally
+            {
+                release.Set();
+            }
+            Assert.IsTrue(FileOperationQueue.TryWait(_path, WorkerTimeout));
+            Assert.IsTrue(write.Result.Succeeded, write.Result.Error?.ToString());
+            Assert.IsTrue(bytes.Result.Succeeded, bytes.Result.Error?.ToString());
+            Assert.IsTrue(text.Result.Succeeded, text.Result.Error?.ToString());
+            Assert.IsTrue(lines.Result.Succeeded, lines.Result.Error?.ToString());
+            CollectionAssert.AreEqual(File.ReadAllBytes(_path), bytes.Result.Value);
+            Assert.AreEqual(original, text.Result.Value);
+            CollectionAssert.AreEqual(File.ReadAllLines(_path), lines.Result.Value);
+        }
+
+        [Test]
+        public void WorkerReadsReportMissingAndInvalidPathsWithoutFaulting()
+        {
+            Task<FileOperationResult<byte[]>> bytes = DurableFile.ReadAllBytesOwnedAsync(_path);
+            Task<FileOperationResult<string>> text = DurableFile.ReadAllTextAsync(_path);
+            Task<FileOperationResult<string[]>> lines = DurableFile.ReadAllLinesAsync(_path);
+            Assert.IsTrue(FileOperationQueue.TryWait(_path, WorkerTimeout));
+            Assert.IsTrue(bytes.Result.Error is FileNotFoundException);
+            Assert.IsTrue(text.Result.Error is FileNotFoundException);
+            Assert.IsTrue(lines.Result.Error is FileNotFoundException);
+            Assert.IsTrue(
+                bytes.Result.Value == null
+                    && text.Result.Value == null
+                    && lines.Result.Value == null
+            );
+            Task<FileOperationResult<string>> invalid = DurableFile.ReadAllTextAsync(" ");
+            Assert.IsTrue(invalid.IsCompleted);
+            Assert.IsFalse(DurableFile.TryReadAllText(" ", out _, out Exception expected));
+            Assert.IsTrue(invalid.Result.Error is ArgumentException);
+            Assert.AreEqual(expected.Message, invalid.Result.Error.Message);
+        }
+
+        [Test]
+        public void WorkerReadKeepsTheOriginalTrailingSeparator()
+        {
+            File.WriteAllText(_path, "contents");
+            string invalid = _path + Path.DirectorySeparatorChar;
+            Task<FileOperationResult<string>> read = DurableFile.ReadAllTextAsync(invalid);
+            Assert.IsTrue(read.Wait(WorkerTimeout));
+            Assert.IsFalse(read.Result.Succeeded);
+            Assert.IsTrue(read.Result.Value == null);
+            Assert.IsTrue(read.Result.Error != null);
+        }
+#endif
 
         [TestCase("", TestName = "Read.EmptyFile")]
         [TestCase("  ", TestName = "Read.Whitespace")]

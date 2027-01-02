@@ -283,14 +283,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return Direction.None;
             }
 
-            float angle;
-            if (vector.x < 0)
+            // Reversing Vector2.up gives (-0, -1). Atan2 can return -180 even though -0 equals 0.
+            float angle = Mathf.Atan2(vector.x, vector.y) * Mathf.Rad2Deg;
+            if (angle < 0f)
             {
-                angle = 360 - Mathf.Atan2(vector.x, vector.y) * Mathf.Rad2Deg * -1;
-            }
-            else
-            {
-                angle = Mathf.Atan2(vector.x, vector.y) * Mathf.Rad2Deg;
+                angle += 360f;
             }
 
             if (preferAngles)

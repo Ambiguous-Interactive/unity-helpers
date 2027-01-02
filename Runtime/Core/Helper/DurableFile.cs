@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System.Collections.Generic;
     using System.IO;
     using System.Runtime.CompilerServices;
+    using System.Runtime.ExceptionServices;
     using System.Runtime.InteropServices;
     using System.Text;
     using System.Threading;
@@ -50,7 +51,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// leave an incomplete final record.
     /// </para>
     /// <para>
-    /// Contains no <c>UnityEngine</c> dependency and is safe to call from any thread.
+    /// Calls are safe from any thread. This type has no <c>UnityEngine</c> dependency.
+    /// The synchronous Try methods can block the caller. Prefer the worker read methods from
+    /// a frame callback. They report <see cref="PlatformNotSupportedException"/> on Web players
+    /// and SINGLE_THREADED builds. Each idle path starts a thread, so read hundreds of files
+    /// inside one <see cref="FileOperationQueue"/> operation.
     /// </para>
     /// </remarks>
     public static class DurableFile
@@ -83,6 +88,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         // FileMode.Append does not provide atomic append; bounded per-path gates prevent writer overlap.
         private const int GateCount = 32;
         private const int UnableToMoveReplacementAfterBackupHResult = unchecked((int)0x80070499);
+
+        private delegate bool ReadFile<T>(string path, out T value, out Exception error);
 
         private static readonly SemaphoreSlim[] Gates = CreateGates();
         private static readonly Action<string, string> ExclusiveMove = (source, destination) =>
@@ -313,6 +320,42 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 out exchanged,
                 out error
             );
+        }
+
+        /// <summary>Reads UTF-8 text on a worker. A byte order mark takes precedence.</summary>
+        /// <param name="path">The path of a file with a known length that fits in a byte array.</param>
+        /// <param name="cancellationToken">Checked before queueing and when the worker starts.</param>
+        /// <returns>The value or an error, including cancellation or lack of worker threads.</returns>
+        public static Task<FileOperationResult<string>> ReadAllTextAsync(
+            string path,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return ReadAsync<string>(path, TryReadAllText, cancellationToken);
+        }
+
+        /// <summary>Reads lines without line endings on a worker. A byte order mark takes precedence over UTF-8.</summary>
+        /// <param name="path">The path of a file with a known length that fits in a byte array.</param>
+        /// <param name="cancellationToken">Checked before queueing and when the worker starts.</param>
+        /// <returns>The value or an error, including cancellation or lack of worker threads.</returns>
+        public static Task<FileOperationResult<string[]>> ReadAllLinesAsync(
+            string path,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return ReadAsync<string[]>(path, TryReadAllLines, cancellationToken);
+        }
+
+        /// <summary>Reads a file on a worker into an exact-length array that the caller keeps.</summary>
+        /// <param name="path">The path of a file with a known length that fits in a byte array.</param>
+        /// <param name="cancellationToken">Checked before queueing and when the worker starts.</param>
+        /// <returns>The value or an error, including cancellation or lack of worker threads.</returns>
+        public static Task<FileOperationResult<byte[]>> ReadAllBytesOwnedAsync(
+            string path,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return ReadAsync<byte[]>(path, TryReadAllBytesOwned, cancellationToken);
         }
 
         /// <summary>Reads a whole file synchronously as UTF-8 unless it has a byte order mark.</summary>
@@ -2230,6 +2273,37 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             string destinationPath,
             uint flags
         );
+
+        private static Task<FileOperationResult<T>> ReadAsync<T>(
+            string path,
+            ReadFile<T> read,
+            CancellationToken cancellationToken
+        )
+        {
+            return FileOperationQueue.EnqueueWorker<T>(
+                path,
+                ResolveSource,
+                cancellationToken,
+                fullPath =>
+                    () =>
+                    {
+                        if (!read(fullPath, out T value, out Exception error))
+                        {
+                            ExceptionDispatchInfo.Capture(error).Throw();
+                        }
+                        return value;
+                    }
+            );
+        }
+
+        private static string ResolveSource(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                throw new ArgumentException("A source path is required.", nameof(path));
+            }
+            return Path.GetFullPath(path);
+        }
 
         private static async ValueTask<Exception> WriteStagedAsync(
             string path,

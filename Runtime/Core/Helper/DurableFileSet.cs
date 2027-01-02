@@ -6,6 +6,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System;
     using System.Collections.Generic;
     using System.IO;
+    using System.Threading;
+    using System.Threading.Tasks;
     using DirectoryIdentity = System.ValueTuple<ulong, ulong, ulong>;
     using FileContents = System.Collections.Generic.Dictionary<string, byte[]>;
 
@@ -14,11 +16,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// All readers and writers must cooperate in a stable, private application directory.
     /// Restrict access to the directory and its new files. Replacement and rollback preserve
     /// contents without guaranteeing per-file permissions or other metadata. Direct access
-    /// can see intermediate states. Calls are synchronous and can wait for another owner.
+    /// can see intermediate states. Synchronous calls can wait for another owner.
+    /// Use the Async methods from a frame callback. They report
+    /// <see cref="PlatformNotSupportedException"/> on Web players and SINGLE_THREADED builds.
     /// Require local desktop storage with supported flush operations. On Linux the caller
     /// must verify that the storage is local. Recovery covers process interruption.
     /// Physical power loss remains unverified.
-    /// Keep input collections and arrays stable during each call. Snapshots can be shared.
+    /// Keep inputs stable until the method returns. Async methods capture inputs before
+    /// returning a task. Snapshots can be shared.
     /// </remarks>
     public sealed class DurableFileSet
     {
@@ -33,7 +38,73 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _contents = contents;
         }
 
-        /// <summary>Recovers any interrupted exchange and reads every selected file under one owner.</summary>
+        /// <summary>Recovers the directory and reads all selected files on a worker.</summary>
+        /// <param name="directory">An existing directory reserved for participating callers.</param>
+        /// <param name="names">One to 64 distinct portable file names, copied before queueing.</param>
+        /// <param name="maximumBytes">Maximum total payload bytes per generation.</param>
+        /// <param name="cancellationToken">Checked before queueing and when the worker starts.</param>
+        /// <returns>The complete snapshot or an error. Missing files are valid.</returns>
+        /// <remarks>The recovery and storage rules of <see cref="TryRead"/> apply.</remarks>
+        public static Task<FileOperationResult<DurableFileSet>> ReadAsync(
+            string directory,
+            IReadOnlyList<string> names,
+            int maximumBytes,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return FileOperationQueue.EnqueueWorker<DurableFileSet>(
+                directory,
+                DurableFileSetVersion.ResolveRoot,
+                cancellationToken,
+                root =>
+                {
+                    // Capture only the limit and the copy, so queued reads release the caller's list.
+                    int limit = maximumBytes;
+                    string[] selection = CaptureNames(names, limit);
+                    return () =>
+                    {
+                        DurableFileSetVersion version = Capture(
+                            root,
+                            selection,
+                            limit,
+                            true,
+                            out FileContents contents
+                        );
+                        return new DurableFileSet(version, contents);
+                    };
+                }
+            );
+        }
+
+        /// <summary>Recovers and captures a version on a worker without retaining payloads.</summary>
+        /// <param name="directory">An existing directory reserved for participating callers.</param>
+        /// <param name="names">One to 64 distinct portable file names, copied before queueing.</param>
+        /// <param name="maximumBytes">Maximum total payload bytes per generation.</param>
+        /// <param name="cancellationToken">Checked before queueing and when the worker starts.</param>
+        /// <returns>The selected version or an error. Missing files are valid.</returns>
+        /// <remarks>Capture before preparing changes. Reuse <see cref="Version"/> after a full read.</remarks>
+        public static Task<FileOperationResult<DurableFileSetVersion>> ReadVersionAsync(
+            string directory,
+            IReadOnlyList<string> names,
+            int maximumBytes,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return FileOperationQueue.EnqueueWorker<DurableFileSetVersion>(
+                directory,
+                DurableFileSetVersion.ResolveRoot,
+                cancellationToken,
+                root =>
+                {
+                    // Capture only the limit and the copy, so queued reads release the caller's list.
+                    int limit = maximumBytes;
+                    string[] selection = CaptureNames(names, limit);
+                    return () => Capture(root, selection, limit, false, out _);
+                }
+            );
+        }
+
+        /// <summary>Synchronously recovers and reads the selection. Prefer <see cref="ReadAsync"/> on the main thread.</summary>
         /// <param name="directory">An existing directory reserved for participating callers.</param>
         /// <param name="names">One to 64 distinct portable file names without paths.</param>
         /// <param name="maximumBytes">Maximum total payload bytes per generation, including replacements.</param>
@@ -73,7 +144,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return true;
         }
 
-        /// <summary>Recovers the directory and streams a version for a writer that needs no file contents.</summary>
+        /// <summary>Synchronously recovers and streams a version. Prefer <see cref="ReadVersionAsync"/> on the main thread.</summary>
         /// <param name="directory">An existing directory reserved for participating callers.</param>
         /// <param name="names">One to 64 distinct portable file names without paths.</param>
         /// <param name="maximumBytes">Maximum total payload bytes per generation.</param>
@@ -105,48 +176,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             try
             {
                 string root = DurableFileSetVersion.ResolveRoot(directory);
-                if (maximumBytes < 0)
-                {
-                    version = null;
-                    contents = null;
-                    error = new ArgumentOutOfRangeException(nameof(maximumBytes));
-                    return false;
-                }
-                string[] selection = CaptureNames(names);
-                Dictionary<string, (int Length, string Digest)> files = new(
-                    selection.Length,
-                    StringComparer.Ordinal
-                );
-                FileContents captured = null;
-                if (readContents)
-                {
-                    captured = new FileContents(selection.Length, StringComparer.Ordinal);
-                }
-                DirectoryIdentity identity;
-                using (DurableFileJournal journal = DurableFileJournal.Open(root))
-                {
-                    journal.Complete();
-                    identity = journal.Identity;
-                    int remaining = maximumBytes;
-                    foreach (string name in selection)
-                    {
-                        (int length, string digest) = journal.ReadVersion(
-                            name,
-                            remaining,
-                            readContents,
-                            out byte[] bytes
-                        );
-                        files.Add(name, (length, digest));
-                        captured?.Add(name, bytes);
-                        if (0 < length)
-                        {
-                            remaining -= length;
-                        }
-                    }
-                }
-
-                version = new DurableFileSetVersion(root, identity, maximumBytes, files);
-                contents = captured;
+                string[] selection = CaptureNames(names, maximumBytes);
+                version = Capture(root, selection, maximumBytes, readContents, out contents);
                 error = null;
                 return true;
             }
@@ -159,8 +190,57 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        private static string[] CaptureNames(IReadOnlyList<string> names)
+        private static DurableFileSetVersion Capture(
+            string root,
+            string[] selection,
+            int maximumBytes,
+            bool readContents,
+            out FileContents contents
+        )
         {
+            Dictionary<string, (int Length, string Digest)> files = new(
+                selection.Length,
+                StringComparer.Ordinal
+            );
+            FileContents captured = null;
+            if (readContents)
+            {
+                captured = new FileContents(selection.Length, StringComparer.Ordinal);
+            }
+            DirectoryIdentity identity;
+            using (DurableFileJournal journal = DurableFileJournal.Open(root))
+            {
+                journal.Complete();
+                identity = journal.Identity;
+                int remaining = maximumBytes;
+                foreach (string name in selection)
+                {
+                    (int length, string digest) = journal.ReadVersion(
+                        name,
+                        remaining,
+                        readContents,
+                        out byte[] bytes
+                    );
+                    files.Add(name, (length, digest));
+                    captured?.Add(name, bytes);
+                    if (0 < length)
+                    {
+                        remaining -= length;
+                    }
+                }
+            }
+
+            DurableFileSetVersion version = new(root, identity, maximumBytes, files);
+            contents = captured;
+            return version;
+        }
+
+        private static string[] CaptureNames(IReadOnlyList<string> names, int maximumBytes)
+        {
+            if (maximumBytes < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(maximumBytes));
+            }
             int count = names?.Count ?? 0;
             if (count is < 1 or > DurableFileJournal.MaximumFiles)
             {
@@ -198,7 +278,26 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return true;
         }
 
-        /// <summary>Replaces the complete selection only if it still matches this snapshot.</summary>
+        /// <summary>Replaces the selected files on a worker if the version still matches.</summary>
+        /// <param name="directory">The same directory and path spelling used for the read.</param>
+        /// <param name="replacements">One array per selected name. Contents are copied before queueing.</param>
+        /// <param name="cancellationToken">Checked before queueing and when the worker starts.</param>
+        /// <returns>The outcome and any warning or error. A committed exchange can carry a warning.</returns>
+        /// <remarks>
+        /// A cancelled request reports <see cref="DurableFileSetOutcome.Rejected"/> and
+        /// <see cref="OperationCanceledException"/>. Once the worker starts the exchange, await its
+        /// actual result. Reopen before further changes. Never blindly replay an uncertain result.
+        /// </remarks>
+        public Task<(DurableFileSetOutcome Outcome, Exception Error)> CompareExchangeAsync(
+            string directory,
+            IReadOnlyDictionary<string, byte[]> replacements,
+            CancellationToken cancellationToken = default
+        )
+        {
+            return Version.CompareExchangeAsync(directory, replacements, cancellationToken);
+        }
+
+        /// <summary>Synchronously replaces a matching snapshot. Prefer <see cref="CompareExchangeAsync"/> on the main thread.</summary>
         /// <param name="directory">The same directory and path spelling supplied to <see cref="TryRead"/>.</param>
         /// <param name="replacements">One non-null byte array for each exact selected name.</param>
         /// <param name="error">Report any failure or warning, including on commit or conflict.</param>

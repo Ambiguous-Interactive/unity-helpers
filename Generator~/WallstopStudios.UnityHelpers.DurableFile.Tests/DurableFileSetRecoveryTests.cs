@@ -12,10 +12,12 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Tests.Helper;
+    using WallstopStudios.UnityHelpers.Utils;
     using HostPlatform = System.Runtime.InteropServices.RuntimeInformation;
     using RealFile = System.IO.File;
     using SimulatedFile = WallstopStudios.UnityHelpers.Core.Helper.File;
     using SimulatedPlatform = WallstopStudios.UnityHelpers.Core.Helper.RuntimeInformation;
+    using Thread = System.Threading.Thread;
 
     [TestFixture]
     [NonParallelizable]
@@ -89,6 +91,157 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 Directory.Delete(_root, recursive: true);
             }
         }
+
+#if !SINGLE_THREADED && (!UNITY_WEBGL || UNITY_EDITOR)
+        [Test]
+        public void RepeatedSavesReuseTheSubmittedCopyAndTheReadBuffer()
+        {
+            const int Size = 128 * 1024;
+            byte[] payload = new byte[Size];
+            long caller = 0;
+            long process = 0;
+            for (byte save = 1; save <= 3; ++save)
+            {
+                Array.Fill(payload, save);
+                long processStart = GC.GetTotalAllocatedBytes(precise: true);
+                Task<FileOperationResult<DurableFileSetVersion>> read =
+                    DurableFileSet.ReadVersionAsync(_root, Names, Size * 2);
+                Assert.IsTrue(read.Wait(TimeoutMilliseconds));
+                Assert.IsTrue(read.Result.Succeeded, read.Result.Error?.ToString());
+                Dictionary<string, byte[]> changes = Changes(save);
+                changes[First] = payload;
+                long callerStart = GC.GetAllocatedBytesForCurrentThread();
+                Task<(DurableFileSetOutcome Outcome, Exception Error)> exchange =
+                    read.Result.Value.CompareExchangeAsync(_root, changes);
+                caller = GC.GetAllocatedBytesForCurrentThread() - callerStart;
+                Assert.IsTrue(exchange.Wait(TimeoutMilliseconds));
+                process = GC.GetTotalAllocatedBytes(precise: true) - processStart;
+                Assert.AreEqual(
+                    DurableFileSetOutcome.Committed,
+                    exchange.Result.Outcome,
+                    exchange.Result.Error?.ToString()
+                );
+                CollectionAssert.AreEqual(payload, RealFile.ReadAllBytes(_first));
+            }
+            Assert.Less(caller, Size / 8, "The submitting thread copied into a new array.");
+            Assert.Less(process, Size, "A worker allocated a new read buffer.");
+        }
+
+        [Test]
+        public void WorkerOperationsReturnBeforeTheCurrentJournalOwnerReleases()
+        {
+            DurableFileSet snapshot = Open();
+            Task<FileOperationResult<DurableFileSet>> read;
+            Task<FileOperationResult<DurableFileSetVersion>> version;
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> exchange;
+            using (DurableFileJournal owner = DurableFileJournal.Open(_root))
+            {
+                owner.Complete();
+                read = DurableFileSet.ReadAsync(_root, Names, Limit);
+                version = DurableFileSet.ReadVersionAsync(_root, Names, Limit);
+                exchange = snapshot.CompareExchangeAsync(_root, Changes(2));
+                Assert.IsFalse(read.IsCompleted || version.IsCompleted || exchange.IsCompleted);
+            }
+            Assert.IsTrue(
+                FileOperationQueue.TryWait(_root, TimeSpan.FromMilliseconds(TimeoutMilliseconds))
+            );
+            Assert.IsTrue(exchange.IsCompleted);
+            Assert.IsTrue(read.Result.Succeeded, read.Result.Error?.ToString());
+            Assert.IsTrue(version.Result.Succeeded, version.Result.Error?.ToString());
+            Assert.AreEqual(DurableFileSetOutcome.Committed, exchange.Result.Outcome);
+            Assert.IsTrue(exchange.Result.Error == null);
+            AssertGeneration(2);
+        }
+
+        [Test]
+        public void FailedVersionWorkerSharesOnlyReleasedSlots()
+        {
+            Thread worker = null;
+            DisposalLease held = default;
+            DisposalLease first = default;
+            DisposalLease second = default;
+            IOException refusal = new("Simulated version read failure.");
+            SimulatedFile.AfterAttributesRead = path =>
+            {
+                if (string.Equals(path, _first, StringComparison.Ordinal))
+                {
+                    SimulatedFile.AfterAttributesRead = null;
+                    worker = Thread.CurrentThread;
+                    held = DisposalLeases.Acquire();
+                    first = DisposalLeases.Acquire();
+                    second = DisposalLeases.Acquire();
+                    Assert.IsTrue(first.TryClaim());
+                    Assert.IsTrue(second.TryClaim());
+                    throw refusal;
+                }
+            };
+            Task<FileOperationResult<DurableFileSetVersion>> failed =
+                DurableFileSet.ReadVersionAsync(_root, Names, Limit);
+            Assert.IsTrue(failed.Wait(TimeoutMilliseconds));
+            Assert.AreSame(refusal, failed.Result.Error);
+            Assert.IsTrue(worker.Join(TimeoutMilliseconds));
+
+            Task<FileOperationResult<(DisposalLease, DisposalLease)>> next =
+                FileOperationQueue.Enqueue(_root, _ =>
+                    (DisposalLeases.Acquire(), DisposalLeases.Acquire())
+                );
+            Assert.IsTrue(next.Wait(TimeoutMilliseconds));
+            Assert.IsTrue(next.Result.Succeeded, next.Result.Error?.ToString());
+            (DisposalLease left, DisposalLease right) = next.Result.Value;
+            try
+            {
+                Assert.That(
+                    new[] { left._slot, right._slot },
+                    Is.EquivalentTo(new[] { first._slot, second._slot })
+                );
+                Assert.IsFalse(first.TryClaim());
+                Assert.IsFalse(second.TryClaim());
+                Assert.IsTrue(held.TryClaim());
+                Assert.IsFalse(held.TryClaim());
+                Assert.IsTrue(left.IsHeld && right.IsHeld);
+            }
+            finally
+            {
+                _ = held.TryClaim();
+                _ = left.TryClaim();
+                _ = right.TryClaim();
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LateCancellationPreservesTheExchangeOutcomeAndWarning(bool afterCommit)
+        {
+            DurableFileSet snapshot = Open();
+            using CancellationTokenSource cancellation = new();
+            string target = afterCommit
+                ? Workspace(DurableFileJournal.RetiredDirectoryName)
+                : Path.Combine(Workspace(DurableFileJournal.JournalDirectoryName), "1.after");
+            IOException refusal = new("Simulated publication or cleanup failure.");
+            int worker = 0;
+            SimulatedFile.AfterAttributesRead = path =>
+            {
+                if (string.Equals(path, target, StringComparison.Ordinal))
+                {
+                    SimulatedFile.AfterAttributesRead = null;
+                    worker = Environment.CurrentManagedThreadId;
+                    cancellation.Cancel();
+                    throw refusal;
+                }
+            };
+            Task<(DurableFileSetOutcome Outcome, Exception Error)> change =
+                snapshot.Version.CompareExchangeAsync(_root, Changes(2), cancellation.Token);
+            Assert.IsTrue(change.Wait(TimeoutMilliseconds));
+            Assert.IsTrue(cancellation.IsCancellationRequested);
+            Assert.AreNotEqual(Environment.CurrentManagedThreadId, worker);
+            Assert.AreSame(refusal, change.Result.Error);
+            Assert.AreEqual(
+                afterCommit ? DurableFileSetOutcome.Committed : DurableFileSetOutcome.RolledBack,
+                change.Result.Outcome
+            );
+            AssertGeneration(afterCommit ? (byte)2 : (byte)1);
+        }
+#endif
 
         [TestCase(false)]
         [TestCase(true)]

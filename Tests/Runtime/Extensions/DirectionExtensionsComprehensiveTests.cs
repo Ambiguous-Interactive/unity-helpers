@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using NUnit.Framework;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Extension;
+    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Model;
     using WallstopStudios.UnityHelpers.Tests.Core;
 
@@ -117,6 +118,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         public void OppositeReturnsExpectedForEachDirection(Direction direction, Direction expected)
         {
             Assert.AreEqual(expected, direction.Opposite());
+            Assert.AreEqual(expected, direction.AsVector2().Opposite().AsDirection());
         }
 
         [Test]
@@ -184,6 +186,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         public void AsDirectionReturnsNoneForZeroVector()
         {
             Assert.AreEqual(Direction.None, Vector2.zero.AsDirection());
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AsDirectionKeepsDownwardInputFacingSouth(bool preferAngles)
+        {
+            Vector2 reversed = -Vector2.up;
+            Vector2 mirrored = Vector2.Scale(Vector2.down, new Vector2(-1f, 1f));
+
+            Assert.AreEqual(Direction.South, reversed.AsDirection(preferAngles));
+            Assert.AreEqual(Direction.South, mirrored.normalized.AsDirection(preferAngles));
+            Assert.AreEqual(Direction.South, new Vector2(-0.01f, -1f).AsDirection(preferAngles));
+            Assert.AreEqual(Direction.South, new Vector2(0.01f, -1f).AsDirection(preferAngles));
+        }
+
+        [Test]
+        public void AsDirectionKeepsReversedUpFacingSouthRegardlessOfDepth()
+        {
+            Vector3 heading = new(0f, 1f, 5f);
+            Assert.AreEqual(Direction.South, heading.Opposite().AsDirection());
         }
 
         [Test]

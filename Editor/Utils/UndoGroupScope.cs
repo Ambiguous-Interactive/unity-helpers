@@ -83,6 +83,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         {
             return Objects.HashCode(_group, _lease);
         }
+
+        /// <summary>Takes back everything recorded since this scope began, including by import hooks. Does nothing once the scope ends.</summary>
+        internal void Revert()
+        {
+            if (!IsHeld)
+            {
+                return;
+            }
+            try
+            {
+                Undo.FlushUndoRecordObjects();
+                Undo.RevertAllDownToGroup(_group);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogException(exception);
+            }
+        }
     }
 #endif
 }

@@ -134,10 +134,27 @@ Use `DurableFileSet` when several small files must agree after a process exits u
 Participating readers see the complete old set or the complete committed set. If recovery or a
 read fails, they get no snapshot. Existing files keep their names and byte formats.
 
+### Keep disk access off the frame loop
+
+On supported desktop storage, await `ReadAsync`, `ReadVersionAsync` and `CompareExchangeAsync`.
+They run recovery, file reads and writes, and directory flushes on a worker. Each result reports
+any error. Check the exchange outcome even when an error is present. Await completion before
+closing the player. A queued operation can be lost on exit.
+
+The methods use [FileOperationQueue](./helper-utilities.md#keep-every-file-operation-in-order) with the directory
+as the queue key. Never block a queued operation on a later task for that directory. Cancellation
+is checked at submission and when the worker takes the request. A cancelled read reports
+`OperationCanceledException`. A cancelled save returns `Rejected` with the same error. Once the
+worker starts the operation, cancellation cannot interrupt recovery or hide a commit.
+
+Web players and `SINGLE_THREADED` builds report `PlatformNotSupportedException` before file
+access. A worker does not expand the [platform matrix](#platform-matrix). The synchronous
+`TryRead`, `TryReadVersion` and `CompareExchange` methods can block the caller.
+
 ### Adopt the directory together
 
 1. Choose an existing, stable, writable directory with access restricted to the application.
-   Even without an interrupted update, the first `TryRead` can create the journal workspace
+   Even without an interrupted update, the first read can create the journal workspace
    `.wallstop-durable-journal` and the lock file `.wallstop-durable-journal-lock`. Reserve both
    names. Keep the directory and its parents in place. Make sure the process and directory
    permissions protect new files, including staged copies. A replacement or rollback can
@@ -149,23 +166,24 @@ read fails, they get no snapshot. Existing files keep their names and byte forma
    Opening a path directly can expose a partial update. Single-file helpers use separate locks.
    Keep directory scans, older builds and other tools out until a successful recovery and all
    participating operations have stopped. Enumerate only your own data names.
-3. Call `TryRead` once for the complete selection. Use that snapshot for every related read,
+3. Await `ReadAsync` once for the complete selection. Use that snapshot for every related read,
    including later reads for the same decision. Validate the data before using it.
-4. Prepare every replacement before calling `CompareExchange`. Supply the original directory
+4. Prepare every replacement before calling `CompareExchangeAsync`. Supply the original directory
    and every selected name with the same spelling. A changed path, directory identity, file
    presence or content can cause a conflict. Comparison uses content digests, so replacing a
    file with identical bytes is indistinguishable from leaving it alone.
 5. Check the outcome and report any error, including a warning on a commit or a conflict.
-   Reopen through `TryRead` before making another decision. If the process stops without
+   Reopen through `ReadAsync` before making another decision. If the process stops without
    a result, inspect a fresh snapshot before retrying.
 
-If a save needs only a conflict check, call `DurableFileSet.TryReadVersion` before preparing
+If a save needs only a conflict check, await `DurableFileSet.ReadVersionAsync` before preparing
 the update. It streams the selected files and returns a `DurableFileSetVersion` with their
-names, presence, lengths and digests. Call `CompareExchange` on that version. If you already
+names, presence, lengths and digests. Await `CompareExchangeAsync` on that version. If you already
 loaded a snapshot, keep its `Version` for the same check and release the snapshot when you
 finish reading it. Capturing a new version after editing can hide intervening changes.
 
 The following example gives the caller both previous values to validate before saving.
+It obtains the replacements after approval. `CompareExchangeAsync` copies them before it returns its task.
 `TryGetBytes` returns true for a selected name, with null for an absent file and an owned array
 for a present one. A zero-length array represents an empty file. An unselected name returns
 false. Mutating a returned array cannot change the snapshot.
@@ -175,25 +193,27 @@ false. Mutating a returned array cannot change the snapshot.
 ```csharp
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using WallstopStudios.UnityHelpers.Core.Helper;
 
 public static class SettingsPair
 {
-    public static string Save(
+    public static async Task<string> SaveAsync(
         string directory,
-        byte[] display,
-        byte[] controls,
-        Func<byte[], byte[], bool> approve
+        Func<byte[], byte[], bool> approve,
+        Func<(byte[] Display, byte[] Controls)> prepare
     )
     {
         const string Display = "display.bin";
         const string Controls = "controls.bin";
         string[] names = { Display, Controls };
-        if (!DurableFileSet.TryRead(directory, names, 65536, out DurableFileSet files, out Exception error))
+        FileOperationResult<DurableFileSet> read = await DurableFileSet.ReadAsync(directory, names, 65536);
+        if (!read.Succeeded)
         {
-            return $"Could not open settings. {error.Message}";
+            return $"Could not open settings. {read.Error.Message}";
         }
 
+        DurableFileSet files = read.Value;
         if (!files.TryGetBytes(Display, out byte[] oldDisplay)
             || !files.TryGetBytes(Controls, out byte[] oldControls)
             || !approve(oldDisplay, oldControls))
@@ -201,12 +221,14 @@ public static class SettingsPair
             return "Update cancelled.";
         }
 
+        (byte[] display, byte[] controls) = prepare();
         Dictionary<string, byte[]> changes = new()
         {
             { Display, display },
             { Controls, controls }
         };
-        DurableFileSetOutcome outcome = files.CompareExchange(directory, changes, out error);
+        (DurableFileSetOutcome outcome, Exception error) =
+            await files.CompareExchangeAsync(directory, changes);
         string message = outcome switch
         {
             DurableFileSetOutcome.Committed when error == null => "Saved.",
@@ -223,13 +245,13 @@ public static class SettingsPair
 
 ### Interpret the outcome
 
-| Result             | What to do                                                                                                                                    |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Committed`        | The new set committed. Report any warning and reopen. Never repeat the update because of a warning.                                           |
-| `Conflict`         | This exchange published nothing. Read again and reconsider the change.                                                                        |
-| `Rejected`         | The exchange could not start. Correct the input before continuing.                                                                            |
-| `RolledBack`       | Recovery verified the original bytes and absences. Address the failure before proposing a new update.                                         |
-| `RecoveryRequired` | A lock, storage failure or damaged journal prevented a safe decision. Preserve the directory and retry `TryRead` after resolving the problem. |
+| Result             | What to do                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Committed`        | The new set committed. Report any warning and reopen. Never repeat the update because of a warning.                                             |
+| `Conflict`         | This exchange published nothing. Read again and reconsider the change.                                                                          |
+| `Rejected`         | The exchange did not start. Check the error for cancellation, invalid input or an unavailable worker.                                           |
+| `RolledBack`       | Recovery verified the original bytes and absences. Address the failure before proposing a new update.                                           |
+| `RecoveryRequired` | A lock, storage failure or damaged journal prevented a safe decision. Preserve the directory and retry `ReadAsync` after resolving the problem. |
 
 If flushing the directory fails after publication of the commit marker, recovery can verify
 the marker and all new file contents and return `Committed` with the error. A failure to remove
@@ -246,15 +268,19 @@ the only copy of an original file. A later successful read can include another w
   and names differing only by case. Subdirectories and links are outside the contract.
 - `maximumBytes` bounds the sum of selected payload lengths per generation. The caller supplies
   non-null arrays for every replacement. Omitted files and null values cause rejection.
-  Keep collections and arrays stable until each call returns. The writer borrows replacement
-  arrays for the duration of the call. Allow memory for the snapshot and the independent
-  copies returned by `TryGetBytes`. Capturing only a version avoids retaining the old payloads.
+  Keep collections and arrays stable during each call. Before returning a task, asynchronous
+  methods copy the names and `CompareExchangeAsync` also copies every replacement byte on the
+  caller's thread. Await each save before queueing more. The next save of a similar size then reuses
+  the copy's buffer instead of allocating one. Up to two buffers of each size stay in memory for reuse,
+  16 MiB in total at most, and none larger than 4 MiB. The synchronous writer borrows the arrays
+  until it returns. Allow memory for the snapshot and the independent copies returned by
+  `TryGetBytes`. Capturing only a version avoids retaining the old payloads.
 - An unchanged file still gets a recovery copy and participates in conflict checks.
   The writer skips staging a second copy and replacing the live file.
 - Recovery can restore a larger previous generation before a smaller read limit rejects it.
   Budget disk space for copies of both generations, the journal records and a temporary file
   as large as the largest original. Repeated flushes and verification reads can be slow.
-  Schedule this synchronous work away from time-sensitive frames.
+  Use the worker methods to keep this disk work off time-sensitive frames.
 - Cooperating threads serialize on directory identity. A nested call by the owning thread
   fails. A competing process can receive an ownership error and must reopen later.
 - Use local Linux storage, a fixed NTFS drive on Windows or local APFS on Apple Silicon.

@@ -14,6 +14,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
     {
         internal static bool SawLargerImage { get; private set; }
 
+        /// <summary>Registers pending Undo records during the failing import, as other import hooks can.</summary>
+        internal static bool FlushUndo { get; set; }
+
         private static string _path;
         private static byte[] _replacement;
 
@@ -30,6 +33,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             _path = null;
             _replacement = null;
             SawLargerImage = false;
+            FlushUndo = false;
         }
 
         private static string Message(string path)
@@ -56,6 +60,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             if (_replacement != null)
             {
                 File.WriteAllBytes(path, _replacement);
+            }
+            if (FlushUndo)
+            {
+                Undo.FlushUndoRecordObjects();
             }
             Debug.LogError(Message(path));
         }

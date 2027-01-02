@@ -130,7 +130,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             catch (Exception failure)
             {
-                return Restore(png, writtenMeta, failure.Message);
+                return Restore(png, writtenMeta, failure.Message, undo);
             }
             finally
             {
@@ -210,7 +210,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
-        private string Restore(byte[] png, byte[] metadata, string failure)
+        private string Restore(byte[] png, byte[] metadata, string failure, in UndoGroupScope undo)
         {
             try
             {
@@ -238,6 +238,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     throw restoreError;
                 }
                 ImportAndVerify(_size, _original, _metadata);
+                // An import can turn the grown settings into an Undo step before they are restored.
+                undo.Revert();
                 return $"{failure} Restored the original PNG and import settings.";
             }
             catch (Exception restoreFailure)

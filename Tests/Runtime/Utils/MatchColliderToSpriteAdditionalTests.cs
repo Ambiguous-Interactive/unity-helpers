@@ -3,6 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Utils
 {
+    using System;
     using System.Collections;
     using System.Collections.Generic;
     using NUnit.Framework;
@@ -20,6 +21,64 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     public sealed class MatchColliderToSpriteAdditionalTests : CommonTestBase
     {
         private Sprite _spriteWithNoShapes;
+
+        private static int StepsToRestoreIgnoredPair(
+            PhysicsScene2D world,
+            PolygonCollider2D polygon,
+            BoxCollider2D box,
+            bool moveToIsland,
+            Action restorePaths,
+            Action assertNoContact
+        )
+        {
+            const int maxSteps = 2;
+            Rigidbody2D body = box.attachedRigidbody;
+            body.position = new Vector2(100, 100);
+            Assert.IsFalse(Touches());
+            assertNoContact();
+            Physics2D.IgnoreCollision(polygon, box);
+            Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
+            restorePaths();
+            Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
+            body.position = Vector2.one;
+            Assert.IsTrue(polygon.OverlapPoint(body.position));
+            Assert.IsFalse(Touches());
+            assertNoContact();
+            Physics2D.IgnoreCollision(polygon, box, false);
+            Assert.IsFalse(Physics2D.GetIgnoreCollision(polygon, box));
+            if (moveToIsland)
+            {
+                body.position = new Vector2(9, 1);
+            }
+
+            int steps = 1;
+            while (!Touches())
+            {
+                assertNoContact();
+                ++steps;
+                Assert.LessOrEqual(steps, maxSteps, "The restored pair never touched.");
+            }
+            return steps;
+
+            bool Touches()
+            {
+                Assert.IsTrue(world.Simulate(1f / 60f));
+                return polygon.IsTouching(box);
+            }
+        }
+
+        private static void SetPaths(PolygonCollider2D polygon, Sprite sprite)
+        {
+            List<Vector2> path = new();
+            int count = sprite.GetPhysicsShapeCount();
+            polygon.pathCount = count;
+            for (int i = 0; i < count; ++i)
+            {
+                path.Clear();
+                _ = sprite.GetPhysicsShape(i, path);
+                polygon.SetPath(i, path);
+            }
+        }
 
         [TestCase("1001")]
         [TestCase("0110")]
@@ -306,9 +365,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         [TestCase(false, true)]
         [TestCase(true, true)]
         [TestCase(true, false)]
-#if UNITY_6000_3_OR_NEWER
         [TestCase(false, false)]
-#endif
         public void LivePathChangesKeepContactsAndIgnoredPairs(bool trigger, bool moveToIsland)
         {
             CreateSceneParameters parameters = new(LocalPhysicsMode.Physics2D);
@@ -371,25 +428,58 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsTrue(polygon.IsTouching(box));
             Step(false, 2, 2);
 
-            body.position = new Vector2(100, 100);
-            Step(false, 2, 2);
-            Physics2D.IgnoreCollision(polygon, box);
-            Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
-            renderer.sprite = first;
-            matcher.RebuildCollider();
-            Assert.IsTrue(Physics2D.GetIgnoreCollision(polygon, box));
-            body.position = Vector2.one;
-            Assert.IsTrue(polygon.OverlapPoint(body.position));
-            Step(false, 2, 2);
-            Physics2D.IgnoreCollision(polygon, box, false);
-            Assert.IsFalse(Physics2D.GetIgnoreCollision(polygon, box));
-            if (moveToIsland)
-            {
-                // A fresh pair avoids relying on stationary contact refresh in Unity 2021.
-                body.position = new Vector2(9, 1);
-            }
+            int steps = StepsToRestoreIgnoredPair(
+                world,
+                polygon,
+                box,
+                moveToIsland,
+                () =>
+                {
+                    renderer.sprite = first;
+                    matcher.RebuildCollider();
+                },
+                () =>
+                {
+                    Assert.AreEqual(2, entries);
+                    Assert.AreEqual(2, exits);
+                }
+            );
+            Assert.AreEqual(3, entries);
+            Assert.AreEqual(2, exits);
 
-            Step(true, 3, 2);
+            /*
+              Unity decides which step reports the contact. Set the same paths directly to compare.
+              Another position can change the step, so repeat the moves in a separate physics scene.
+            */
+            Scene controlScene = SceneManager.CreateScene(
+                nameof(LivePathChangesKeepContactsAndIgnoredPairs) + nameof(SetPaths),
+                parameters
+            );
+            TrackAsyncDisposal(() => SceneManager.UnloadSceneAsync(controlScene).AsValueTask());
+            GameObject controlHost = NewGameObject();
+            GameObject controlVisitor = NewGameObject();
+            SceneManager.MoveGameObjectToScene(controlHost, controlScene);
+            SceneManager.MoveGameObjectToScene(controlVisitor, controlScene);
+            controlVisitor.transform.position = new Vector3(9, 1, 0);
+            PolygonCollider2D control = controlHost.AddComponent<PolygonCollider2D>();
+            control.isTrigger = trigger;
+            SetPaths(control, second);
+            Rigidbody2D controlBody = controlVisitor.AddComponent<Rigidbody2D>();
+            controlBody.constraints = body.constraints;
+            controlBody.sleepMode = body.sleepMode;
+            BoxCollider2D controlBox = controlVisitor.AddComponent<BoxCollider2D>();
+            int controlSteps = StepsToRestoreIgnoredPair(
+                controlScene.GetPhysicsScene2D(),
+                control,
+                controlBox,
+                moveToIsland,
+                () => SetPaths(control, first),
+                () => Assert.IsFalse(control.IsTouching(controlBox))
+            );
+            Assert.AreEqual(controlSteps, steps);
+#if UNITY_2022_3_OR_NEWER
+            Assert.AreEqual(1, steps);
+#endif
 
             void Step(bool touching, int entered, int exited)
             {

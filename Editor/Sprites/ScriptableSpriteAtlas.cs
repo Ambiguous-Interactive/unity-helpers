@@ -170,7 +170,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         [Tooltip("Allow Unity to rotate sprites to fit them better.")]
         public bool enableRotation = true;
 
-        [Tooltip("Padding in pixels between sprites in the atlas.")]
+        [Tooltip(
+            "Padding in pixels between sprites in the atlas. Unity fills part of it with edge pixels when art touches the edge of its sprite."
+        )]
         [IntDropDown(0, 2, 4, 8, 16, 32)]
         public int padding = 4;
 

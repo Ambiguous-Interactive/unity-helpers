@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add [worker reads](./docs/features/utilities/helper-utilities.md#read-text-lines-and-bytes) and [awaitable file set updates](./docs/features/utilities/durable-file-guarantees.md#keep-disk-access-off-the-frame-loop) to keep disk access off the calling thread ([#1935](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1935)).
 - Add [`DurableFileSet`](./docs/features/utilities/durable-file-guarantees.md#recover-a-set-of-files) to recover related desktop files together after process interruption. All readers and writers must opt in, and writers can check versions without keeping the old contents ([#1354](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1354)).
 - Add [`PlayerLoopRegistration`](./docs/features/utilities/helper-utilities.md#register-player-loop-callbacks-together) to install callbacks together and remove them without disturbing other owners ([#1738](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1738)).
 - Add [canvas sizing for BC7 and DXT](./docs/features/editor-tools/editor-tools-guide.md#keep-sprites-eligible-for-compression) to Sprite Cropper and `SpriteCanvasAPI.Grow` for existing PNGs ([#1712](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1712)).
@@ -68,7 +69,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix [`DurableFile` writes, copies and deletes](./docs/features/utilities/durable-file-guarantees.md#platform-matrix) failing with a bad file descriptor in Linux IL2CPP players ([#1938](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1938)).
 - Fix [sprites showing a stale tint or material](./docs/features/inspector/utility-components.md#reusing-a-sprite) when a claim owner was destroyed before the sprite became active again. Effects added from another component's `OnEnable` survive reuse, and removing the renderer no longer interrupts cleanup.
 - Fix `Ascii85.Decode` and `TryDecode` returning partial or incorrect bytes for incomplete groups, invalid digits and values above the four-byte limit ([#1940](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1940)).
+- Fix the [code stripping guide](./docs/features/serialization/serialization.md#solution-create-a-linkxml-file) saying that JSON saves need no `link.xml`. With Medium or High stripping, types without generated JSON code can lose values unless you preserve them.
 - Fix missing or repeated fields in [nested WGroup sections](./docs/features/inspector/inspector-grouping-attributes.md#nested-groups) with inherited fields, repeated declarations or a shared first field. Group boxes no longer dim labels and controls ([#1886](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1886)).
+- Fix `AsDirection` returning north for a downward vector after reversing or mirroring it ([#1941](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1941)).
 - Fix the Inspector keeping old [WGroup defaults](./docs/features/inspector/inspector-settings.md#wgroup-settings) after you change which fields to include or whether groups start collapsed. Foldouts you opened or closed keep their state ([#1888](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1888)).
 - Fix [`WUH006` and `WUH007`](./docs/features/analyzers.md#wuh006-a-discarded-effecthandle) missing discarded handles on conditional calls and warning when an assignment or conversion uses the handle ([#1882](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1882)).
 - Fix [inconsistent sorting of Unity object names](./docs/features/utilities/math-and-extensions.md#sort-unity-objects-by-name) when text and numbered names mix. `SortByName()` also places null and destroyed entries before live objects, including reloaded assets ([#1887](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1887)).
@@ -226,6 +229,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Explain in the [Sprite Atlas Generator guide](./docs/features/editor-tools/editor-tools-guide.md#leave-room-for-outline-and-glow-shaders) why packed sprites can sit closer together than the padding, and how to keep outline shaders clear of the next sprite.
 - Speed up the first use of [`SpriteRendererMetadata`](./docs/features/inspector/utility-components.md#spriterenderermetadata) and repeated disable and enable cycles ([#1713](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1713)).
 - Speed up [parent component searches](./docs/features/utilities/helper-utilities.md#parent-traversal) that reuse a list.
 - Speed up [sprite collider updates](./docs/features/inspector/utility-components.md#matchcollidertosprite) in `MatchColliderToSprite` and `Helpers.UpdateShapeToSprite` on Unity 6.3 and later ([#1711](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1711)).
